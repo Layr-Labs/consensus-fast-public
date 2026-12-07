@@ -1,0 +1,648 @@
+{
+  "schema_version": 1,
+  "source_repository": "https://github.com/CharlieQiu2017/async_lean",
+  "source_branch": "das-port",
+  "source_revision": "5048ccab8a8914f4761a75a2a08fe76076e672da",
+  "files": [
+    {
+      "upstream_path": "AsyncLean/Lib/Combinatorics.lean",
+      "upstream_sha256": "3175fd7563f2a24a35d3f329fbd7eb1632de06081206ab30ed057ece664322bb",
+      "upstream_lines": null,
+      "destination": "Consensus/Support/Combinatorics.lean",
+      "import_sha256": "3175fd7563f2a24a35d3f329fbd7eb1632de06081206ab30ed057ece664322bb",
+      "current_sha256": "3175fd7563f2a24a35d3f329fbd7eb1632de06081206ab30ed057ece664322bb"
+    },
+    {
+      "upstream_path": "AsyncLean/Lib/Config.lean",
+      "upstream_sha256": "f490ca3d435b073e168fa70835a87441a74576a9a05b02181be180ba8edd407c",
+      "upstream_lines": null,
+      "destination": "Consensus/Model/Config.lean",
+      "import_sha256": "f490ca3d435b073e168fa70835a87441a74576a9a05b02181be180ba8edd407c",
+      "current_sha256": "f490ca3d435b073e168fa70835a87441a74576a9a05b02181be180ba8edd407c"
+    },
+    {
+      "upstream_path": "AsyncLean/Lib/ConfigBenign.lean",
+      "upstream_sha256": "0f15502ceab1287d0a4c8c1cdd9295888a6df5ecc4feca9547b9da3398f552ba",
+      "upstream_lines": null,
+      "destination": "Consensus/Model/ConfigBenign.lean",
+      "import_sha256": "bcb289870ca5a1adbdbb199476a776ecaa889fa02bb95e68c437672cdc88f2f6",
+      "current_sha256": "bcb289870ca5a1adbdbb199476a776ecaa889fa02bb95e68c437672cdc88f2f6"
+    },
+    {
+      "upstream_path": "AsyncLean/Lib/ConfigBenignStandard.lean",
+      "upstream_sha256": "b52a22e9743f0f80e73bae5fe50bb8a6506b8f6a5761c2db3ff824ea2ed953ed",
+      "upstream_lines": null,
+      "destination": "Consensus/Model/ConfigBenignStandard.lean",
+      "import_sha256": "fd84c5f30d05211ff9171b4544c213b3e18f0d03ae86dfc18440f8aabfa3744b",
+      "current_sha256": "fd84c5f30d05211ff9171b4544c213b3e18f0d03ae86dfc18440f8aabfa3744b"
+    },
+    {
+      "upstream_path": "AsyncLean/Lib/ConfigByzantine.lean",
+      "upstream_sha256": "457bbdedbcf8ec18fe6ded3b6276e092ce63452331a9076034123b3f72b4bd16",
+      "upstream_lines": null,
+      "destination": "Consensus/Model/ConfigByzantine.lean",
+      "import_sha256": "80199cea01031eeabed3f4195a3a798088fb279484e7661954b09cbe1446bb19",
+      "current_sha256": "80199cea01031eeabed3f4195a3a798088fb279484e7661954b09cbe1446bb19"
+    },
+    {
+      "upstream_path": "AsyncLean/Lib/ConfigByzantineStandard.lean",
+      "upstream_sha256": "defb68c4ace9f89ad63444b1c907241de48201f29dd161f5e86be6dff65ac363",
+      "upstream_lines": null,
+      "destination": "Consensus/Model/ConfigByzantineStandard.lean",
+      "import_sha256": "6299e337bbf5165249a6a146cfed88d5687ce215fe2d1291bbb2d65c4d550de6",
+      "current_sha256": "6299e337bbf5165249a6a146cfed88d5687ce215fe2d1291bbb2d65c4d550de6"
+    },
+    {
+      "upstream_path": "AsyncLean/Lib/Distributions.lean",
+      "upstream_sha256": "d9488649ea4a07aa6d54c9cfe232b0673330170b251f0a74848504a10b0500f4",
+      "upstream_lines": null,
+      "destination": "Consensus/Model/Distributions.lean",
+      "import_sha256": "c7f18ea22fc89e2af68ec23beff0ae5537fef50244c4045fff99c1718eca35d3",
+      "current_sha256": "661ca2ee11e78ae6760eea46adc73d002430a68d3c42ed253b654236f15c1f0d"
+    },
+    {
+      "upstream_path": "AsyncLean/Lib/HopeFunc.lean",
+      "upstream_sha256": "a146770dc4947e9fb2a1742d00832db3b2d34c89adfeaaab86731d6c3206c9ad",
+      "upstream_lines": null,
+      "destination": "baseline/submission/ConsensusCandidate/Support/HopeFunc.lean",
+      "import_sha256": "a146770dc4947e9fb2a1742d00832db3b2d34c89adfeaaab86731d6c3206c9ad",
+      "current_sha256": "a146770dc4947e9fb2a1742d00832db3b2d34c89adfeaaab86731d6c3206c9ad"
+    },
+    {
+      "upstream_path": "AsyncLean/Lib/Indicators.lean",
+      "upstream_sha256": "c73ed155528491ce9e63bc68d12728cd61bc9d8c8203712353dbe3b1e2b29c79",
+      "upstream_lines": null,
+      "destination": "baseline/submission/ConsensusCandidate/Support/Indicators.lean",
+      "import_sha256": "c73ed155528491ce9e63bc68d12728cd61bc9d8c8203712353dbe3b1e2b29c79",
+      "current_sha256": "c73ed155528491ce9e63bc68d12728cd61bc9d8c8203712353dbe3b1e2b29c79"
+    },
+    {
+      "upstream_path": "AsyncLean/Lib/Network.lean",
+      "upstream_sha256": "4de542a588c6385f9ae780faccecf9f5407afda1c4bf3b8f745662fe6ed0a6eb",
+      "upstream_lines": null,
+      "destination": "Consensus/Model/Network.lean",
+      "import_sha256": "4de542a588c6385f9ae780faccecf9f5407afda1c4bf3b8f745662fe6ed0a6eb",
+      "current_sha256": "4de542a588c6385f9ae780faccecf9f5407afda1c4bf3b8f745662fe6ed0a6eb"
+    },
+    {
+      "upstream_path": "AsyncLean/Lib/SegmentTrace.lean",
+      "upstream_sha256": "cdcb303139ab73ee73bd6572ffc95778d1d45d2f9f1ed1be102735bea0ff889b",
+      "upstream_lines": null,
+      "destination": "Consensus/Model/SegmentTrace.lean",
+      "import_sha256": "bc435f8f76d4189bf81c68c559d63e755458bd61aa0272893dd279b4978d5133",
+      "current_sha256": "bc435f8f76d4189bf81c68c559d63e755458bd61aa0272893dd279b4978d5133"
+    },
+    {
+      "upstream_path": "AsyncLean/Lib/Semantics.lean",
+      "upstream_sha256": "a0498c645c0d18b207b11179b02d9057f46f65683bdc134776a901b59caa1592",
+      "upstream_lines": null,
+      "destination": "Consensus/Model/Semantics.lean",
+      "import_sha256": "a0498c645c0d18b207b11179b02d9057f46f65683bdc134776a901b59caa1592",
+      "current_sha256": "a0498c645c0d18b207b11179b02d9057f46f65683bdc134776a901b59caa1592"
+    },
+    {
+      "upstream_path": "AsyncLean/Lib/Sublist.lean",
+      "upstream_sha256": "747f48777296546bbd9352af9493026770b1119013ca126321995a80deecff62",
+      "upstream_lines": null,
+      "destination": "Consensus/Support/Sublist.lean",
+      "import_sha256": "747f48777296546bbd9352af9493026770b1119013ca126321995a80deecff62",
+      "current_sha256": "747f48777296546bbd9352af9493026770b1119013ca126321995a80deecff62"
+    },
+    {
+      "upstream_path": "AsyncLean/Liveness/DasConverge.lean",
+      "upstream_sha256": "36840b6cc28b5a6411dc8f03a336a5bc6386ffe0a4f889a516504b6bf4bc0154",
+      "upstream_lines": null,
+      "destination": "baseline/submission/ConsensusCandidate/Liveness/DasConverge.lean",
+      "import_sha256": "3a529442fc081c719b0978c14a2c10e7b58f8fa91e02fbfa8a04446e4bcbf9b0",
+      "current_sha256": "09ebdfac48697878e0cf1eb5c8add40bb7edeeb74ef0d07bdee7328ae82e3f94"
+    },
+    {
+      "upstream_path": "AsyncLean/Liveness/DasLiveness.lean",
+      "upstream_sha256": "193ff75f13c818fc30282c653d2e705906add6f97593c7fcf99e4f2df734bb7b",
+      "upstream_lines": null,
+      "destination": "baseline/submission/ConsensusCandidate/Liveness/DasLiveness.lean",
+      "import_sha256": "687365bb2bf58b6516f59c6f397a00a8e61543abf78f8872a50e5af804c01496",
+      "current_sha256": "af35463e91bb028e8f44d250cb1aa7eb9202cf80a15443613cc8a468b5a0cf85"
+    },
+    {
+      "upstream_path": "AsyncLean/Liveness/DasProbLiveness.lean",
+      "upstream_sha256": "4e76dd5df16b90c8516095b24648392d624ab00f9368006bff187d092403c74c",
+      "upstream_lines": null,
+      "destination": "baseline/submission/ConsensusCandidate/Liveness/DasProbLiveness.lean",
+      "import_sha256": "6e73c7d50aeb93e2509898bae01a578f9fe1d965741ee67d661dd45e0b95221e",
+      "current_sha256": "6e73c7d50aeb93e2509898bae01a578f9fe1d965741ee67d661dd45e0b95221e"
+    },
+    {
+      "upstream_path": "AsyncLean/Liveness/FairTraceExists.lean",
+      "upstream_sha256": "eb51906e48bc34a9d3a04668717aa973bda0cf68c852fb3e6b105b1c9ee9a661",
+      "upstream_lines": null,
+      "destination": "Consensus/Support/FairTraceExists.lean",
+      "import_sha256": "9162a85c9f0239e12266fd828e44a291fe22e1e4b02dc72ce1a03236fadf1c9c",
+      "current_sha256": "9162a85c9f0239e12266fd828e44a291fe22e1e4b02dc72ce1a03236fadf1c9c"
+    },
+    {
+      "upstream_path": "AsyncLean/Liveness/ICGLiveness.lean",
+      "upstream_sha256": "1ee4ecb8b3571839b9e7817d807e564f9058fbf16b749f39d6d9efaeb2f81191",
+      "upstream_lines": null,
+      "destination": "baseline/submission/ConsensusCandidate/Liveness/ICGLiveness.lean",
+      "import_sha256": "61fd990624d8cf56072b1635f7be959f79b273edd971ed078a37ab94136de562",
+      "current_sha256": "d9ce79cee9d6992e9efcd585724478ac30eb135935b575187ce29b97629239d6"
+    },
+    {
+      "upstream_path": "AsyncLean/Liveness/RBCLiveness.lean",
+      "upstream_sha256": "ba21f7876da9ec8fddbce4570e025fda84cdbc3fdb739579efb39a4c5443cf0c",
+      "upstream_lines": null,
+      "destination": "baseline/submission/ConsensusCandidate/Liveness/RBCLiveness.lean",
+      "import_sha256": "8063e7558ffe9ea86f25dab8c9c905f9b924c951f89f31db36eb5fa8b9b85638",
+      "current_sha256": "030087211b6caa1a59bf8ec14853aca3057c5cfb12e3f689562f7b9f86c85c30"
+    },
+    {
+      "upstream_path": "AsyncLean/Liveness/TROLiveness.lean",
+      "upstream_sha256": "741ba21d802226a6f04258efb125f9c527c4009d176668a28b4ea608b25e4e26",
+      "upstream_lines": null,
+      "destination": "baseline/submission/ConsensusCandidate/Liveness/TROLiveness.lean",
+      "import_sha256": "1e50c6713263f1ee24b41b83fa91856d98ed5ec728efda7f19e205a5373e3676",
+      "current_sha256": "393a21fb306e148ce632beb453dd178d71d248bd1a14c3e4ffcd2cc6ccab27a2"
+    },
+    {
+      "upstream_path": "AsyncLean/Liveness/TroHope.lean",
+      "upstream_sha256": "d643bda016a2d750a174ddcb9e5724bb789e2d6e5292e896eafc590553d37ce3",
+      "upstream_lines": null,
+      "destination": "baseline/submission/ConsensusCandidate/Liveness/TroHope.lean",
+      "import_sha256": "af82f4b95bfb829a35ad42eca85bb38009ff8452fe09e98c6d6bd27537982210",
+      "current_sha256": "af82f4b95bfb829a35ad42eca85bb38009ff8452fe09e98c6d6bd27537982210"
+    },
+    {
+      "upstream_path": "AsyncLean/Specs/CRH.lean",
+      "upstream_sha256": "3d7284523b88b80b09a0e7bbf5bd9087e46a58dadc560b92b7f36028841b9ef3",
+      "upstream_lines": null,
+      "destination": "Consensus/Crypto/CRH.lean",
+      "import_sha256": "bbe274546fbcf6fa266f7e9b3cd2b4320190b3b201dcaf337cc0d091a4f248bb",
+      "current_sha256": "bbe274546fbcf6fa266f7e9b3cd2b4320190b3b201dcaf337cc0d091a4f248bb"
+    },
+    {
+      "upstream_path": "AsyncLean/Specs/DasRefinement.lean",
+      "upstream_sha256": "95cb06137bfc273067a87b539d922dcf5d071ae1af4ec4430ca6d514caaeebad",
+      "upstream_lines": null,
+      "destination": "baseline/submission/ConsensusCandidate/Specs/DasRefinement.lean",
+      "import_sha256": "19014cc42607637f5e4210aee048642b00b756087f647f0ef557a416ef3e23b3",
+      "current_sha256": "19014cc42607637f5e4210aee048642b00b756087f647f0ef557a416ef3e23b3"
+    },
+    {
+      "upstream_path": "AsyncLean/Specs/DasRound.lean",
+      "upstream_sha256": "223e91a42cf82eddadc47421a5f78d453814629787e5381b5390b6dd425bd90b",
+      "upstream_lines": null,
+      "destination": "baseline/submission/ConsensusCandidate/Specs/DasRound.lean",
+      "import_sha256": "d2761075792695e02555cb5ce23f635633a08e876c525aac5edee774af3bc004",
+      "current_sha256": "e8fd1a18fc118d3517000960dd18d984b587f996ac8df8d3245ccd05bd7b1f50"
+    },
+    {
+      "upstream_path": "AsyncLean/Specs/DasRoundRefinement.lean",
+      "upstream_sha256": "a43c2a1b05a96e078567738c6db16b8972e7674e2090a5d4767af7da01991324",
+      "upstream_lines": null,
+      "destination": "baseline/submission/ConsensusCandidate/Specs/DasRoundRefinement.lean",
+      "import_sha256": "fe58207f5e5d67434bf5b357dcc33b4ecc58813a34ff9b32ecb1cfd189194fec",
+      "current_sha256": "b8ac9dc4140bd220d9f01fa061a8b9dd27339d1b860107887147594015e98330"
+    },
+    {
+      "upstream_path": "AsyncLean/Specs/DasRoundSafety.lean",
+      "upstream_sha256": "34b81cac5e6b58ab8847db0a40d5616fcc6bfa2f4296b1d998d0345e74652715",
+      "upstream_lines": null,
+      "destination": "baseline/submission/ConsensusCandidate/Specs/DasRoundSafety.lean",
+      "import_sha256": "bbf401b40ae4f236494846e0a7326278c78e6c4913b31d1467e4694b526856bc",
+      "current_sha256": "331c8b127c412bf6f0d77e455b3d57e31de48e28f240fa230e49153ae1c3eced"
+    },
+    {
+      "upstream_path": "AsyncLean/Specs/DasSafety.lean",
+      "upstream_sha256": "d555f58776106944553a648bc37f24674e503afe3c811d4cc32e2ad2f307d834",
+      "upstream_lines": null,
+      "destination": "baseline/submission/ConsensusCandidate/Specs/DasSafety.lean",
+      "import_sha256": "3fe13bd79a125c4f6d34470349f0dde885a0fc362c39a6506622bf5f7dc35830",
+      "current_sha256": "52389084ee05cd195d349073fc728123ca0bbffe14e0622748b3fea9372b5c15"
+    },
+    {
+      "upstream_path": "AsyncLean/Specs/DasSafety2.lean",
+      "upstream_sha256": "23f15b945b2649a3450c54286f32550d54c3be3cd4b78292cc7c6a773ba8f565",
+      "upstream_lines": null,
+      "destination": "baseline/submission/ConsensusCandidate/Specs/DasSafety2.lean",
+      "import_sha256": "3b0a9b19fd9669ab16fa2ac952b13244640888755a7ea8a55e32e75453ecee13",
+      "current_sha256": "3b0a9b19fd9669ab16fa2ac952b13244640888755a7ea8a55e32e75453ecee13"
+    },
+    {
+      "upstream_path": "AsyncLean/Specs/ICG.lean",
+      "upstream_sha256": "1bc05a61b24d9c057340d4ad31859bd5041bb3ab63f981b409d081c76b7eec27",
+      "upstream_lines": null,
+      "destination": "baseline/submission/ConsensusCandidate/Specs/ICG.lean",
+      "import_sha256": "d6fabe4b4b22f995c83377bbcf1e925691590b296757a5aca340a9cda970608a",
+      "current_sha256": "d6fabe4b4b22f995c83377bbcf1e925691590b296757a5aca340a9cda970608a"
+    },
+    {
+      "upstream_path": "AsyncLean/Specs/ICGImpl.lean",
+      "upstream_sha256": "b468c847455e3db51f6292046000bb554b07d71a0a69c6c15725ae7486d74fd5",
+      "upstream_lines": null,
+      "destination": "baseline/submission/ConsensusCandidate/Specs/ICGImpl.lean",
+      "import_sha256": "aa3cc10f3271e56950aef36940b0b33222de66ef1936a8664ec449e7e34a8580",
+      "current_sha256": "aa3cc10f3271e56950aef36940b0b33222de66ef1936a8664ec449e7e34a8580"
+    },
+    {
+      "upstream_path": "AsyncLean/Specs/IndexCoverGather.lean",
+      "upstream_sha256": "eae59844336d16d80858010e0ee54764787dba98e47fa5f8ff6cd5db6c05f321",
+      "upstream_lines": null,
+      "destination": "baseline/submission/ConsensusCandidate/Specs/IndexCoverGather.lean",
+      "import_sha256": "8ce9eb1d40d086d3756e894c3fa5fae36a13fe97a2edf3d5f66bfb4809660068",
+      "current_sha256": "d83ffeb2e8e9e4e51a4481bce2b99fad55d61a05219a649ab73ea5454e40f210"
+    },
+    {
+      "upstream_path": "AsyncLean/Specs/IndexCoverGatherRefinement.lean",
+      "upstream_sha256": "a708b3fddedb24b76076c6864007c8d4832fae544aaff90fe8d75226945419e6",
+      "upstream_lines": null,
+      "destination": "baseline/submission/ConsensusCandidate/Specs/IndexCoverGatherRefinement.lean",
+      "import_sha256": "31440e2de3d8f115e265fde9e4c7b2e7514feccd0cf40ebbc9c156dc39f4b4a8",
+      "current_sha256": "424f8471a356d82d6855b339cb774ff3e41c38fef5cf8690b96e475564349637"
+    },
+    {
+      "upstream_path": "AsyncLean/Specs/MvaImplWithTRO.lean",
+      "upstream_sha256": "6eee80eead57b106ef24437b5e2d020467aa0ed8e535cda71db02cc80f5db3b3",
+      "upstream_lines": null,
+      "destination": "baseline/submission/ConsensusCandidate/Specs/MvaImplWithTRO.lean",
+      "import_sha256": "ff8bfec9a11f5ffbc072eb957352703ef1d7242a6b183a8b9e4147277d1dde1b",
+      "current_sha256": "ff8bfec9a11f5ffbc072eb957352703ef1d7242a6b183a8b9e4147277d1dde1b"
+    },
+    {
+      "upstream_path": "AsyncLean/Specs/RBC.lean",
+      "upstream_sha256": "c19dd3d0044e828728d6e4ecb895fea338f153c0500b378bd17c0aad30c62b70",
+      "upstream_lines": null,
+      "destination": "baseline/submission/ConsensusCandidate/Specs/RBC.lean",
+      "import_sha256": "f5b17f45283f44ef868946ec6c89d12777db76957dbb9466f9d6265433223441",
+      "current_sha256": "f5b17f45283f44ef868946ec6c89d12777db76957dbb9466f9d6265433223441"
+    },
+    {
+      "upstream_path": "AsyncLean/Specs/RBCImpl.lean",
+      "upstream_sha256": "5a6fa95708196b8f8a4c88e05ab87be9aad74fafb82f0593f0518a9645b2fef7",
+      "upstream_lines": null,
+      "destination": "baseline/submission/ConsensusCandidate/Specs/RBCImpl.lean",
+      "import_sha256": "9ea9b7b77962446e0c781265379151743471ede52ef45ec81fcb588d452eb14a",
+      "current_sha256": "c9ebdd5db60f6819d5d1884e7f47297090b8fad836f17e84847bb1afb9428c8a"
+    },
+    {
+      "upstream_path": "AsyncLean/Specs/SecretSharing.lean",
+      "upstream_sha256": "dab73fa35bc2ecb5391fa9bd2da0cb103fa27b8c559f64062fd4e7ad442aee53",
+      "upstream_lines": null,
+      "destination": "Consensus/Crypto/SecretSharing.lean",
+      "import_sha256": "12677c0af99c68f3c15d139928fd3d7ecf6149a9a8f898db002e54a87637a052",
+      "current_sha256": "12677c0af99c68f3c15d139928fd3d7ecf6149a9a8f898db002e54a87637a052"
+    },
+    {
+      "upstream_path": "AsyncLean/Specs/TRO.lean",
+      "upstream_sha256": "fbe8dd9d17663d5d335413c9dcf25a7026a24b15c4082f8f351deb40017a1037",
+      "upstream_lines": null,
+      "destination": "baseline/submission/ConsensusCandidate/Specs/TRO.lean",
+      "import_sha256": "eb14e0aa4b7b1059ae566cc35a51889ee6607eb5f489bdbe3e1ed4d176958fa7",
+      "current_sha256": "eb14e0aa4b7b1059ae566cc35a51889ee6607eb5f489bdbe3e1ed4d176958fa7"
+    },
+    {
+      "upstream_path": "AsyncLean/Specs/TroImpl.lean",
+      "upstream_sha256": "d3fb78d1fb7d6e09f1abfadaa7a5750ff311f528679b682a681b4c03b05356e5",
+      "upstream_lines": null,
+      "destination": "baseline/submission/ConsensusCandidate/Specs/TroImpl.lean",
+      "import_sha256": "31a1270d6aaec203ec4a08bdf1bd0ec2265efd115d5944acf69c3986a3122421",
+      "current_sha256": "31a1270d6aaec203ec4a08bdf1bd0ec2265efd115d5944acf69c3986a3122421"
+    },
+    {
+      "upstream_path": "AsyncLean/Specs/MVA.lean",
+      "upstream_sha256": "073a8765825eeda37030293259d6b2db8ac183e831f1c06061df5f8b3a837d47",
+      "upstream_lines": [
+        1,
+        118
+      ],
+      "destination": "Consensus/Spec/MVA.lean",
+      "import_sha256": "3ec222add06717654a3640fdfe7b8296c2529889f35d9d8b949d764a9f7fde2c",
+      "current_sha256": "3ec222add06717654a3640fdfe7b8296c2529889f35d9d8b949d764a9f7fde2c"
+    },
+    {
+      "upstream_path": "AsyncLean/Specs/MVA.lean",
+      "upstream_sha256": "073a8765825eeda37030293259d6b2db8ac183e831f1c06061df5f8b3a837d47",
+      "upstream_lines": [
+        120,
+        248
+      ],
+      "destination": "Consensus/Support/MVAProperties.lean",
+      "import_sha256": "de12f294520fe2422a5da2a5b6d805dad698a777921f97bac0e63dbe3dd7fb60",
+      "current_sha256": "de12f294520fe2422a5da2a5b6d805dad698a777921f97bac0e63dbe3dd7fb60"
+    },
+    {
+      "upstream_path": "AsyncLean/Specs/MVA.lean",
+      "upstream_sha256": "073a8765825eeda37030293259d6b2db8ac183e831f1c06061df5f8b3a837d47",
+      "upstream_lines": [
+        250,
+        712
+      ],
+      "destination": "Consensus/Protocol/Interface.lean",
+      "import_sha256": "766cdf18ccc62aa319f15cb81bf0f387f13ad7592df9ac0d0a30e18fe62310bd",
+      "current_sha256": "766cdf18ccc62aa319f15cb81bf0f387f13ad7592df9ac0d0a30e18fe62310bd"
+    },
+    {
+      "upstream_path": "AsyncLean/Specs/MVA.lean",
+      "upstream_sha256": "073a8765825eeda37030293259d6b2db8ac183e831f1c06061df5f8b3a837d47",
+      "upstream_lines": [
+        714,
+        749
+      ],
+      "destination": "Consensus/Spec/Refinement.lean",
+      "import_sha256": "db3fab52bf2caef6d70f310950bb1af8ae50a043697f299ebd65d6905f153930",
+      "current_sha256": "db3fab52bf2caef6d70f310950bb1af8ae50a043697f299ebd65d6905f153930"
+    },
+    {
+      "upstream_path": "AsyncLean/Specs/MVA.lean",
+      "upstream_sha256": "073a8765825eeda37030293259d6b2db8ac183e831f1c06061df5f8b3a837d47",
+      "upstream_lines": [
+        751,
+        775
+      ],
+      "destination": "Consensus/Support/Refinement.lean",
+      "import_sha256": "09706164e75117c49047e43c853fd38408e0d704d577e95ea1c24d7e99134dbf",
+      "current_sha256": "09706164e75117c49047e43c853fd38408e0d704d577e95ea1c24d7e99134dbf"
+    },
+    {
+      "upstream_path": "AsyncLean/Specs/MVA.lean",
+      "upstream_sha256": "073a8765825eeda37030293259d6b2db8ac183e831f1c06061df5f8b3a837d47",
+      "upstream_lines": null,
+      "destination": "Consensus/Support/MVA.lean",
+      "import_sha256": "4c5e40dcd9ea44c6da51c567508211598ae5158170a7e52662607b2e1868a875",
+      "current_sha256": "4c5e40dcd9ea44c6da51c567508211598ae5158170a7e52662607b2e1868a875"
+    },
+    {
+      "upstream_path": "AsyncLean/Liveness/NetworkFairness.lean",
+      "upstream_sha256": "421d5bbb585da27ac722810459a28e193e0d68a89aff9fcf8a6aff0f26babb86",
+      "upstream_lines": [
+        1,
+        103
+      ],
+      "destination": "Consensus/Requirements/Fairness.lean",
+      "import_sha256": "9d9f97aa149f1e5974a1bc9a7f1f04fca30a242ca04a6f7befd4bdac8f80504e",
+      "current_sha256": "9d9f97aa149f1e5974a1bc9a7f1f04fca30a242ca04a6f7befd4bdac8f80504e"
+    },
+    {
+      "upstream_path": "AsyncLean/Liveness/NetworkFairness.lean",
+      "upstream_sha256": "421d5bbb585da27ac722810459a28e193e0d68a89aff9fcf8a6aff0f26babb86",
+      "upstream_lines": [
+        105,
+        556
+      ],
+      "destination": "Consensus/Support/NetworkFairness.lean",
+      "import_sha256": "bdce32c883149eb8438ce6d52cc8f3b6437622995ddeb3b4d460a0285f10e0cb",
+      "current_sha256": "bdce32c883149eb8438ce6d52cc8f3b6437622995ddeb3b4d460a0285f10e0cb"
+    },
+    {
+      "upstream_path": "AsyncLean/Specs/Das.lean",
+      "upstream_sha256": "38497a7c8608f8f00d35b79581d85b16d9fb5f7739f12b849d73d8376ccf335b",
+      "upstream_lines": [
+        94,
+        98
+      ],
+      "destination": "Consensus/Model/Serialization.lean",
+      "import_sha256": "7c1af25b9d5afa20acf8650a091bdcf4867a589806fa4c10c3dd7935602bf681",
+      "current_sha256": "7c1af25b9d5afa20acf8650a091bdcf4867a589806fa4c10c3dd7935602bf681"
+    },
+    {
+      "upstream_path": "AsyncLean/Specs/Das.lean",
+      "upstream_sha256": "38497a7c8608f8f00d35b79581d85b16d9fb5f7739f12b849d73d8376ccf335b",
+      "upstream_lines": null,
+      "destination": "baseline/submission/ConsensusCandidate/Specs/Das.lean",
+      "import_sha256": "dbb19c52d8578790119e87f51490b1c8098772507c72a7c926e0dc949e121d37",
+      "current_sha256": "061836d9b1bc2f391a59c768d7d5fea88e3a4bdc2e8630656994df109aa73ff0"
+    },
+    {
+      "upstream_path": "AsyncLean/Specs/DasLink.lean",
+      "upstream_sha256": "4f13eb20b72d215ff8a56b9fb1d68ba8bd4a3e4f9f56c73df2c190d018ac02f5",
+      "upstream_lines": [
+        28,
+        35
+      ],
+      "destination": "baseline/submission/ConsensusCandidate/Specs/DasProtocol.lean",
+      "import_sha256": "a78eb54cc7a87a994f622d5e8243080229edfcdba6143caf5d63eb812b02a553",
+      "current_sha256": "a78eb54cc7a87a994f622d5e8243080229edfcdba6143caf5d63eb812b02a553"
+    },
+    {
+      "upstream_path": "AsyncLean/Specs/DasLink.lean",
+      "upstream_sha256": "4f13eb20b72d215ff8a56b9fb1d68ba8bd4a3e4f9f56c73df2c190d018ac02f5",
+      "upstream_lines": null,
+      "destination": "baseline/submission/ConsensusCandidate/Specs/DasLink.lean",
+      "import_sha256": "aa933730780778d3ebcbd1ce496dc7cabc409d8fd4097c1a37e78aac60c93b82",
+      "current_sha256": "aa933730780778d3ebcbd1ce496dc7cabc409d8fd4097c1a37e78aac60c93b82"
+    },
+    {
+      "upstream_path": "AsyncLean/Liveness/DasLivenessLink.lean",
+      "upstream_sha256": "a3a40ce438984ff7575d134e8703e6963ac22e41a4e3037352bb9822687d189e",
+      "upstream_lines": [
+        28,
+        142
+      ],
+      "destination": "Consensus/Support/TraceLifting.lean",
+      "import_sha256": "4bd5ff07ba22fb479a5314f5ef0c229033d9ba965879af7f03c57f66061705e0",
+      "current_sha256": "1a593f0b50fdb7ea4d5a901c4830500ccdb20eacc41688a2da74659cf3879f0c"
+    },
+    {
+      "upstream_path": "AsyncLean/Liveness/DasLivenessLink.lean",
+      "upstream_sha256": "a3a40ce438984ff7575d134e8703e6963ac22e41a4e3037352bb9822687d189e",
+      "upstream_lines": [
+        328,
+        332
+      ],
+      "destination": "Consensus/Requirements/Inputs.lean",
+      "import_sha256": "e5d39976759094e9fa3c9da779f2513c7ec1c7c57df364ff33d39c845ec8c213",
+      "current_sha256": "e5d39976759094e9fa3c9da779f2513c7ec1c7c57df364ff33d39c845ec8c213"
+    },
+    {
+      "upstream_path": "AsyncLean/Liveness/DasLivenessLink.lean",
+      "upstream_sha256": "a3a40ce438984ff7575d134e8703e6963ac22e41a4e3037352bb9822687d189e",
+      "upstream_lines": null,
+      "destination": "baseline/submission/ConsensusCandidate/Liveness/DasLivenessLink.lean",
+      "import_sha256": "676e6160f9e994c788b2297be2c9d2c80b329376aff15169e6f0b1e65f0f6951",
+      "current_sha256": "676e6160f9e994c788b2297be2c9d2c80b329376aff15169e6f0b1e65f0f6951"
+    }
+  ],
+  "hash_notes": "upstream_sha256 hashes the complete upstream file; upstream_lines, where present, identifies an inclusive split range. import_sha256 records the transformed upstream import; current_sha256 records the bundled release source. Candidate edits do not change the immutable fixture.",
+  "toolchain": "leanprover/lean4:v4.35.0",
+  "mathlib_revision": "56a005855ea17e0b0958f73ec801ae140b0a1679",
+  "fault_model": {
+    "participants": "3f + 1",
+    "honest": "2f + 1 exactly",
+    "byzantine_designated": "f exactly",
+    "assignment": "arbitrary static assignment, universally quantified"
+  },
+  "transformations": [
+    "Imports remapped from AsyncLean to frozen Consensus modules or replaceable ConsensusCandidate modules; declaration names preserved unless noted.",
+    "MVA split into abstract semantics, generic protocol interface, refinement obligations, and reusable proofs.",
+    "NetworkFairness split into fixed requirements and supporting lemmas.",
+    "ConsensusValSerial extracted from Das into the frozen model.",
+    "DasLink split into complete protocol definition and refinement proof.",
+    "DasLivenessLink trace lifting extracted into generic support; MvaSpreadM renamed Consensus.ValidationSpread and moved into fixed requirements.",
+    "Trace lifting generalized to an explicit initial representative for input-ready execution sanity proofs; original sgt_lift signature retained.",
+    "Added frozen public parameters and exact-fault quantification, safety predicates, generic epsilon/horizon termination, and certificate.",
+    "Added a baseline termination bridge from the upstream geometric bound, exact certificate assembly, and generic safety/trace existence proofs.",
+    "Added a reachable-seed version of the upstream fair scheduler, input-ready consistency and nontermination sanity proofs, and exact-type/kernel-axiom audit.",
+    "Removed inherited trailing whitespace and extra EOF blank lines in Distributions, DasLiveness, and ICGLiveness; no semantic changes.",
+    "Imported explicit Byzantine CRH requests, request-gated digest fixing, and the aggregate 2^128 fair-trace query bound from upstream 5048cca; retained the challenge module split.",
+    "Extended the challenge-only input-ready scheduler witness with an empty Byzantine-call seed invariant; the admitted fair-trace contract retains the upstream aggregate bound."
+  ],
+  "release_note": "The paper starter is bundled at baseline/submission. BASELINE.json pins its content and current isolated receipt; ADAPTER_BASELINE.json records the ABI fixture. Upstream mappings below document source attribution, not challenge Git history.",
+  "integration_files": [
+    {
+      "path": "Consensus/Correctness.lean",
+      "sha256": "f4cd316b0338fded3f69c52fb78054adb64552ef6d5cee19b8ec4ec6657bfcd9"
+    },
+    {
+      "path": "Consensus/Crypto.lean",
+      "sha256": "91ee045af5fc8199865ad3bb2c6753c55408d6d44d1702a6957b87f98863b6fc"
+    },
+    {
+      "path": "Consensus/Model.lean",
+      "sha256": "8e5aac96d68d54c1593210059266682b13b821230831ee29050151430b7a6dc0"
+    },
+    {
+      "path": "Consensus/Parameters.lean",
+      "sha256": "8aab4a43ae4b5f7e784333a396d90233d9d7a7c5b6d5c171dad6e63f4a7115d1"
+    },
+    {
+      "path": "Consensus/Protocol.lean",
+      "sha256": "09498aba7fb9c98a62a395973cad3ebf8315eba9f0c5677346cdca07779be1c7"
+    },
+    {
+      "path": "Consensus/Requirements/Liveness.lean",
+      "sha256": "44530ac9c39d802878ac4b3532b48d115d25010b94a4b1d3316319c2ae3853a9"
+    },
+    {
+      "path": "Consensus/Requirements/Safety.lean",
+      "sha256": "f4e24ac833ba86c7bf8afa1aa6f6927a160b60c48d08c61538dc1663f61e7297"
+    },
+    {
+      "path": "Consensus/Statements.lean",
+      "sha256": "0faa7a98de98d84e3784abe97e975fd4502e026c242be7b9105a41c3416afaaf"
+    },
+    {
+      "path": "Consensus/Support/FairTraceFrom.lean",
+      "sha256": "d8afd6d35d593e7bc24becafe8656dd7d0610b7d3ada7ffb7f5cf9e5a482ae3e"
+    },
+    {
+      "path": "Consensus/Support/Safety.lean",
+      "sha256": "f3cc8cd890942fac2589b948391d6e087c9d7ab47b1f8f890995f76565ba92bb"
+    },
+    {
+      "path": "Consensus/Verifier/Audit.lean",
+      "sha256": "62facc78319ad4f47b26a68040508d2b91288773548da80785bfb5a34f3b15dd"
+    },
+    {
+      "path": "baseline/submission/ConsensusCandidate/Liveness/Termination.lean",
+      "sha256": "a22732e9829e7dd0ef5113b89a003b2fc1be4bc88d1ba5bb54f49cd6b5930f04"
+    },
+    {
+      "path": "baseline/submission/ConsensusCandidate/Proofs.lean",
+      "sha256": "b53de0e999694e63d5a6d7e32d72c7f1099341a943b208d726961e9a594f1b99"
+    },
+    {
+      "path": "baseline/submission/ConsensusCandidate/Protocol.lean",
+      "sha256": "e002cd8ef13130e37bf596c2aaf45d4792dffb9568e381cec0370d87b659fcaf"
+    },
+    {
+      "path": "baseline/submission/ConsensusCandidate/Upstream.lean",
+      "sha256": "32d0a577572c09fa0d188b25ae35f387d3bc9833e22002230ba7231fdc977c36"
+    },
+    {
+      "path": "baseline/submission/Solution.lean",
+      "sha256": "c7848596d6fb1cb7cef7dfd4411d10b8d69a2a58c2d49635df5833058f50410c"
+    },
+    {
+      "path": "Consensus.lean",
+      "sha256": "7ea79e1d0b77b95be4e41050eac1bd787d15350d0592fc3d066cac9b7f4501a1"
+    },
+    {
+      "path": "ConsensusTests.lean",
+      "sha256": "59a7f9118e5932525f2c9cc3d1a3dee120946df731f58b18eba88f9ebbde286c"
+    }
+  ],
+  "implementation_efficiency": {
+    "contributor": "Chunjiang Che",
+    "description": "General implementation-efficiency work adapted to the paper protocol formalization; no measured speedup is asserted.",
+    "changes": [
+      "Executable equality, natural-number membership and finite-map lookups with equivalence proofs.",
+      "Bitset membership and quorum tests over the complete supplied participant and quorum lists.",
+      "Pending-message scans and cached RBC views with invariants and exact-output or erasure proofs.",
+      "Vote-list deduplication with membership preservation and specialization controls for existing transitions."
+    ],
+    "evidence": [
+      {
+        "path": "baseline/submission/ConsensusCandidate/Specs/Das.lean",
+        "sha256": "061836d9b1bc2f391a59c768d7d5fea88e3a4bdc2e8630656994df109aa73ff0",
+        "declarations": [
+          "addValidVotePreB_iff",
+          "commitTest_eq",
+          "decideFrom_eq",
+          "decideRound",
+          "decideRoundFree_eq",
+          "find?_commitTestS",
+          "find?_maybeTestS",
+          "isQuorumB_eq",
+          "isWeakQuorumB_eq",
+          "lookupNN_eq",
+          "maybeCommitPreB_iff",
+          "maybeTest_eq",
+          "pairDecEq_eq",
+          "rbc1Encs_eq",
+          "rbc1Has_iff",
+          "rbc2Outs_eq",
+          "troVoteB_iff",
+          "troVoteE_eq",
+          "troVotes_eq",
+          "uncommittedPreB_iff"
+        ]
+      },
+      {
+        "path": "baseline/submission/ConsensusCandidate/Specs/DasRound.lean",
+        "sha256": "e8fd1a18fc118d3517000960dd18d984b587f996ac8df8d3245ccd05bd7b1f50",
+        "declarations": [
+          "impl",
+          "insertEnc_eq",
+          "memEnc_encode",
+          "mem_addValidVote",
+          "validRbcOutput_eq"
+        ]
+      },
+      {
+        "path": "baseline/submission/ConsensusCandidate/Specs/IndexCoverGather.lean",
+        "sha256": "d83ffeb2e8e9e4e51a4481bce2b99fad55d61a05219a649ab73ea5454e40f210",
+        "declarations": [
+          "igOutputStep",
+          "mem_addValidVote",
+          "raBits_eq",
+          "raOutputB_iff",
+          "raReadyStep_eq"
+        ]
+      },
+      {
+        "path": "baseline/submission/ConsensusCandidate/Specs/RBCImpl.lean",
+        "sha256": "c9ebdd5db60f6819d5d1884e7f47297090b8fad836f17e84847bb1afb9428c8a",
+        "declarations": [
+          "PendOk.collectOutputs",
+          "PendOk.delivery",
+          "PendOk.prepare",
+          "PendOk.readyEvidence",
+          "PendOk.receive",
+          "anyBits_among",
+          "anyBits_natBits",
+          "broadcastDec",
+          "canOutputB_iff",
+          "canReadyB_iff",
+          "collectOutputs_paper_eq",
+          "deliveryB_iff",
+          "deliveryOn",
+          "outputScanP_fst",
+          "pow2_eq",
+          "prepare_paper_eq",
+          "readyEvidenceOn",
+          "readyScanP_fst"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,58 @@
+name: C baseline calibration
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Unscored calibration profile
+        type: choice
+        default: profiles/calibration.json
+        options:
+          - profiles/calibration.json
+          - profiles/calibration-extended.json
+          - profiles/calibration-upstream.json
+permissions:
+  contents: read
+# No job here uses a cache, and none may save one: the benchmark reads a cache, and
+# object-store.yml is its only writer.
+cache-mode: none
+jobs:
+  calibration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - name: Stage the bundled Das source for the baseline-specific ABI probe
+        run: >-
+          python3 scripts/baseline_source.py --metadata ADAPTER_BASELINE.json
+          --destination .work/calibration-baseline-source
+      - run: bash scripts/setup.sh
+      - name: Make pinned Lean available
+        run: echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Audit, extract and run the complete calibration suite
+        env:
+          CALIBRATION_PROFILE: ${{ inputs.profile }}
+        run: >-
+          python3 scripts/calibrate.py
+          --submission .work/calibration-baseline-source
+          --profile "$CALIBRATION_PROFILE" --work .work/baseline-calibration
+      - name: Validate ABI exports, ownership and parameter rejection
+        run: python3 scripts/check_adapter.py --work .work/baseline-calibration
+      - name: Assert calibration cannot publish a score
+        run: test ! -e scripts/score.json
+      - name: Collect bounded stage diagnostics
+        id: diagnostics
+        if: always()
+        run: python3 scripts/collect_diagnostics.py
+      - name: Upload calibration evidence
+        if: always() && steps.diagnostics.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: c-baseline-calibration
+          include-hidden-files: true
+          path: diagnostics/
+          if-no-files-found: ignore

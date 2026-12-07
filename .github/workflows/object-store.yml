@@ -1,0 +1,94 @@
+name: Object store
+# Compiles the objects that are the same for every submission once, and saves them in the
+# cache of the default branch, which the benchmark runs of every branch can read. It runs
+# when the list of pinned objects changes, once a day to restore a store that GitHub has
+# evicted, and by hand. Dispatch it on the default branch: a cache saved on another branch
+# is visible to that branch only.
+#
+# Nothing here decides a score. A benchmark run uses a cached object only if its bytes
+# have the digest pinned in simulator/OBJECTS.json; anything else is compiled again.
+#
+# This is the only workflow of the repository that may save a cache (cache-mode below;
+# the others declare `read` or `none`). The benchmark unpacks the saved archive into its
+# workspace before it checks anything, so who may write the cache is part of the trust
+# in a graded run: a run of this workflow on the default branch, or on the branch that
+# is graded. It takes no input and uses no secret. What it builds is the maintained
+# baseline, which BASELINE.json pins at baseline/submission by content digest, in the containers
+# of a graded run; it does not build the submission/ of its revision, which on the
+# default branch is the submission that was validated last.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 4 * * *'
+  push:
+    branches:
+      - main
+    paths:
+      - 'BASELINE.json'
+      - 'baseline/submission/**'
+      - 'scripts/baseline_source.py'
+      - 'scripts/check_baseline.py'
+      - 'simulator/OBJECTS.json'
+      - 'simulator/object_cache.py'
+      - 'verifier/Dockerfile'
+      - '.github/workflows/object-store.yml'
+permissions:
+  contents: read
+cache-mode: write
+jobs:
+  warm:
+    name: Compile and save the pinned objects
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      # The same directory layout as the benchmark job: the cache is addressed by its
+      # key and by the text of its path, so both must be written the same way there.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          path: trusted
+          persist-credentials: false
+      - name: Look for a saved store with these pins
+        id: store
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: trusted/.cache/sim-objects
+          key: sim-objects-${{ hashFiles('trusted/simulator/OBJECTS.json') }}
+          lookup-only: true
+      - name: Setup
+        if: steps.store.outputs.cache-hit != 'true'
+        working-directory: trusted
+        run: bash scripts/setup.sh
+      - name: Persist pinned Lean PATH
+        if: steps.store.outputs.cache-hit != 'true'
+        run: echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      # The bundled paper baseline, with the public local seeds
+      # and no grading key. check_baseline.py refuses a source whose digest is not the
+      # recorded one and compares the score with the receipt.
+      # The store is complete when the compile stage ends. A run that fails after that
+      # stage, or whose score differs from the receipt, still has a store worth saving.
+      - name: Build the MVP baseline through the official pipeline
+        if: steps.store.outputs.cache-hit != 'true'
+        working-directory: trusted
+        run: |
+          python3 scripts/check_baseline.py --mode official || {
+            echo "::warning::The baseline check failed. The store is saved only if the compile stage completed it."
+            python3 simulator/object_cache.py status --complete
+          }
+      # An incomplete store is saved too: the objects that match are still of use, and the
+      # next scheduled run finds a store and does not build again. The warning says why.
+      - name: Report what the build left in the store
+        if: steps.store.outputs.cache-hit != 'true'
+        working-directory: trusted
+        run: |
+          set -o pipefail
+          mkdir -p .cache/sim-objects
+          if ! python3 simulator/object_cache.py status --complete | tee .cache/sim-objects/status.txt; then
+            echo "::warning::The object store is incomplete: the grading image compiles other objects than simulator/OBJECTS.json pins. Benchmark runs compile what is missing. Record the manifest again (simulator/README.md)."
+          fi
+          cat .cache/sim-objects/status.txt >> "$GITHUB_STEP_SUMMARY"
+      - name: Save the store
+        if: steps.store.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: trusted/.cache/sim-objects
+          key: sim-objects-${{ hashFiles('trusted/simulator/OBJECTS.json') }}

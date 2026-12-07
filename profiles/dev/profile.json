@@ -1,0 +1,95 @@
+{
+  "schema_version": 2,
+  "id": "consensus-fast-dev-v5",
+  "status": "ready",
+  "score": {
+    "metric": "commit_last_from_input",
+    "unit": "ns",
+    "aggregation": "behaviour_weighted_mean_of_worst_decoy",
+    "rounding": "ceil"
+  },
+  "workload": "one_shot",
+  "fault_model": "exact_f",
+  "input_origin_ns": 0,
+  "initialization_ns": 10000,
+  "input_size": 64,
+  "master_seed": 20261111,
+  "asks_int_max": 4294967296,
+  "unfinished_runs": "reject",
+  "resources": {
+    "accounting": "delivered_wire_bytes",
+    "max_bytes_per_node": 268435456
+  },
+  "costs": {
+    "c_msg": "40us",
+    "c_poll": "20us",
+    "c_out": "0",
+    "c_prim": "hash=0.5us;asks_eval=0.5us;asks_share=50us;asks_recon=50us",
+    "asks_share_bytes": "64",
+    "asks_deal_rounds": "3",
+    "asks_recon_bytes": "64"
+  },
+  "scenarios": [
+    {
+      "id": "honest-behaving-n7",
+      "behaviour": "honest-behaving",
+      "weight": 1,
+      "f": 2,
+      "path": "scenarios/honest-behaving.cfg",
+      "decoys": [[0, 1], [0, 2], [0, 3], [0, 4], [0, 5], [0, 6], [1, 2], [1, 3], [1, 4], [1, 5], [1, 6], [2, 3], [2, 4], [2, 5], [2, 6], [3, 4], [3, 5], [3, 6], [4, 5], [4, 6], [5, 6]]
+    },
+    {
+      "id": "crash-n7",
+      "behaviour": "crash",
+      "weight": 1,
+      "f": 2,
+      "path": "scenarios/crash.cfg",
+      "decoys": [[0, 1], [0, 2], [0, 3], [0, 4], [0, 5], [0, 6], [1, 2], [1, 3], [1, 4], [1, 5], [1, 6], [2, 3], [2, 4], [2, 5], [2, 6], [3, 4], [3, 5], [3, 6], [4, 5], [4, 6], [5, 6]]
+    },
+    {
+      "id": "withhold-n7",
+      "behaviour": "withhold",
+      "weight": 1,
+      "f": 2,
+      "path": "scenarios/withhold.cfg",
+      "decoys": [[0, 1], [0, 2], [0, 3], [0, 4], [0, 5], [0, 6], [1, 2], [1, 3], [1, 4], [1, 5], [1, 6], [2, 3], [2, 4], [2, 5], [2, 6], [3, 4], [3, 5], [3, 6], [4, 5], [4, 6], [5, 6]]
+    },
+    {
+      "id": "split-brain-n7",
+      "behaviour": "split-brain",
+      "weight": 1,
+      "f": 2,
+      "path": "scenarios/split-brain.cfg",
+      "decoys": [[0, 1], [0, 2], [0, 3], [0, 4], [0, 5], [0, 6], [1, 2], [1, 3], [1, 4], [1, 5], [1, 6], [2, 3], [2, 4], [2, 5], [2, 6], [3, 4], [3, 5], [3, 6], [4, 5], [4, 6], [5, 6]]
+    }
+  ],
+  "scope": "dev",
+  "inputs": "random",
+  "private_votes": 25,
+  "private_spread": "10s",
+  "input_spread": "50021600ns",
+  "faulty_inputs": "valid",
+  "scenario_timeout_s": 1500,
+  "memoize": [
+    "lp_consensus_x2dfast_Byzantine_standardCommittee",
+    "lp_consensus_x2dfast_Byzantine_standardParticipant"
+  ],
+  "behaviours": [
+    {
+      "id": "honest-behaving",
+      "weight": 40
+    },
+    {
+      "id": "crash",
+      "weight": 20
+    },
+    {
+      "id": "withhold",
+      "weight": 20
+    },
+    {
+      "id": "split-brain",
+      "weight": 20
+    }
+  ]
+}

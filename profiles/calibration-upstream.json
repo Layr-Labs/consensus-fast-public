@@ -1,0 +1,74 @@
+{
+  "schema_version": 1,
+  "id": "mva-c-upstream-n10-calibration-v1",
+  "status": "calibration",
+  "score": {
+    "metric": "commit_last_from_input",
+    "unit": "ns",
+    "aggregation": "equal_scenario_mean",
+    "rounding": "ceil"
+  },
+  "workload": "one_shot",
+  "fault_model": "exact_f",
+  "input_origin_ns": 0,
+  "initialization_ns": 10000,
+  "input_size": 512,
+  "master_seed": 20261111,
+  "asks_int_max": 4294967296,
+  "unfinished_runs": "reject",
+  "resources": {
+    "accounting": "delivered_wire_bytes",
+    "max_bytes_per_node": 268435456
+  },
+  "costs": {
+    "c_msg": "40us",
+    "c_poll": "20us",
+    "c_out": "0",
+    "c_prim": "hash=0.5us;asks_eval=0.5us;asks_share=50us;asks_recon=50us",
+    "asks_share_bytes": "64",
+    "asks_deal_rounds": "3",
+    "asks_recon_bytes": "64"
+  },
+  "scenarios": [
+    {
+      "id": "upstream-honest-behaving-n10",
+      "f": 3,
+      "path": "scenarios/upstream-honest-behaving.cfg",
+      "seeds": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "id": "upstream-crash-n10",
+      "f": 3,
+      "path": "scenarios/upstream-crash.cfg",
+      "seeds": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "id": "upstream-withhold-n10",
+      "f": 3,
+      "path": "scenarios/upstream-withhold.cfg",
+      "seeds": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "id": "upstream-split-brain-n10",
+      "f": 3,
+      "path": "scenarios/upstream-split-brain.cfg",
+      "seeds": [
+        0,
+        1,
+        2
+      ]
+    }
+  ]
+}

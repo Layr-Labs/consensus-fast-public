@@ -1,0 +1,16 @@
+{
+  "_comment": "Exact type and transitive axiom policy enforced by Consensus/Verifier/Audit.lean and Challenge.lean.in. Maintainer validation does not provide grading isolation or executable correspondence or independent kernel replay.",
+  "challenge_module": "Consensus.Challenge",
+  "solution_module": "Solution",
+  "theorem_names": [
+    "Consensus.Challenge.certificate"
+  ],
+  "definition_names": [
+    "Consensus.Challenge.submission"
+  ],
+  "permitted_axioms": [
+    "propext",
+    "Quot.sound",
+    "Classical.choice"
+  ]
+}

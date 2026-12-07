@@ -1,0 +1,89 @@
+name: CI
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore:
+      - 'submissions/**'
+      - 'yukon/baseline/**'
+  pull_request:
+permissions:
+  contents: read
+# No job here uses a cache, and none may save one: the benchmark reads a cache, and
+# object-store.yml is its only writer.
+cache-mode: none
+jobs:
+  scaffold:
+    name: Integration tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      ready: ${{ steps.readiness.outputs.ready }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-dev.txt
+      - name: Build organizer contract, locked offline image and C engine
+        run: bash scripts/setup.sh
+      - name: Verify locked image selection
+        run: python3 verifier/grader_image.py check
+      - name: Make pinned Lean available
+        run: echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - run: make -C simulator/src -j4 test
+      - name: Run integration tests
+        run: |
+          set -o pipefail
+          mkdir -p .work results
+          RUN_LEAN_TESTS=1 RUN_DOCKER_TESTS=1 python -m pytest -q --basetemp=.work/pytest tests verifier/tests simulator/tests 2>&1 | tee results/pytest.log
+      - name: Report availability
+        id: readiness
+        run: |
+          python3 scripts/readiness.py --output results/readiness.json --github-output "$GITHUB_OUTPUT"
+          python3 - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          report = json.load(open('results/readiness.json'))
+          print('Integration status: **' + report['status'] + '**')
+          for blocker in report['blockers']:
+              print('- ' + blocker)
+          print('Scaffold tests do not certify a protocol or produce a benchmark score.')
+          PY
+      - name: Collect bounded stage diagnostics
+        id: diagnostics
+        if: always()
+        run: python3 scripts/collect_diagnostics.py
+      - name: Upload readiness and test diagnostics
+        if: always() && steps.diagnostics.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: scaffold-readiness
+          include-hidden-files: true
+          path: diagnostics/
+          if-no-files-found: ignore
+
+  baseline:
+    name: Verify and simulate official pinned baseline
+    needs: scaffold
+    if: needs.scaffold.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: bash scripts/setup.sh
+      - run: echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - run: python3 scripts/check_baseline.py --mode official
+      - name: Collect bounded stage diagnostics
+        id: diagnostics
+        if: always()
+        run: python3 scripts/collect_diagnostics.py
+      - name: Upload baseline reports
+        if: always() && steps.diagnostics.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: baseline-reports
+          include-hidden-files: true
+          path: diagnostics/
+          if-no-files-found: ignore

@@ -1,0 +1,16 @@
+.lake/
+.work/
+results/
+.pytest_cache/
+.venv-bench/
+scripts/score.json
+__pycache__/
+*.pyc
+.cache/
+.claude/
+
+.venv/
+
+simulator/src/build/
+
+/diagnostics/

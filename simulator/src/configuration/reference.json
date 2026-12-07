@@ -1,0 +1,458 @@
+{
+  "schema_version": 1,
+  "scope": "engine configuration reference; the competition profile is profiles/dev/profile.json",
+  "keys": [
+    {
+      "name": "protocol_c",
+      "default": "extraction/extraced_submissions/Das",
+      "component": "runner",
+      "description": "directory of the protocol's extracted C package (`toy` = the built-in toy protocol)"
+    },
+    {
+      "name": "lean_prefix",
+      "default": "",
+      "component": "runner",
+      "description": "Lean toolchain directory with include/ and lib/lean/ (empty = $LEAN_PREFIX, else `lean --print-prefix`)"
+    },
+    {
+      "name": "cc",
+      "default": "cc",
+      "component": "runner",
+      "description": "C compiler that builds the package"
+    },
+    {
+      "name": "cache",
+      "default": "build/cache",
+      "component": "runner",
+      "description": "directory of the object and library cache"
+    },
+    {
+      "name": "memoize",
+      "default": "",
+      "component": "runner",
+      "description": "C symbols of one-argument functions of the package whose results the library keeps, separated by commas"
+    },
+    {
+      "name": "seed_derivation",
+      "default": "legacy",
+      "component": "runner",
+      "description": "how seeds and random values come from the master seed: legacy | one_way (SHA-256; what a node is given tells nothing else)"
+    },
+    {
+      "name": "runs",
+      "default": "30",
+      "component": "runner",
+      "description": "executions in the first batch of a scenario"
+    },
+    {
+      "name": "max_runs",
+      "default": "1000",
+      "component": "runner",
+      "description": "upper bound on executions per scenario"
+    },
+    {
+      "name": "seed",
+      "default": "1",
+      "component": "runner",
+      "description": "master seed; execution k derives its streams from (seed, k)"
+    },
+    {
+      "name": "seeds",
+      "default": "",
+      "component": "runner",
+      "description": "explicit execution indices to run, e.g. 17 or 3,8 (replays); empty = 0..runs-1"
+    },
+    {
+      "name": "until_ci",
+      "default": "0.05",
+      "component": "runner",
+      "description": "keep adding executions until CI95 half-width / mean of ci_metric is below this (0 = off)"
+    },
+    {
+      "name": "jobs",
+      "default": "1",
+      "component": "runner",
+      "description": "parallel worker processes"
+    },
+    {
+      "name": "t_max",
+      "default": "120s",
+      "component": "runner",
+      "description": "simulated-time limit per execution"
+    },
+    {
+      "name": "e_max",
+      "default": "200000000",
+      "component": "runner",
+      "description": "event limit per execution"
+    },
+    {
+      "name": "poll_period",
+      "default": "5ms",
+      "component": "runner",
+      "description": "period of the timer poll of every live node"
+    },
+    {
+      "name": "call_budget",
+      "default": "1s",
+      "component": "runner",
+      "description": "host time allowed for one handler call"
+    },
+    {
+      "name": "max_payload",
+      "default": "1MiB",
+      "component": "runner",
+      "description": "longest payload a protocol may send"
+    },
+    {
+      "name": "isolation",
+      "default": "none",
+      "component": "runner",
+      "description": "where the protocol code runs: none (in the engine's process) | process (every node in a process of its own) | confined (the same, and a node's process can reach nothing but the engine)"
+    },
+    {
+      "name": "out",
+      "default": "results/run",
+      "component": "runner",
+      "description": "output directory"
+    },
+    {
+      "name": "label",
+      "default": "",
+      "component": "runner",
+      "description": "scenario label used in summary rows"
+    },
+    {
+      "name": "headline",
+      "default": "commit_last",
+      "component": "profile",
+      "description": "main metric of the reports"
+    },
+    {
+      "name": "ci_metric",
+      "default": "commit_last",
+      "component": "profile",
+      "description": "metric driving the CI stopping rule"
+    },
+    {
+      "name": "workload",
+      "default": "one_shot",
+      "component": "workload",
+      "description": "one_shot"
+    },
+    {
+      "name": "f",
+      "default": "1",
+      "component": "workload",
+      "description": "fault bound: the committee has 3f+1 nodes, quorums of 2f+1 nodes and weak quorums of f+1 nodes"
+    },
+    {
+      "name": "committee",
+      "default": "enumerated",
+      "component": "workload",
+      "description": "quorums given to the protocol: enumerated (every set of 2f+1 and of f+1 nodes) | sampled (random sets; needs byzantine = none)"
+    },
+    {
+      "name": "quorum_samples",
+      "default": "200",
+      "component": "workload",
+      "description": "sampled committee: number of quorums, and of weak quorums"
+    },
+    {
+      "name": "inputs",
+      "default": "distinct",
+      "component": "workload",
+      "description": "one-shot inputs: distinct | same | random"
+    },
+    {
+      "name": "input_size",
+      "default": "512",
+      "component": "workload",
+      "description": "bytes of one input value"
+    },
+    {
+      "name": "private_votes",
+      "default": "0",
+      "component": "workload",
+      "description": "valid values that only one node holds at time 0, besides the valid votes for the inputs (0 = none; needs input_size >= 8)"
+    },
+    {
+      "name": "private_spread",
+      "default": "10s",
+      "component": "workload",
+      "description": "with private_votes: the time at which they become valid votes at every node"
+    },
+    {
+      "name": "input_spread",
+      "default": "0",
+      "component": "workload",
+      "description": "the time at which a node receives the valid votes for the other nodes' inputs and, with private_votes, its own private votes (0 = at time 0, with its own input)"
+    },
+    {
+      "name": "faulty_inputs",
+      "default": "invalid",
+      "component": "workload",
+      "description": "the input of a faulty node: invalid (a valid vote nowhere) | valid (a valid vote at every node, like any other input)"
+    },
+    {
+      "name": "delta",
+      "default": "50ms",
+      "component": "network",
+      "description": "one-way propagation delay"
+    },
+    {
+      "name": "bw_up",
+      "default": "100Mbit",
+      "component": "network",
+      "description": "per-node uplink bandwidth (0 = unlimited)"
+    },
+    {
+      "name": "bw_down",
+      "default": "same",
+      "component": "network",
+      "description": "per-node downlink bandwidth (0 = unlimited; same = equal to bw_up)"
+    },
+    {
+      "name": "packet_header",
+      "default": "66",
+      "component": "network",
+      "description": "bytes of the header of a packet (0 = no packets); datagrams that wait for the uplink share a packet"
+    },
+    {
+      "name": "header",
+      "default": "5",
+      "component": "size",
+      "description": "bytes that every datagram has on the wire besides its payload"
+    },
+    {
+      "name": "cost",
+      "default": "table",
+      "component": "compute",
+      "description": "computation model: zero | table | measured (diagnostic, non-deterministic)"
+    },
+    {
+      "name": "c_msg",
+      "default": "40us",
+      "component": "compute",
+      "description": "cost of a step that handles a message or an input"
+    },
+    {
+      "name": "c_poll",
+      "default": "20us",
+      "component": "compute",
+      "description": "cost of a step that handles a functionality callback, and of a bare poll"
+    },
+    {
+      "name": "c_out",
+      "default": "0",
+      "component": "compute",
+      "description": "cost per payload released"
+    },
+    {
+      "name": "c_prim",
+      "default": "hash=0.5us;asks_eval=0.5us;asks_share=50us;asks_recon=50us",
+      "component": "compute",
+      "description": "cost per functionality request, by name (hash, asks_eval, asks_share, asks_recon, asks_activate)"
+    },
+    {
+      "name": "asks_int_max",
+      "default": "4294967296",
+      "component": "functionality",
+      "description": "hash values of secret sharing are in [0, asks_int_max)"
+    },
+    {
+      "name": "asks_share_bytes",
+      "default": "64",
+      "component": "functionality",
+      "description": "payload of one datagram of a sharing round"
+    },
+    {
+      "name": "asks_deal_rounds",
+      "default": "3",
+      "component": "functionality",
+      "description": "broadcast rounds of a sharing (dealer, echo, ready)"
+    },
+    {
+      "name": "asks_recon_bytes",
+      "default": "64",
+      "component": "functionality",
+      "description": "payload of one reconstruction datagram"
+    },
+    {
+      "name": "fifo_links",
+      "default": "false",
+      "component": "scenario",
+      "description": "in-order delivery on each link"
+    },
+    {
+      "name": "spike",
+      "default": "",
+      "component": "scenario",
+      "description": "delay spikes: t0=..,t1=..,delta=..,links=all|party:I|pairs:A-B|C-D (several separated by ';')"
+    },
+    {
+      "name": "partition",
+      "default": "",
+      "component": "scenario",
+      "description": "partitions: t0=..,t1=..,groups=0-1|2-3 (several separated by ';')"
+    },
+    {
+      "name": "slow",
+      "default": "",
+      "component": "scenario",
+      "description": "slow nodes: party=I,factor=F,t0=..,t1=.. (several separated by ';')"
+    },
+    {
+      "name": "cpu_speed",
+      "default": "",
+      "component": "scenario",
+      "description": "static per-node CPU speed factors, e.g. 3=0.5;5=2"
+    },
+    {
+      "name": "hold",
+      "default": "",
+      "component": "scenario",
+      "description": "selective holding of honest messages: senders=25%,parity=odd|even|any,delay=5s"
+    },
+    {
+      "name": "byzantine",
+      "default": "none",
+      "component": "adversary",
+      "description": "allowed behaviours, one is drawn per execution: none|crash|withhold|split_brain"
+    },
+    {
+      "name": "faulty_count",
+      "default": "f",
+      "component": "adversary",
+      "description": "number of faulty nodes: an expression over f and n, or random"
+    },
+    {
+      "name": "faulty_set",
+      "default": "random",
+      "component": "adversary",
+      "description": "placement of the faulty nodes: random | parties=A|B | runs=A|B;C|D (one set per execution)"
+    },
+    {
+      "name": "crash_at",
+      "default": "0",
+      "component": "adversary",
+      "description": "crash behaviour: time (0 = never start) | random"
+    },
+    {
+      "name": "withhold_set",
+      "default": "random",
+      "component": "adversary",
+      "description": "withhold behaviour: honest nodes never sent to: random | K | parties=A|B"
+    },
+    {
+      "name": "split",
+      "default": "random",
+      "component": "adversary",
+      "description": "split_brain behaviour: honest group A: random | K | parties=A|B"
+    },
+    {
+      "name": "split_input",
+      "default": "random",
+      "component": "adversary",
+      "description": "split_brain behaviour: input of the second instance: random | ID (the distinct value of node ID)"
+    },
+    {
+      "name": "garbage_bytes",
+      "default": "0",
+      "component": "adversary",
+      "description": "garbage behaviour: length of the random payloads (0 = off)"
+    },
+    {
+      "name": "garbage_period",
+      "default": "0",
+      "component": "adversary",
+      "description": "garbage behaviour: period of the random payloads (0 = off)"
+    },
+    {
+      "name": "trace",
+      "default": "false",
+      "component": "observers",
+      "description": "write a full event trace per execution"
+    },
+    {
+      "name": "trace_format",
+      "default": "jsonl",
+      "component": "observers",
+      "description": "jsonl | text"
+    },
+    {
+      "name": "trace_split",
+      "default": "false",
+      "component": "observers",
+      "description": "also write one trace file per node"
+    },
+    {
+      "name": "memory_cap",
+      "default": "0",
+      "component": "observers",
+      "description": "resource ledger: retained bytes per node above which a violation is reported (0 = off)"
+    }
+  ],
+  "profile": {
+    "path": "configuration/profile.cfg",
+    "values": {
+      "protocol_c": "extraction/extraced_submissions/Das",
+      "lean_prefix": "",
+      "runs": "30",
+      "seed": "1",
+      "until_ci": "0.05",
+      "max_runs": "1000",
+      "jobs": "4",
+      "t_max": "120s",
+      "e_max": "200000000",
+      "poll_period": "5ms",
+      "call_budget": "1s",
+      "max_payload": "1MiB",
+      "out": "results/profile",
+      "headline": "commit_last",
+      "ci_metric": "commit_last",
+      "workload": "one_shot",
+      "f": "3",
+      "committee": "enumerated",
+      "inputs": "distinct",
+      "input_size": "512",
+      "delta": "50ms",
+      "bw_up": "100Mbit",
+      "bw_down": "same",
+      "packet_header": "66",
+      "header": "5",
+      "cost": "table",
+      "c_msg": "40us",
+      "c_poll": "20us",
+      "c_out": "0",
+      "c_prim": "hash=0.5us;asks_eval=0.5us;asks_share=50us;asks_recon=50us",
+      "asks_int_max": "4294967296",
+      "asks_share_bytes": "64",
+      "asks_deal_rounds": "3",
+      "asks_recon_bytes": "64",
+      "fifo_links": "false",
+      "spike": "",
+      "partition": "",
+      "slow": "",
+      "hold": "",
+      "byzantine": "none|crash|withhold|split_brain",
+      "faulty_count": "f",
+      "crash_at": "0",
+      "withhold_set": "random",
+      "split": "random",
+      "trace": "false",
+      "trace_format": "jsonl",
+      "trace_split": "false",
+      "memory_cap": "0"
+    }
+  },
+  "configuration_files": [
+    "configuration/faults.cfg",
+    "configuration/large.cfg",
+    "configuration/lockstep.cfg",
+    "configuration/profile.cfg",
+    "configuration/quick.cfg",
+    "configuration/stress.cfg"
+  ],
+  "master_file": "# ---- Runner (3.8) ----\nprotocol_c  = extracted/das             # the protocol's extracted C package (3.2.3)\nlean_prefix = /opt/lean-4.35.0          # Lean runtime to link against: include/ and lib/\nruns        = 30\nseed        = 1\nuntil_ci    = 0.05\nmax_runs    = 1000\njobs        = 4\nt_max       = 120s\ne_max       = 200000000\npoll_period = 5ms                       # periodic poll of every live node (3.2.4, 3.7.2)\nout         = results/profile\n\n# ---- Profile (3.9) ----\nheadline    = commit_last\nci_metric   = commit_last\n\n# ---- Workload (3.5.1) ----\nworkload    = one_shot\nf           = {1, 2, 3}                 # fault bound: 3f + 1 participants, quorums of 2f + 1, weak quorums of f + 1\n                                        # (3f + 1 <= 10 while quorums are enumerated, App. C)\ninputs      = distinct                  # one 512 B value per node\ninput_size  = 512\n\n# ---- Network (3.4.1) ----\ndelta       = 50ms                      # constant one-way propagation delay\nbw_up       = 100Mbit                   # one shared uplink and one shared downlink queue per node\nbw_down     = same\npacket_header = 66                      # Ethernet, IP and TCP header of a packet; waiting datagrams share a packet\n\n# ---- Size (3.4.2) ----\nheader      = 5                         # type and length of a datagram\n\n# ---- Compute / Functionality servers (3.4.3, 3.4.4) ----\ncost            = table\nc_msg           = 40us                  # per handleMsg\nc_poll          = 20us                  # per poll cycle\nc_prim          = hash=0.5us;asks_eval=0.5us;asks_share=50us;asks_recon=50us\nasks_int_max    = 4294967296            # passed to the session (sim_session_new)\nasks_share_bytes = 64\nasks_deal_rounds = 3                    # sharing = 3 broadcast rounds (dealer, echo, ready)\nasks_recon_bytes = 64\nmemory_cap      = 0\n\n# ---- Scenario (3.5.2) ----\nfifo_links  = false\nspike       =\npartition   =\nslow        =\nhold        =\n\n# ---- Adversary (3.3) ----\nbyzantine    = none|crash|withhold|split_brain\nfaulty_count = f\ncrash_at     = 0\nwithhold_set = random\nsplit        = random\n\n# ---- Observers (3.6) ----\ntrace        = false\ntrace_format = jsonl\ntrace_split  = false\n"
+}

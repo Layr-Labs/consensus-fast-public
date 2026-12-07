@@ -1,0 +1,60 @@
+{
+  "_comment": "Reviewed digests of the Lean toolchain and of the dependency builds that setup downloads. Written by verifier/dependencies.py record; see docs/grader.md#setup-inputs.",
+  "schema_version": 1,
+  "toolchain": {
+    "name": "leanprover/lean4:v4.35.0",
+    "entries": 17938,
+    "sha256": "1db8f1640018d37079ee10303e19fc5f94f92765d9f0111caf8219dc4cba2d4a",
+    "archive": {
+      "url": "https://github.com/leanprover/lean4/releases/download/v4.35.0/lean-4.35.0-linux.tar.zst",
+      "sha256": "7289597a44543246c9227b8cae501767e095ce17f6d448b95fc4a8dc97268f6d"
+    }
+  },
+  "packages": {
+    "Cli": {
+      "rev": "c24fe6078c630e89b489bffe59b3e20ac30d12c8",
+      "entries": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "LeanSearchClient": {
+      "rev": "d6b4c7be5be75ec4917c873ac50c756dc1436372",
+      "entries": 56,
+      "sha256": "92ca402cc75c5a34251dcd2d30eb0314b4d8b614bf3211018fb7cbf7e068fa9c"
+    },
+    "Qq": {
+      "rev": "dce0ad79c486cb1fb504af04f953c3466b0c6db8",
+      "entries": 196,
+      "sha256": "b55c46b8a90d02c99a7196de4169b8702a58720d80fe65091d061fe9bf440b37"
+    },
+    "aesop": {
+      "rev": "4a174c490d8707121c4a9290800489f105d85e07",
+      "entries": 1848,
+      "sha256": "d5ebb73732b20108b7092ac42bc068ed01aa52eef927d546bb019dd6135aec9d"
+    },
+    "batteries": {
+      "rev": "66e469188fe07963e5cf666c7d4433f45b8131c5",
+      "entries": 1008,
+      "sha256": "1fee9f2a54681aa3303e478aeb4f743c34572c62d69594d9d5745b2cf4535ad0"
+    },
+    "importGraph": {
+      "rev": "a41f0e9a4dea23188ea9cc1c41ac9f8bbafe0b93",
+      "entries": 490,
+      "sha256": "521e9830d62ff75c24399b9eba584f3b7cf67f8937e9eaed0d6640b6a132b8ee"
+    },
+    "mathlib": {
+      "rev": "56a005855ea17e0b0958f73ec801ae140b0a1679",
+      "entries": 11312,
+      "sha256": "22b5fc0c2a1e692670891819694481838f0004aa6b925bbb5e2f1f0348c40c6b"
+    },
+    "plausible": {
+      "rev": "dfa4f38190d07c37e315953e08b90fe2d95b3c24",
+      "entries": 182,
+      "sha256": "8c01515017864ea88076fa371f316b66ffa7da56bfbbc00ccaf5a8bec006749c"
+    },
+    "proofwidgets": {
+      "rev": "df72b022e558978a1c50264cfc4d7fec86fa8e04",
+      "entries": 140,
+      "sha256": "b7aaae143d7d434c7a15b12b3c050d32126f5a6246ea61b311da2759bd5ed8c6"
+    }
+  }
+}

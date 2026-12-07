@@ -1,0 +1,124 @@
+{
+  "schema_version": 1,
+  "id": "mva-c-calibration-extended-v1",
+  "status": "calibration",
+  "score": {
+    "metric": "commit_last_from_input",
+    "unit": "ns",
+    "aggregation": "equal_scenario_mean",
+    "rounding": "ceil"
+  },
+  "workload": "one_shot",
+  "fault_model": "exact_f",
+  "input_origin_ns": 0,
+  "initialization_ns": 10000,
+  "input_size": 512,
+  "master_seed": 20261111,
+  "asks_int_max": 4294967296,
+  "unfinished_runs": "reject",
+  "resources": {
+    "accounting": "delivered_wire_bytes",
+    "max_bytes_per_node": 268435456
+  },
+  "costs": {
+    "c_msg": "10us",
+    "c_poll": "10us",
+    "c_out": "0",
+    "c_prim": "hash=0.5us;asks_eval=0.5us;asks_share=50us;asks_recon=50us",
+    "asks_share_bytes": "64",
+    "asks_deal_rounds": "3",
+    "asks_recon_bytes": "64"
+  },
+  "scenarios": [
+    {
+      "id": "honest-behaving-n4",
+      "f": 1,
+      "path": "scenarios/honest-behaving.cfg",
+      "seeds": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "id": "crash-n4",
+      "f": 1,
+      "path": "scenarios/crash.cfg",
+      "seeds": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "id": "honest-behaving-n7",
+      "f": 2,
+      "path": "scenarios/honest-behaving.cfg",
+      "seeds": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "id": "crash-n7",
+      "f": 2,
+      "path": "scenarios/crash.cfg",
+      "seeds": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "id": "honest-behaving-n10",
+      "f": 3,
+      "path": "scenarios/honest-behaving.cfg",
+      "seeds": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "id": "crash-n10",
+      "f": 3,
+      "path": "scenarios/crash.cfg",
+      "seeds": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "id": "withhold-n4",
+      "f": 1,
+      "path": "scenarios/withhold.cfg",
+      "seeds": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "id": "split-brain-n4",
+      "f": 1,
+      "path": "scenarios/split-brain.cfg",
+      "seeds": [
+        0,
+        1,
+        2
+      ]
+    },
+    {
+      "id": "spike-n4",
+      "f": 1,
+      "path": "scenarios/spike.cfg",
+      "seeds": [
+        0,
+        1,
+        2
+      ]
+    }
+  ]
+}

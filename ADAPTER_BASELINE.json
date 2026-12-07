@@ -1,0 +1,25 @@
+{
+  "contract_sha256": "2336a2cfaec24a761811c8dba7a15cab938eb6fc2e9626ab5db64cae9bc2115a",
+  "evidence": {
+    "abi": "passed",
+    "artifact_sha256": "65d16259839aeaa3f290cf16bc85e94a7769b56f329014dcfb0a19e2b95c9a7c",
+    "checks": 33,
+    "contract_sha256": "2336a2cfaec24a761811c8dba7a15cab938eb6fc2e9626ab5db64cae9bc2115a",
+    "failures": 0,
+    "isolation": "docker",
+    "submission_sha256": "bbdd9e8475ff25c6d01caefef7e9832ac751eded2fdc65bdd6a538b7d0a35a33",
+    "verification": "verified"
+  },
+  "measured_at": "2026-12-07T23:03:46.939671+00:00",
+  "protocol": "Das MVA",
+  "purpose": "Das-specific ABI fixture bundled with the paper starter",
+  "recorded_at": "2026-12-07T23:06:08.197271+00:00",
+  "schema_version": 2,
+  "scope": "dev",
+  "source": {
+    "kind": "bundled",
+    "path": "baseline/submission",
+    "sha256": "bbdd9e8475ff25c6d01caefef7e9832ac751eded2fdc65bdd6a538b7d0a35a33"
+  },
+  "status": "ready"
+}

@@ -1,0 +1,8 @@
+{
+  "schema_version": 1,
+  "id": "default",
+  "status": "alias",
+  "profile": "dev/profile.json",
+  "profile_sha256": "00f78d2bc36cba63daad2c9ac53cce0a10294703ddf717584c22916fbd319a20",
+  "_comment": "Official MVP selection is an alias to profiles/dev/profile.json so the reviewed consensus-fast-dev-v5 identity and directory digest remain unchanged. scripts/evaluation_mode.py resolves the alias."
+}

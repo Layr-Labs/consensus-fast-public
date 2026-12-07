@@ -1,0 +1,13 @@
+import Consensus
+import Consensus.Verifier.Audit
+import Solution
+import ConsensusSim.Adapter
+
+/-! Organizer-owned acceptance checks. Each command takes no argument: the declarations, exact
+types and namespaces it checks are fixed in `Consensus/Verifier/Audit.lean`, and each reports
+what it audited. The verifier requires all five reports. -/
+audit_required_declarations
+audit_protocol_identity
+audit_adapter_binding
+audit_organizer_namespaces
+audit_executable_closure

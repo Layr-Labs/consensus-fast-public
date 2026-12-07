@@ -1,0 +1,38 @@
+{
+  "_comment": "Fresh public-seed measurement of the bundled paper starter. Hosted grading separately requires the official gate and a secret seed key.",
+  "contract_sha256": "2336a2cfaec24a761811c8dba7a15cab938eb6fc2e9626ab5db64cae9bc2115a",
+  "evidence": {
+    "artifact_sha256": "65d16259839aeaa3f290cf16bc85e94a7769b56f329014dcfb0a19e2b95c9a7c",
+    "contract_sha256": "2336a2cfaec24a761811c8dba7a15cab938eb6fc2e9626ab5db64cae9bc2115a",
+    "evaluation_mode": "official",
+    "execution_isolation": "confined",
+    "executions": 84,
+    "kernel_replayed_declarations": 4732,
+    "library_sha256": "9a125e511d52b5673891c3710d91b35a51c1a4d106c02e9942a5810052424752",
+    "profile_compliant": true,
+    "profile_sha256": "00f78d2bc36cba63daad2c9ac53cce0a10294703ddf717584c22916fbd319a20",
+    "scenarios": 4,
+    "seeds": "public",
+    "simulation_seconds": 328.5,
+    "submission_sha256": "bbdd9e8475ff25c6d01caefef7e9832ac751eded2fdc65bdd6a538b7d0a35a33",
+    "verification": "verified",
+    "verification_isolation": "docker",
+    "verification_seconds": 192.2
+  },
+  "hosted_keyed_acceptance": "required",
+  "measured_at": "2026-12-07T23:02:59.800973+00:00",
+  "profile_id": "consensus-fast-dev-v5",
+  "profile_sha256": "00f78d2bc36cba63daad2c9ac53cce0a10294703ddf717584c22916fbd319a20",
+  "protocol": "Das MVA paper baseline",
+  "recorded_at": "2026-12-07T23:06:08.197271+00:00",
+  "schema_version": 2,
+  "scope": "mvp",
+  "score": 942923028,
+  "seeds": "public",
+  "source": {
+    "kind": "bundled",
+    "path": "baseline/submission",
+    "sha256": "bbdd9e8475ff25c6d01caefef7e9832ac751eded2fdc65bdd6a538b7d0a35a33"
+  },
+  "status": "ready"
+}

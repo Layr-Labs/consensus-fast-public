@@ -1,0 +1,48 @@
+name: Maintainer proof validation
+on:
+  workflow_dispatch:
+    inputs:
+      trusted_source:
+        description: 'I trust the Lean source at the selected ref to execute code on this runner'
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+# No job here uses a cache, and none may save one: the benchmark reads a cache, and
+# object-store.yml is its only writer.
+cache-mode: none
+jobs:
+  proof:
+    if: inputs.trusted_source == true
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-dev.txt
+      - run: bash scripts/setup.sh
+      - name: Make pinned Lean available to subsequent steps
+        run: echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Build complete imported library
+        run: lake build ConsensusCandidate.Upstream Solution
+      - name: Validate exact certificate and permitted axioms
+        run: python3 scripts/check_proof.py --trusted-source --work .work/baseline-proof
+      - name: Run Lean rejection fixtures and pipeline tests
+        run: RUN_LEAN_TESTS=1 python3 -m pytest -q tests verifier/tests simulator/tests
+      - name: Collect bounded stage diagnostics
+        id: diagnostics
+        if: always()
+        run: python3 scripts/collect_diagnostics.py
+      - name: Upload proof-validation reports
+        if: always() && steps.diagnostics.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: baseline-proof-validation
+          include-hidden-files: true
+          path: diagnostics/
+          if-no-files-found: ignore

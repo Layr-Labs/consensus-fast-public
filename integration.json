@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "scope": "mvp",
+  "profile": "profiles/dev/profile.json",
+  "profile_sha256": "00f78d2bc36cba63daad2c9ac53cce0a10294703ddf717584c22916fbd319a20",
+  "components": {
+    "contract": "ready",
+    "baseline": "ready",
+    "verifier": "ready",
+    "simulator": "ready",
+    "adapter": "ready"
+  },
+  "simulator_toolchain": {
+    "engine": "C11",
+    "protocol": "Lean-generated C",
+    "lean": "leanprover/lean4:v4.35.0",
+    "upstream_revision": "b19354b88aaeada65bcbf0008aefb88e58be796f",
+    "platform": "Linux x86_64; Docker; GCC 13 (Ubuntu 24.04)"
+  },
+  "_comment": "Portable MVP release wiring. Official mode deliberately reuses the validated consensus-fast-dev-v5 profile without changing its identity, costs, scenarios or weights. Deployment still supplies the full-SHA harness pin, grading key and GitHub/Yukon access."
+}

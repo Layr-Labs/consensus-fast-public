@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "scope": "dev",
+  "components": {
+    "contract": "ready",
+    "verifier": "ready",
+    "simulator": "ready",
+    "adapter": "ready"
+  },
+  "profile_sha256": "00f78d2bc36cba63daad2c9ac53cce0a10294703ddf717584c22916fbd319a20",
+  "_comment": "Local development pipeline for the same frozen MVP profile. Public development seeds remain supported; hosted grading is separately required to use keyed seeds.",
+  "profile": "profiles/dev/profile.json"
+}

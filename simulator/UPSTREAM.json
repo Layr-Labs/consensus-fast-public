@@ -1,0 +1,824 @@
+{
+  "schema_version": 1,
+  "repository": "https://github.com/ChunjiangChe/BFT_simulator",
+  "revision": "b19354b88aaeada65bcbf0008aefb88e58be796f",
+  "publication": {
+    "policy": "Retained upstream files are byte-identical unless an explicit adaptation records both hashes. Organizer files have a separate origin.",
+    "omitted_files": [
+      {
+        "upstream_path": "README.md",
+        "path": "simulator/src/README.md",
+        "upstream_sha256": "691754fa9192f9fffb93909a5f8f9fbbde154ba70bbb0b54b771f4c1ad49d56c",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "configuration/README.md",
+        "path": "simulator/src/configuration/README.md",
+        "upstream_sha256": "7348beb1bb82fa8e5ed0d63ad2d19db0c220d0993c0275c3f81b6c55806ac20d",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "docs/architecture.md",
+        "path": "simulator/src/docs/architecture.md",
+        "upstream_sha256": "b7514bf630e9927b656543bb062b2e8644a121ba60eced914a68a94ea13d9f5a",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "extraction/README.md",
+        "path": "simulator/extraction/README.md",
+        "upstream_sha256": "d374fb271d671771b4bf80160ae398d6eeafa28475c7573b6d7fae7f271a91cb",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "src/README.md",
+        "path": "simulator/src/src/README.md",
+        "upstream_sha256": "772e1b2ee2bd365de05343fdf2f911c31c13a920616c84de86b092912934b6bf",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "src/adversary/README.md",
+        "path": "simulator/src/src/adversary/README.md",
+        "upstream_sha256": "8901ff29a4c61055dcfcffb100a8d9f1e147c3367fc110ba8894b6e78c7ea35d",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "src/common/README.md",
+        "path": "simulator/src/src/common/README.md",
+        "upstream_sha256": "00da3a81d3c01922dc9441473dd1918d1891179dba75c5e29098a08516c8e2a8",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "src/configuration_loader/README.md",
+        "path": "simulator/src/src/configuration_loader/README.md",
+        "upstream_sha256": "eca7c350be736d5b33ffa9ec66d9d849f9ac71beeaf1e489c1f392b6fd8241a2",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "src/observers/README.md",
+        "path": "simulator/src/src/observers/README.md",
+        "upstream_sha256": "8aec3e4b93bfd4415014ad88346e005dc793cd8f8492317e79368f1de19d1662",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "src/protocol_layer/README.md",
+        "path": "simulator/src/src/protocol_layer/README.md",
+        "upstream_sha256": "eb851cc7a6ac69925775d2564f6bd1f87b5013a833ca5cbb29c088d86a5c62cb",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "src/protocol_layer/driver/README.md",
+        "path": "simulator/src/src/protocol_layer/driver/README.md",
+        "upstream_sha256": "2f2554539f8af602fec894c84dcccbffc8df3bad14741abb556bf58104694eec",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "src/protocol_layer/export_module/README.md",
+        "path": "simulator/src/src/protocol_layer/export_module/README.md",
+        "upstream_sha256": "c6309a7894a92c9c6fec428e87d005bb759a7c0954634546b19f5fd10b4e2dfa",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "src/protocol_layer/export_module/test_export_module.c",
+        "path": "simulator/src/src/protocol_layer/export_module/test_export_module.c",
+        "upstream_sha256": "b8e830b578eafa3fc5c3bb7cdeccbad77c5e26e49f906d6bd193c39666a7b859",
+        "reason": "Obsolete protocol demo for an upstream workspace that is not bundled."
+      },
+      {
+        "upstream_path": "src/protocol_layer/package/README.md",
+        "path": "simulator/src/src/protocol_layer/package/README.md",
+        "upstream_sha256": "6a759d614629d9192119683ec5db332e332eecffca41ce73da91341ea0c431bb",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "src/realnet/README.md",
+        "path": "simulator/src/src/realnet/README.md",
+        "upstream_sha256": "c262c75638207dcbdc45cb32121bd82d730edc0ab4466e279c6cf58e3b0309d7",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "src/reporting/README.md",
+        "path": "simulator/src/src/reporting/README.md",
+        "upstream_sha256": "fc7693fe4de6e53b14d0ab4fab984d7d27a4f3b577dd05266130429ee54fb51b",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "src/resource_models/README.md",
+        "path": "simulator/src/src/resource_models/README.md",
+        "upstream_sha256": "29c8682a1c89ff3c7f9bbb49e15fbac69ec46f045d6125ae696291e82d80b2a5",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "src/resource_models/compute/README.md",
+        "path": "simulator/src/src/resource_models/compute/README.md",
+        "upstream_sha256": "60e4844b9780fe30f307ca8ddcdfcd132d4e2f170a80ed65c620163972c5425a",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "src/resource_models/functionality/README.md",
+        "path": "simulator/src/src/resource_models/functionality/README.md",
+        "upstream_sha256": "a4eb43fa0de46d8d80cb9b8b899fb172b47c8664545d69d468740e182a744369",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "src/resource_models/network/README.md",
+        "path": "simulator/src/src/resource_models/network/README.md",
+        "upstream_sha256": "7c546f8001da298aa3c94ca03e1b9689a20695da4e26babcb8acee8e6571624b",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "src/resource_models/size/README.md",
+        "path": "simulator/src/src/resource_models/size/README.md",
+        "upstream_sha256": "02fe7e893759ebb9bddd1bd95b7865ebe7ca460ea31a7b2f4696e81d9b3110dc",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "src/runner/README.md",
+        "path": "simulator/src/src/runner/README.md",
+        "upstream_sha256": "aff5134f973801dd495e71a9f78f858c337d909df849a194a01af3f8531db7e1",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "src/scenario_layer/README.md",
+        "path": "simulator/src/src/scenario_layer/README.md",
+        "upstream_sha256": "09dd36bdf3a65ca80b5bc07dbb900453ab20580874866b0a6a8be3bfabb14a0c",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "src/scenario_layer/scenario/README.md",
+        "path": "simulator/src/src/scenario_layer/scenario/README.md",
+        "upstream_sha256": "6059d86d28bb47af771bc702c4aef9a065ab5f483400621d5e9f8b24b02e9c00",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "src/scenario_layer/workload/README.md",
+        "path": "simulator/src/src/scenario_layer/workload/README.md",
+        "upstream_sha256": "4e9a13067053ba32423417870dff62820a23057242160e4109d9c7aecb121072",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "src/simulator_core/README.md",
+        "path": "simulator/src/src/simulator_core/README.md",
+        "upstream_sha256": "47755b5d50d6528cdaa713ceb6b86cc2c80a3977ea56c4077ce623e50e30cbe8",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "src/simulator_core/engine/README.md",
+        "path": "simulator/src/src/simulator_core/engine/README.md",
+        "upstream_sha256": "3b85d418610bb0f9eac81982ec616fd1a33d4ec875a5f694c115ec1477dda779",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "src/simulator_core/node_runtime/README.md",
+        "path": "simulator/src/src/simulator_core/node_runtime/README.md",
+        "upstream_sha256": "f8041582c02d2f2953500752a0318cc0aa544b3e74d8c49d71ef47adce9db07f",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "src/simulator_core/scheduler/README.md",
+        "path": "simulator/src/src/simulator_core/scheduler/README.md",
+        "upstream_sha256": "7a0ed956e02bc76421a335453f42f5ac8b1b6de27ba1837251a6370d2e069fc9",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "src/statistics/README.md",
+        "path": "simulator/src/src/statistics/README.md",
+        "upstream_sha256": "30a0ef8d66ec18b11ee0d04951f3926ba8c1ee014c49c4c5b75b3061826ecd7a",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "src/test/README.md",
+        "path": "simulator/src/src/test/README.md",
+        "upstream_sha256": "afd9d22a99966ca6e2b4a897e8d4fab57966b550937a0112e4d9fa14de564e24",
+        "reason": "Upstream development prose is outside the participant publication."
+      },
+      {
+        "upstream_path": "src/test/test_protocols.c",
+        "path": "simulator/src/src/test/test_protocols.c",
+        "upstream_sha256": "bbc69c1ddbaa7b70787d0bad1e51da168d92beee173d49aa8711ca57ac815d2f",
+        "reason": "Obsolete protocol demo for an upstream workspace that is not bundled."
+      }
+    ]
+  },
+  "files": [
+    {
+      "upstream_path": "Makefile",
+      "path": "simulator/src/Makefile",
+      "sha256": "0be696cdb8511afda9c829a843ee4e3b4cce795cc4996708645cb28a48d70c58",
+      "upstream_sha256": "776ce33839c1a6a02075daf8c1cc8974c334b8a4dd342e408145ef2a97ceb1c2",
+      "adaptation": "Keep native component tests; omit absent upstream protocol-demo and host Lean extraction targets."
+    },
+    {
+      "upstream_path": "configuration/faults.cfg",
+      "path": "simulator/src/configuration/faults.cfg",
+      "sha256": "84cb6b96e2444d935b52f7255251ef979ebcfa66b0501f41eb83453f702e23af"
+    },
+    {
+      "upstream_path": "configuration/large.cfg",
+      "path": "simulator/src/configuration/large.cfg",
+      "sha256": "a191a4e1dbf5b9686325b80a5314f17c953266b33e03a8dbebbda01d3954d0c9"
+    },
+    {
+      "upstream_path": "configuration/lockstep.cfg",
+      "path": "simulator/src/configuration/lockstep.cfg",
+      "sha256": "67944635d9bfe9b51426be744daca2d6bff170993d790ff6a7712c73433cd6a8"
+    },
+    {
+      "upstream_path": "configuration/profile.cfg",
+      "path": "simulator/src/configuration/profile.cfg",
+      "sha256": "a9cf107cc818eb79ace254a13a213d78f393107b1e9367750f6b52e87056df02"
+    },
+    {
+      "upstream_path": "configuration/quick.cfg",
+      "path": "simulator/src/configuration/quick.cfg",
+      "sha256": "0d848e9d4e9fea1f2edfa7f9f6e1b261b6a4f086bde791630eacaa3a3164267a"
+    },
+    {
+      "upstream_path": "configuration/stress.cfg",
+      "path": "simulator/src/configuration/stress.cfg",
+      "sha256": "28848d1d43a46441153eb2e346a933a4b19373cea72a2e21558124a88a0870d8"
+    },
+    {
+      "upstream_path": "extraction/extract_c.py",
+      "path": "simulator/extraction/extract_c.py",
+      "sha256": "37144e9147ca7cbaaecb8b87b9d4bfcc14c2d3f76d6e913431671377aeb6e979"
+    },
+    {
+      "upstream_path": "scripts/check_docs.py",
+      "path": "simulator/src/scripts/check_docs.py",
+      "sha256": "db40e39acd4d5e10e4ade1c9059def30883e38020130ffa38975f012c2ccb84e",
+      "upstream_sha256": "77571fd5c5131f21c9c09a7adb700dfe9e2be6872f39cab1280e78770ec4aa35",
+      "adaptation": "Check a maintained JSON reference with complete CLI, configuration and fixture assertions in place of omitted upstream prose."
+    },
+    {
+      "upstream_path": "scripts/check_trace.py",
+      "path": "simulator/src/scripts/check_trace.py",
+      "sha256": "4be7c996fcda1c07556afaedcea81005f6a6451e605dfa34232d01af644e83cb"
+    },
+    {
+      "upstream_path": "scripts/plot_svg.py",
+      "path": "simulator/src/scripts/plot_svg.py",
+      "sha256": "6692ddc90ca12b9da94d7f5582fcdc4d6ab68ee24976ed7ca56e9a2e7e3c90c4"
+    },
+    {
+      "upstream_path": "scripts/realnet.py",
+      "path": "simulator/src/scripts/realnet.py",
+      "sha256": "e719ed6d76308f1ce445e7afe219d276227576687d890d497d2cb36b794ecdbe"
+    },
+    {
+      "upstream_path": "scripts/realnet_report.py",
+      "path": "simulator/src/scripts/realnet_report.py",
+      "sha256": "d640ad98fa814a43f7dcfe797f3d7db098bab14e45fb8d9729a5cc9afa68c0ea"
+    },
+    {
+      "upstream_path": "scripts/report.py",
+      "path": "simulator/src/scripts/report.py",
+      "sha256": "dfbfd5f333fbac34bbfdadeecf118292fea08804b1fac6d7a042bf9255415077"
+    },
+    {
+      "upstream_path": "scripts/staging.py",
+      "path": "simulator/scripts/staging.py",
+      "sha256": "8422473838bbfc6ebc716035915cf697cfa1a77e0cde3357c80852d2ffd82b8a"
+    },
+    {
+      "upstream_path": "src/adversary/adversary.c",
+      "path": "simulator/src/src/adversary/adversary.c",
+      "sha256": "08c39436635baa5917289e40ae37151bd459159f3cb332e08d3573a3b272359b"
+    },
+    {
+      "upstream_path": "src/adversary/adversary.h",
+      "path": "simulator/src/src/adversary/adversary.h",
+      "sha256": "e98ea8704293403f5f8ea7386e2465609e0701c6947ede8c5a74c0f45a7b40f1"
+    },
+    {
+      "upstream_path": "src/adversary/test_adversary.c",
+      "path": "simulator/src/src/adversary/test_adversary.c",
+      "sha256": "5d5521d0cb61823170b560f1df039f30d37ec9ca6f19e23a31ae9cf6105753ae"
+    },
+    {
+      "upstream_path": "src/common/bytes.c",
+      "path": "simulator/src/src/common/bytes.c",
+      "sha256": "b3cdfb7310d2710de8c9b02eeffa6f4f79694e5c8abdd35ee343c746b973d4de"
+    },
+    {
+      "upstream_path": "src/common/bytes.h",
+      "path": "simulator/src/src/common/bytes.h",
+      "sha256": "c3f546155945852d99102c64170ebdb457abca6c6ed58aeb3b91e68747aa46dd"
+    },
+    {
+      "upstream_path": "src/common/hash.c",
+      "path": "simulator/src/src/common/hash.c",
+      "sha256": "2e7558860de6f00729fd4295ee68f79c78c956652c8ccd0b14295b52e0d3cef5"
+    },
+    {
+      "upstream_path": "src/common/hash.h",
+      "path": "simulator/src/src/common/hash.h",
+      "sha256": "afbd1a0a009a59fc25b3abe9a8e6f530f1c6485330d441cf09f54ef690eac6a1"
+    },
+    {
+      "upstream_path": "src/common/observer.h",
+      "path": "simulator/src/src/common/observer.h",
+      "sha256": "35893d96847402cfc041b9aca3f4cc708eefaa06df9f62f77443d2dd9bc9e7a0"
+    },
+    {
+      "upstream_path": "src/common/protocol.c",
+      "path": "simulator/src/src/common/protocol.c",
+      "sha256": "9290a7da0cfe661d4b57675a5ed718b4ec6ef0795823d8125750e59c1ca3a578"
+    },
+    {
+      "upstream_path": "src/common/protocol.h",
+      "path": "simulator/src/src/common/protocol.h",
+      "sha256": "3a409c64057aa78c5f6f604709b82de323946a42a8387dca899bed3b89261c27"
+    },
+    {
+      "upstream_path": "src/common/result.c",
+      "path": "simulator/src/src/common/result.c",
+      "sha256": "2ac9ffd2a5cb19b26c8b297f6153bc9a6c0e7ad3d3834ae0002c381b037d9234"
+    },
+    {
+      "upstream_path": "src/common/result.h",
+      "path": "simulator/src/src/common/result.h",
+      "sha256": "82263752a0d916eb4ca724b904d64a4507d0d58f3be7cca3fde922a4d70368ac"
+    },
+    {
+      "upstream_path": "src/common/rng.c",
+      "path": "simulator/src/src/common/rng.c",
+      "sha256": "22cfddffca5def2a8063207d380e92e03b9a8df4fcf72841ef6357789ddbc2b6"
+    },
+    {
+      "upstream_path": "src/common/rng.h",
+      "path": "simulator/src/src/common/rng.h",
+      "sha256": "332d7673f406a48c5065e01ae5f5c78bf66f9af355a5a5a207f0951228bf9c9a"
+    },
+    {
+      "upstream_path": "src/common/sigs.c",
+      "path": "simulator/src/src/common/sigs.c",
+      "sha256": "b4eefc6188fa8f4f99f4ee5bab99b79507c041e7f4dbc6dfa3281991c0c6f668"
+    },
+    {
+      "upstream_path": "src/common/sigs.h",
+      "path": "simulator/src/src/common/sigs.h",
+      "sha256": "8ac3a89abbc4f914dff5ce6be5dd228a9a13777c3db0b1ed4f6959f48fe1584a"
+    },
+    {
+      "upstream_path": "src/common/test_common.c",
+      "path": "simulator/src/src/common/test_common.c",
+      "sha256": "286bacfe8e054d6f88839e7850d2a21bd6976b7e688b0280dd7be38be48eeb0f"
+    },
+    {
+      "upstream_path": "src/common/test_util.h",
+      "path": "simulator/src/src/common/test_util.h",
+      "sha256": "cdcde79ae054bfc685bd1f2ac57910df6041362ee4bb527b41258db898f8ddef"
+    },
+    {
+      "upstream_path": "src/common/units.c",
+      "path": "simulator/src/src/common/units.c",
+      "sha256": "8339139119e11d1cf669dda43441eb3e358265e7967bf08e49f1ef699737c128"
+    },
+    {
+      "upstream_path": "src/common/units.h",
+      "path": "simulator/src/src/common/units.h",
+      "sha256": "ab2203ee366d8d216f6c268466b469d88dbad53397b6acddb9e94a5f0ffbf960"
+    },
+    {
+      "upstream_path": "src/common/util.c",
+      "path": "simulator/src/src/common/util.c",
+      "sha256": "bb10027aa9e7baff98e7f9dc572148e39f0a6e0ffb5d94f6f53503d3560d350d"
+    },
+    {
+      "upstream_path": "src/common/util.h",
+      "path": "simulator/src/src/common/util.h",
+      "sha256": "3e8792074b5c9c10e95e823b4934e1d342d7a773c54303d2ebf3909bd651e1e5"
+    },
+    {
+      "upstream_path": "src/configuration_loader/config.c",
+      "path": "simulator/src/src/configuration_loader/config.c",
+      "sha256": "30d3905396b7961e5d8330c4b2e2fdc5c089c4b828eec1cd57bae71de5800964"
+    },
+    {
+      "upstream_path": "src/configuration_loader/config.h",
+      "path": "simulator/src/src/configuration_loader/config.h",
+      "sha256": "c5279d4ac1b4458fc02ef54d8d068747bda6f3888b572f35f7c21a9e8421103a"
+    },
+    {
+      "upstream_path": "src/configuration_loader/test_configuration_loader.c",
+      "path": "simulator/src/src/configuration_loader/test_configuration_loader.c",
+      "sha256": "66ff457ea91d54c196e7824ee2a5da9d00254954ad1df89bb0bfff7fd5cacd78"
+    },
+    {
+      "upstream_path": "src/observers/fairness.c",
+      "path": "simulator/src/src/observers/fairness.c",
+      "sha256": "0b5abb4f426d966bf252f634db257402d6ad4081dc8f5f50f69c56bb99fe9d28"
+    },
+    {
+      "upstream_path": "src/observers/hashchain.c",
+      "path": "simulator/src/src/observers/hashchain.c",
+      "sha256": "5366f176966d8d24e0c49b91bfa749168c079e3e58a338ceb3ad4985ea444dea"
+    },
+    {
+      "upstream_path": "src/observers/ledger.c",
+      "path": "simulator/src/src/observers/ledger.c",
+      "sha256": "2cfdf813f49e5a90e4f118ca0a8c20d74ee1f45155b4a71ef318bf918c45ce42"
+    },
+    {
+      "upstream_path": "src/observers/metrics.c",
+      "path": "simulator/src/src/observers/metrics.c",
+      "sha256": "12714cd25382ecc49216c9f71eef9180ad956cdddc96be81ff6370f495df48d0"
+    },
+    {
+      "upstream_path": "src/observers/observers.h",
+      "path": "simulator/src/src/observers/observers.h",
+      "sha256": "ef0901abcb9fbe3348300435a862d82e8d8db855b796aa76abd44f974232f005"
+    },
+    {
+      "upstream_path": "src/observers/safety.c",
+      "path": "simulator/src/src/observers/safety.c",
+      "sha256": "e1e0e348b3877737264bd8c1c481fe1b27b9e057082bd1fe221c7bdf3c119246"
+    },
+    {
+      "upstream_path": "src/observers/test_observers.c",
+      "path": "simulator/src/src/observers/test_observers.c",
+      "sha256": "c433c5d09ca9594224c30ace10fa5b591a0e29e9e1e7f35115ce28e4fab99ac1"
+    },
+    {
+      "upstream_path": "src/observers/trace.c",
+      "path": "simulator/src/src/observers/trace.c",
+      "sha256": "e389a26a99a25d82e8f65d5a45520fee0da4a92e8143652d8e35456a53134b2a"
+    },
+    {
+      "upstream_path": "src/protocol_layer/driver/confine.c",
+      "path": "simulator/src/src/protocol_layer/driver/confine.c",
+      "sha256": "8dc99a34f942ca026b0504c15160c82f8c8835d9cb282ab67cf4b32c097c48e2"
+    },
+    {
+      "upstream_path": "src/protocol_layer/driver/confine.h",
+      "path": "simulator/src/src/protocol_layer/driver/confine.h",
+      "sha256": "dda1d17de9229fa491261b5a77aa5170a393788b8a07cba5192dfc24becdbc1d"
+    },
+    {
+      "upstream_path": "src/protocol_layer/driver/driver.c",
+      "path": "simulator/src/src/protocol_layer/driver/driver.c",
+      "sha256": "533b672291f1277cc86e54b1e2b61d7c3a1244a6cbded1698e97564f570bad0c"
+    },
+    {
+      "upstream_path": "src/protocol_layer/driver/driver.h",
+      "path": "simulator/src/src/protocol_layer/driver/driver.h",
+      "sha256": "3566fe949370e8e16730609dd6785213d0012a51b5ea2e1118c4a2d701898b21"
+    },
+    {
+      "upstream_path": "src/protocol_layer/driver/glue.h",
+      "path": "simulator/src/src/protocol_layer/driver/glue.h",
+      "sha256": "c7c6c60bbb9bdec7db57adc546693776601609541c11e13ac1806fea141f9566"
+    },
+    {
+      "upstream_path": "src/protocol_layer/driver/glue_vtable.h",
+      "path": "simulator/src/src/protocol_layer/driver/glue_vtable.h",
+      "sha256": "a2c30e435e72749b7e8bf033daf4be3401595ebed2231366cc17558986fbdff7"
+    },
+    {
+      "upstream_path": "src/protocol_layer/driver/isolated.c",
+      "path": "simulator/src/src/protocol_layer/driver/isolated.c",
+      "sha256": "2d92d2eefc76bb7595ef32e6afc7ea49f6828f09bd90dcecd34f48bebaed6768"
+    },
+    {
+      "upstream_path": "src/protocol_layer/driver/isolated.h",
+      "path": "simulator/src/src/protocol_layer/driver/isolated.h",
+      "sha256": "f4cf82581f7d5775dbe0bbe80a22e6b3254e1e4816b939cd2ba9cb4f03ae9d02"
+    },
+    {
+      "upstream_path": "src/protocol_layer/driver/lean_glue.c",
+      "path": "simulator/src/src/protocol_layer/driver/lean_glue.c",
+      "sha256": "9e9fef5003e1f061166fec5519699e2694a5d2a6f52e03e817a31de70d8470f1"
+    },
+    {
+      "upstream_path": "src/protocol_layer/driver/sim_abi.h",
+      "path": "simulator/src/src/protocol_layer/driver/sim_abi.h",
+      "sha256": "d275ff695c5730ef7822e1301bdb3aa5fc6a156656787160d231e3df5198a511"
+    },
+    {
+      "upstream_path": "src/protocol_layer/driver/test_driver.c",
+      "path": "simulator/src/src/protocol_layer/driver/test_driver.c",
+      "sha256": "649a6eafc2fee774e33a105c968f92f268ad0ec1a4b0b388662c16ec412645db",
+      "upstream_sha256": "9d20280a9d7f3fe17c8ff95ae06845134241db2e2901509adfc7148761454284",
+      "adaptation": "Keep generic interface, isolation and failure tests; move concrete boundary probes to organizer external regression coverage."
+    },
+    {
+      "upstream_path": "src/protocol_layer/driver/toy_builtin.c",
+      "path": "simulator/src/src/protocol_layer/driver/toy_builtin.c",
+      "sha256": "1069a40c871aa9035f78d4dfbe1819edf8284a71f9ab07a412c662234c975a52"
+    },
+    {
+      "upstream_path": "src/protocol_layer/driver/toy_glue.c",
+      "path": "simulator/src/src/protocol_layer/driver/toy_glue.c",
+      "sha256": "f6c4eb2ac0c09333ed070b1a99f4dad304b8d53d0bdf48883289cf291c046de3",
+      "upstream_sha256": "73c93463485ceb5abefe1dd36efb79294bffc7167946d176fb87447a43ff6870",
+      "adaptation": "Keep the generic all-participant interface exercise and resource/failure modes; omit protocol shortcuts and concrete boundary-probe fixtures."
+    },
+    {
+      "upstream_path": "src/protocol_layer/package/json.c",
+      "path": "simulator/src/src/protocol_layer/package/json.c",
+      "sha256": "5db4ccfcef21e71ceafbd9e5608f518ea7ee00fbe987e1c2d06e81a352b7239f"
+    },
+    {
+      "upstream_path": "src/protocol_layer/package/json.h",
+      "path": "simulator/src/src/protocol_layer/package/json.h",
+      "sha256": "ba59f354c0da8f68e270e8a62ac92a6066ebfbf049fa4cbfa2b88c3af81957d3"
+    },
+    {
+      "upstream_path": "src/protocol_layer/package/package.c",
+      "path": "simulator/src/src/protocol_layer/package/package.c",
+      "sha256": "b00652477d1dd3d4eb7dfe3b773f0c52029e627e0f2c6a4029e232de69734373"
+    },
+    {
+      "upstream_path": "src/protocol_layer/package/package.h",
+      "path": "simulator/src/src/protocol_layer/package/package.h",
+      "sha256": "6670722bb0517cdcae05a573f5b71420e586cfc3ed7311cc379ff148cdb8ea37"
+    },
+    {
+      "upstream_path": "src/protocol_layer/package/test_package.c",
+      "path": "simulator/src/src/protocol_layer/package/test_package.c",
+      "sha256": "f112069a287dbb89a0cdbd841f990e2bec9aaf1c882d4eb002db10a289355279",
+      "upstream_sha256": "619502d087aabc2befcf8defc5e23be4db02a0996bec08b6c80367760021759d",
+      "adaptation": "Point the test comment to the maintained challenge ABI test."
+    },
+    {
+      "upstream_path": "src/protocol_layer/test_protocol_layer.c",
+      "path": "simulator/src/src/protocol_layer/test_protocol_layer.c",
+      "sha256": "c30001b522f827a0ec87cfb9966cec348b58d17bcb2048780c671be21e8100d0"
+    },
+    {
+      "upstream_path": "src/protocol_layer/testdata/mock_lean/include/lean/lean.h",
+      "path": "simulator/src/src/protocol_layer/testdata/mock_lean/include/lean/lean.h",
+      "sha256": "d50c263a7169a14e207ffbb04700800cb4da6a2aac5b3bd8721202942e861598"
+    },
+    {
+      "upstream_path": "src/protocol_layer/testdata/mock_lean/include/lean/version.h",
+      "path": "simulator/src/src/protocol_layer/testdata/mock_lean/include/lean/version.h",
+      "sha256": "e71f5f457f300a9eda52d6b82e041d71df1a60d3b7230a69b1bb95d1e8943b85"
+    },
+    {
+      "upstream_path": "src/protocol_layer/testdata/mock_lean/runtime.c",
+      "path": "simulator/src/src/protocol_layer/testdata/mock_lean/runtime.c",
+      "sha256": "2b74c64742efda80f77010b04ec4f2d3b7624336f85d0523dc219b5073eeeb7b"
+    },
+    {
+      "upstream_path": "src/protocol_layer/testdata/mock_package/Probe.c",
+      "path": "simulator/src/src/protocol_layer/testdata/mock_package/Probe.c",
+      "sha256": "8cc14572afabb7d44bdbedffa2032724d9afe961ce322ccbce7f52317fde2ada"
+    },
+    {
+      "upstream_path": "src/realnet/realnode.c",
+      "path": "simulator/src/src/realnet/realnode.c",
+      "sha256": "349342e7bf725b2d0affa7ed73106e966094066547eba4d80cd747b82ea45633"
+    },
+    {
+      "upstream_path": "src/realnet/test_realnet.c",
+      "path": "simulator/src/src/realnet/test_realnet.c",
+      "sha256": "531632012d50e79dc2d449df8bde2b0e58c432337d6cd88d43878e58f2e83661"
+    },
+    {
+      "upstream_path": "src/reporting/report.c",
+      "path": "simulator/src/src/reporting/report.c",
+      "sha256": "4662631faf05783f52abce78a9608675191c5158a29e787a502f42c4b54b4498"
+    },
+    {
+      "upstream_path": "src/reporting/report.h",
+      "path": "simulator/src/src/reporting/report.h",
+      "sha256": "80909d3209e75df129eb64540630a0a0c5f30a6cb729f5466ee87ce33cde5336"
+    },
+    {
+      "upstream_path": "src/reporting/test_reporting.c",
+      "path": "simulator/src/src/reporting/test_reporting.c",
+      "sha256": "5b6b35b9b5aa158b8801ed71266a3de9fd1960d5c30cfb3dc69b3368e76b3d37"
+    },
+    {
+      "upstream_path": "src/resource_models/compute/compute.c",
+      "path": "simulator/src/src/resource_models/compute/compute.c",
+      "sha256": "8786780bc1f90fd6ded98e06d97ecec58bc96dcf4acefb40076cd689ae32052c"
+    },
+    {
+      "upstream_path": "src/resource_models/compute/compute.h",
+      "path": "simulator/src/src/resource_models/compute/compute.h",
+      "sha256": "4aa6b2c2406a43986a21fc0c2fd6a840a61a913b1ba2c5138d85bba459367f10"
+    },
+    {
+      "upstream_path": "src/resource_models/compute/test_compute.c",
+      "path": "simulator/src/src/resource_models/compute/test_compute.c",
+      "sha256": "166c970ec331af0b1edab1170eda92322cb2389540df8c6acb3c31fd415e684c"
+    },
+    {
+      "upstream_path": "src/resource_models/functionality/asks.c",
+      "path": "simulator/src/src/resource_models/functionality/asks.c",
+      "sha256": "358abf04423b0bd994fe29c02fe3a03e424346f582d65dada4a8e9f5a0f948e0"
+    },
+    {
+      "upstream_path": "src/resource_models/functionality/crh.c",
+      "path": "simulator/src/src/resource_models/functionality/crh.c",
+      "sha256": "ebae21986ba522fe3772bac1a826379946b612c7e650a73c3675435feed58dd2"
+    },
+    {
+      "upstream_path": "src/resource_models/functionality/func.c",
+      "path": "simulator/src/src/resource_models/functionality/func.c",
+      "sha256": "41ab7d7668174b749e6580c91aa3459e06c5f8cb7c9553037cbb07a4327d4a54"
+    },
+    {
+      "upstream_path": "src/resource_models/functionality/func.h",
+      "path": "simulator/src/src/resource_models/functionality/func.h",
+      "sha256": "caeeb52906fb6953958365b09146ed3bb460dcd1c8e377198969cbe4ed678ef2"
+    },
+    {
+      "upstream_path": "src/resource_models/functionality/func_internal.h",
+      "path": "simulator/src/src/resource_models/functionality/func_internal.h",
+      "sha256": "1748d7d56257aad2a5c4728bd1c3e2481b2c888901c063de917c73b4676b661e"
+    },
+    {
+      "upstream_path": "src/resource_models/functionality/test_functionality.c",
+      "path": "simulator/src/src/resource_models/functionality/test_functionality.c",
+      "sha256": "42d06452025c48f869e4ed1bfa8bba58bb1fb6fb8f769c0f5086dab78117821b"
+    },
+    {
+      "upstream_path": "src/resource_models/network/network.c",
+      "path": "simulator/src/src/resource_models/network/network.c",
+      "sha256": "72489543f28a666396cf383056451484cb05f39e2918b2e8734815f9032060b4"
+    },
+    {
+      "upstream_path": "src/resource_models/network/network.h",
+      "path": "simulator/src/src/resource_models/network/network.h",
+      "sha256": "d2c71f96dba29a6bd0493c6e300c682c341c318638e46602a35ce7d4d835df8b"
+    },
+    {
+      "upstream_path": "src/resource_models/network/test_network.c",
+      "path": "simulator/src/src/resource_models/network/test_network.c",
+      "sha256": "06dcecbd2e7f67ff06ae85226594bd3fe45e057b24ec6e87fe5ae3dc924280a2"
+    },
+    {
+      "upstream_path": "src/resource_models/size/size.c",
+      "path": "simulator/src/src/resource_models/size/size.c",
+      "sha256": "34602c33ddeb9f1403a3c2f68ae0e22d529691e71efb962305f0fbad4a7d7eb8"
+    },
+    {
+      "upstream_path": "src/resource_models/size/size.h",
+      "path": "simulator/src/src/resource_models/size/size.h",
+      "sha256": "81fdfc4d25ce63a54c0444e205df8cbc51f4f7dbded482ad0b2f83b3f837769a"
+    },
+    {
+      "upstream_path": "src/resource_models/size/test_size.c",
+      "path": "simulator/src/src/resource_models/size/test_size.c",
+      "sha256": "d4f8d72adb13ac5ee96e0fefb395a35c70f413217027e6e913ce5dbe379e4a77"
+    },
+    {
+      "upstream_path": "src/resource_models/test_resource_models.c",
+      "path": "simulator/src/src/resource_models/test_resource_models.c",
+      "sha256": "a3baa3db10189645be4643d4d8e5f3c20e52bff2ef4b437748d05c707375e1e0"
+    },
+    {
+      "upstream_path": "src/runner/main.c",
+      "path": "simulator/src/src/runner/main.c",
+      "sha256": "2235e142d8388db073b885c4641f3856733e5d6921386ce151ece96314291802"
+    },
+    {
+      "upstream_path": "src/runner/run_opts.h",
+      "path": "simulator/src/src/runner/run_opts.h",
+      "sha256": "51409ab648c92c16527443f3ca6704445db1c970fbc962bb861b71768fea3277"
+    },
+    {
+      "upstream_path": "src/runner/runner.c",
+      "path": "simulator/src/src/runner/runner.c",
+      "sha256": "def9344b34b3c6c3649757e384d9aba3874c20703f870230b27e3158e6a610b3"
+    },
+    {
+      "upstream_path": "src/runner/runner.h",
+      "path": "simulator/src/src/runner/runner.h",
+      "sha256": "dc04540d804a58f04bed3cee1d73169f1063a14854ba5c61c89e1e5af1600507"
+    },
+    {
+      "upstream_path": "src/runner/test_runner.c",
+      "path": "simulator/src/src/runner/test_runner.c",
+      "sha256": "0d50717be70f202799c24c016f5aa17a29d825a6f8fd63518950bd179472fabb",
+      "upstream_sha256": "7c92b6cabda48f365e9fe48e07f9753a111f2c78ac64d8bf3e80472ad283583f",
+      "adaptation": "Keep generic runner and isolation tests; move the concrete shared-state fixture to organizer external regression coverage."
+    },
+    {
+      "upstream_path": "src/scenario_layer/scenario/scenario.c",
+      "path": "simulator/src/src/scenario_layer/scenario/scenario.c",
+      "sha256": "305330b8174efc11068ddf8fe3cafb918fa8a0c4337f53e7170bfbac176de392"
+    },
+    {
+      "upstream_path": "src/scenario_layer/scenario/scenario.h",
+      "path": "simulator/src/src/scenario_layer/scenario/scenario.h",
+      "sha256": "ba3dd08d6c2414e10f02e0c54cae906e1a61a06d25f819f30108aed8c5eb0bf1"
+    },
+    {
+      "upstream_path": "src/scenario_layer/scenario/test_scenario.c",
+      "path": "simulator/src/src/scenario_layer/scenario/test_scenario.c",
+      "sha256": "568150e86a267ea28b703ae5b98d893f795d9ab2105cc4eb66ea1adbb797ddbf"
+    },
+    {
+      "upstream_path": "src/scenario_layer/test_scenario_layer.c",
+      "path": "simulator/src/src/scenario_layer/test_scenario_layer.c",
+      "sha256": "59a22a821942c6325c34f8d2939853cde1933051907c7e29ae9e9c0c03d4c85c"
+    },
+    {
+      "upstream_path": "src/scenario_layer/workload/test_workload.c",
+      "path": "simulator/src/src/scenario_layer/workload/test_workload.c",
+      "sha256": "f4915ef5542fdc7df3644e2389e4a9f11981120073fb24854fa2e2990d4cc946"
+    },
+    {
+      "upstream_path": "src/scenario_layer/workload/workload.c",
+      "path": "simulator/src/src/scenario_layer/workload/workload.c",
+      "sha256": "2b340c3fdef508ec3d28d18cd258f340a50a2c3696c288d659ae7343e85713c5"
+    },
+    {
+      "upstream_path": "src/scenario_layer/workload/workload.h",
+      "path": "simulator/src/src/scenario_layer/workload/workload.h",
+      "sha256": "d06d4d8efeea80d9e4c3c7f7d31c86261e99914c763a470290324f925c281b58"
+    },
+    {
+      "upstream_path": "src/simulator_core/engine/engine.c",
+      "path": "simulator/src/src/simulator_core/engine/engine.c",
+      "sha256": "18040a2d408bec1df994d8f1a010ab64ce6ab0f1777aa022a1b9d7923cf70de6"
+    },
+    {
+      "upstream_path": "src/simulator_core/engine/engine.h",
+      "path": "simulator/src/src/simulator_core/engine/engine.h",
+      "sha256": "e23f76f03b37c1ca268974259b2a1d0ee5d78a18c24c912e86d059e6fc81a92d"
+    },
+    {
+      "upstream_path": "src/simulator_core/engine/test_engine.c",
+      "path": "simulator/src/src/simulator_core/engine/test_engine.c",
+      "sha256": "a19ba7dfdfed8d30d2731339f92dcf888077f054943df6d942ddd0c13ce3dc1f"
+    },
+    {
+      "upstream_path": "src/simulator_core/node_runtime/node.c",
+      "path": "simulator/src/src/simulator_core/node_runtime/node.c",
+      "sha256": "3865b3cc0d89891c7d212c8924301d81199013f37cb6c84c0a9651c07cfc82f4"
+    },
+    {
+      "upstream_path": "src/simulator_core/node_runtime/node.h",
+      "path": "simulator/src/src/simulator_core/node_runtime/node.h",
+      "sha256": "bec54ec03d6b48743da2ec3c1782e6aa50c9882dec72e43a94d1a47e067652d8"
+    },
+    {
+      "upstream_path": "src/simulator_core/node_runtime/test_node_runtime.c",
+      "path": "simulator/src/src/simulator_core/node_runtime/test_node_runtime.c",
+      "sha256": "4a30076fc8924488d3e69c2253e62a80259bf5e6a311b8c64b779fc360d9e111"
+    },
+    {
+      "upstream_path": "src/simulator_core/scheduler/heap.c",
+      "path": "simulator/src/src/simulator_core/scheduler/heap.c",
+      "sha256": "baeeef767311009b49e78acae3cdf4d85304f189e862e0bd0329e83e03e7ed39"
+    },
+    {
+      "upstream_path": "src/simulator_core/scheduler/heap.h",
+      "path": "simulator/src/src/simulator_core/scheduler/heap.h",
+      "sha256": "9b5db7688c625776fed54f27ce2d8680269f2c92eb8de0959b029ad4ff5cf485"
+    },
+    {
+      "upstream_path": "src/simulator_core/scheduler/test_scheduler.c",
+      "path": "simulator/src/src/simulator_core/scheduler/test_scheduler.c",
+      "sha256": "00c11e1028f715927db3d69c38410fd4283cbebb9e6f5c45de507707f0493578"
+    },
+    {
+      "upstream_path": "src/simulator_core/test_simulator_core.c",
+      "path": "simulator/src/src/simulator_core/test_simulator_core.c",
+      "sha256": "8bf94f2f43bc6996072fb61108904de04cb41c4b2bf8b833d54d238b504827da"
+    },
+    {
+      "upstream_path": "src/statistics/stats.c",
+      "path": "simulator/src/src/statistics/stats.c",
+      "sha256": "887a9f2c8f4ca4b317a63ff9838b4ce0ec0f210c7c96cca1dd15926f6645f597"
+    },
+    {
+      "upstream_path": "src/statistics/stats.h",
+      "path": "simulator/src/src/statistics/stats.h",
+      "sha256": "9a63a289750ed588f554bb0c84a41936a870655f76cb691eee42d9b271c2a3c0"
+    },
+    {
+      "upstream_path": "src/statistics/test_statistics.c",
+      "path": "simulator/src/src/statistics/test_statistics.c",
+      "sha256": "910710ec1f9938da523355120437b964bf03750b15a8ae98310aef0f7ddec588"
+    },
+    {
+      "upstream_path": "src/test/test_system.c",
+      "path": "simulator/src/src/test/test_system.c",
+      "sha256": "622b6d4f84c3bfa917a01fc6e85502fb3ef7013297adb57c08075d3c918f1ceb",
+      "upstream_sha256": "3e921037d1a48b2ef962d4bd19c289e541098dba4259831276995c41e81e3fec",
+      "adaptation": "Keep generic resource, trace and configuration tests; use the maintained JSON reference and move concrete boundary and shortcut fixtures to organizer external regression coverage."
+    },
+    {
+      "path": "simulator/src/configuration/reference.json",
+      "sha256": "03ed56c48c731c8907ffa091d3a0bc8aa4d6eebd2e9dbd898139d6ca444d960a",
+      "origin": "organizer",
+      "source": {
+        "upstream_path": "src/configuration_loader/README.md",
+        "upstream_sha256": "eca7c350be736d5b33ffa9ec66d9d849f9ac71beeaf1e489c1f392b6fd8241a2",
+        "description": "Configuration data transcribed from the pinned CLI table and checked against the unchanged CLI, configuration files and C fixture."
+      }
+    },
+    {
+      "path": "simulator/src/scripts/test_check_docs.py",
+      "sha256": "0bfaa916217de95615e20bc57d3262118d5ccfb862a3604bb789686b4e352f7d",
+      "origin": "organizer",
+      "purpose": "Positive and negative regression checks for the maintained configuration reference."
+    }
+  ]
+}

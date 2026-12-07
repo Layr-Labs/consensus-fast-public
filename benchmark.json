@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 2,
+  "name": "consensus-fast",
+  "tracks": [
+    {
+      "name": "full",
+      "description": "Lean-certified one-shot multi-valued agreement, ranked by the frozen consensus-fast-dev-v5 synthetic latency objective: four fault behaviors at seven nodes, all 21 faulty pairs, and 40/20/20/20 behavior weights. This benchmark does not estimate production-network latency.",
+      "category": "distributed-systems",
+      "direction": "-",
+      "editablePaths": [
+        "submission"
+      ],
+      "setupCommand": [
+        "bash",
+        "scripts/setup.sh"
+      ],
+      "benchmarkCommand": [
+        "python3",
+        "scripts/run.py",
+        "--mode",
+        "dev"
+      ],
+      "scorePath": "scripts/score.json",
+      "maxSubmissionBytes": 33554432,
+      "runner": {
+        "provider": "github-actions",
+        "workflow": "benchmark.yml",
+        "scoreArtifactName": "benchmark-score"
+      }
+    }
+  ]
+}

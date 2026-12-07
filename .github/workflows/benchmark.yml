@@ -1,0 +1,187 @@
+name: Consensus MVP benchmark
+on:
+  workflow_dispatch:
+    inputs:
+      submission_ref:
+        description: 'Optional full SHA; must equal this dispatch SHA (branches are rejected)'
+        required: false
+        type: string
+permissions:
+  contents: read
+# This workflow reads one cache, the store of pinned objects, and never saves a cache.
+cache-mode: read
+# Each dispatch is independent. Yukon dispatches both baseline and submission refs.
+jobs:
+  identity:
+    name: Require immutable MVP harness and dispatch identity
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      trusted_sha: ${{ steps.identity.outputs.trusted_sha }}
+      candidate_sha: ${{ steps.identity.outputs.candidate_sha }}
+    steps:
+      - name: Validate maintainer-configured trust anchor
+        id: identity
+        env:
+          TRUSTED_SHA: ${{ vars.CONSENSUS_DEV_HARNESS_SHA }}
+          CANDIDATE_SHA: ${{ github.sha }}
+          SUBMISSION_REF: ${{ inputs.submission_ref }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          trusted, candidate = os.environ['TRUSTED_SHA'], os.environ['CANDIDATE_SHA']
+          for name, value in [('CONSENSUS_DEV_HARNESS_SHA', trusted), ('github.sha', candidate)]:
+              if not re.fullmatch('[0-9a-f]{40}', value):
+                  raise SystemExit(name + ' must be a full lowercase 40-hex commit SHA')
+          if os.environ['SUBMISSION_REF'] not in ('', candidate):
+              raise SystemExit('submission_ref must equal this dispatch SHA')
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              output.write('trusted_sha=' + trusted + '\ncandidate_sha=' + candidate + '\n')
+          PY
+      - name: Validate hosted grading key
+        env:
+          CONSENSUS_SEED_KEY: ${{ secrets.CONSENSUS_SEED_KEY }}
+        run: |
+          python3 - <<'PY'
+          import os
+          key = os.environ.get('CONSENSUS_SEED_KEY', '')
+          if not key:
+              raise SystemExit('CONSENSUS_SEED_KEY must be configured for hosted grading')
+          if len(key) < 32 or not key.isascii() or key != key.strip():
+              raise SystemExit('CONSENSUS_SEED_KEY must be at least 32 ASCII characters with no surrounding whitespace')
+          PY
+
+  prepare:
+    name: Stage exact submission and inspect MVP readiness
+    needs: identity
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      ready: ${{ steps.readiness.outputs.ready }}
+    steps:
+      - name: Checkout organizer harness
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.identity.outputs.trusted_sha }}
+          path: trusted
+          persist-credentials: false
+      - name: Checkout dispatched candidate source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          path: candidate
+          persist-credentials: false
+      - name: Enforce frozen tree and record exact provenance
+        working-directory: trusted
+        env:
+          TRUSTED_SHA: ${{ needs.identity.outputs.trusted_sha }}
+          CANDIDATE_SHA: ${{ needs.identity.outputs.candidate_sha }}
+          DISPATCH_REF: ${{ github.ref_name }}
+          SUBMISSION_REF: ${{ inputs.submission_ref }}
+        run: >-
+          python3 scripts/prepare_dev.py --candidate ../candidate --destination .work/candidate
+          --trusted-sha "$TRUSTED_SHA" --candidate-sha "$CANDIDATE_SHA"
+          --dispatch-ref "$DISPATCH_REF" --submission-ref "$SUBMISSION_REF" --mode official --output results/dispatch.json
+      - name: Require MVP readiness
+        id: readiness
+        working-directory: trusted
+        run: |
+          python3 scripts/readiness.py --mode official --output results/readiness.json --github-output "$GITHUB_OUTPUT"
+          python3 - <<'PY'
+          import json
+          report = json.load(open('results/readiness.json'))
+          if not report['ready']:
+              raise SystemExit('MVP integration unavailable: ' + '; '.join(report['blockers']))
+          PY
+      - name: Collect bounded stage diagnostics
+        id: diagnostics
+        if: always()
+        working-directory: trusted
+        run: python3 scripts/collect_diagnostics.py
+      - name: Upload dispatch diagnostics
+        if: always() && steps.diagnostics.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mvp-dispatch-diagnostics
+          include-hidden-files: true
+          path: trusted/diagnostics/
+          if-no-files-found: ignore
+
+  evaluate:
+    name: Verify and score the frozen MVP suite
+    needs: [identity, prepare]
+    if: needs.prepare.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    # 65m verification + 135m simulation budgets, plus setup/upload headroom.
+    timeout-minutes: 220
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ needs.identity.outputs.trusted_sha }}
+          path: trusted
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          path: candidate
+          persist-credentials: false
+      - name: Stage and bind candidate again in this job
+        working-directory: trusted
+        env:
+          TRUSTED_SHA: ${{ needs.identity.outputs.trusted_sha }}
+          CANDIDATE_SHA: ${{ needs.identity.outputs.candidate_sha }}
+          DISPATCH_REF: ${{ github.ref_name }}
+          SUBMISSION_REF: ${{ inputs.submission_ref }}
+        run: >-
+          python3 scripts/prepare_dev.py --candidate ../candidate --destination .work/candidate
+          --trusted-sha "$TRUSTED_SHA" --candidate-sha "$CANDIDATE_SHA"
+          --dispatch-ref "$DISPATCH_REF" --submission-ref "$SUBMISSION_REF" --mode official --output results/dispatch.json
+      - name: Setup
+        working-directory: trusted
+        run: bash scripts/setup.sh
+      - name: Persist pinned Lean PATH
+        run: echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      # Compiled objects that are the same for every submission. This job only reads the
+      # cache: the object-store workflow writes it, on the default branch. The simulator
+      # uses a restored object only if its bytes have the digest pinned in
+      # simulator/OBJECTS.json, so a miss or a damaged object costs time and nothing else.
+      # The digests do not cover this step itself, which unpacks an archive into the
+      # workspace. It rests on GitHub's cache rules: an entry can come only from a run on
+      # this branch or on the default branch whose workflow may write a cache, and
+      # object-store.yml is the only workflow of this repository that may.
+      - name: Restore the store of pinned objects
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: trusted/.cache/sim-objects
+          key: sim-objects-${{ hashFiles('trusted/simulator/OBJECTS.json') }}
+      - name: Verify, simulate, and score MVP
+        working-directory: trusted
+        env:
+          # The grading key: the simulator computes the seeds of the scored executions from
+          # it and removes them from what the run leaves behind. Candidate code runs in
+          # containers that do not inherit this environment. The identity job fails closed
+          # before grading when this secret is absent.
+          CONSENSUS_SEED_KEY: ${{ secrets.CONSENSUS_SEED_KEY }}
+        run: python3 scripts/run.py --mode official --submission .work/candidate
+      - name: Require score bound to the dispatched submission
+        working-directory: trusted
+        run: python3 scripts/check_dev_score.py --mode official --require-secret-seeds
+      - name: Upload the single MVP score
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: benchmark-score
+          path: trusted/scripts/score.json
+          if-no-files-found: error
+      - name: Collect bounded stage diagnostics
+        id: diagnostics
+        if: always()
+        working-directory: trusted
+        run: python3 scripts/collect_diagnostics.py
+      - name: Upload evaluation diagnostics
+        if: always() && steps.diagnostics.outcome == 'success'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: mvp-evaluation-diagnostics
+          include-hidden-files: true
+          path: trusted/diagnostics/
+          if-no-files-found: ignore

@@ -1,0 +1,1764 @@
+import ConsensusCandidate.Specs.Das
+
+/-!
+# Invariants of the Das protocol
+
+Port of `specs/das/Das.v` (section `DasProps`, lines 757–1470: from `das_valid_vote_mono` to
+`das_committed_maybecommitted`). The rest of the section, up to the safety theorem `das_safety`,
+is in `ConsensusCandidate.Specs.DasSafety2`.
+
+The invariants are stated over the valid states of `Das.impl f`, the Das protocol as an
+`MvaImplWithRbcTro`. Their proofs go through `StepCases`: the effect of a step on the node states,
+the RBC state and the TRO state.
+
+Differences from the Rocq development:
+* The Rocq case analysis on steps (`das_step_case`, with one case per `tro_rbc_app` step and per
+  `das_l_transition` rule) is `step_cases`, whose result `StepCases` has one constructor per kind of
+  step, with the new node states and functionality states as equations.
+* The node handlers make all decisions at once (`Node.decideAll`). `Node.decideAll_decision_cases`
+  shows that the decision of each round after `decideAll` is the decision of `s`, or the result of
+  one Rocq decision step (`das_step_decide_*`) from `s`. Hence the decision-step cases of the Rocq
+  proofs are done from the (valid) state before the local step. The inductions of
+  `das_committed_prop`, `das_maybecommitted_prop`, `das_maybecommit_weak_quorum'` and
+  `das_uncommitted_prop` share the induction principle `das_node_decision_induction`.
+* RBC values are byte strings. The Rocq `NatMap_find nid' (rbc_inputs ...) = Some val` (of RBC1 or
+  RBC2 of round `r`) is `rbcValue st.1.2 (rbc1Id nid' r) = some val`, where `rbcValue` decodes the
+  broadcast value (`rbc2Id` for RBC2).
+* `das_node_rbc1_received` / `das_node_rbc2_received`: Rocq's `In (nid, nid') rbc_outputs` is
+  `(nid, rbc1Id nid' r) ∈ st.1.2.delivs ∧ rbcValue st.1.2 (rbc1Id nid' r) ≠ none`, since nodes
+  ignore deliveries that cannot be decoded. The proof uses the new invariant
+  `das_rbc_activation_das_id` (honest nodes only activate the instances `rbc1Id s r` and
+  `rbc2Id s r`): an instance tag may decode to a round without being its canonical encoding.
+* The filters of the Rocq statements, `match ... with Some x => if decide (val = x) ... | None =>
+  false end` and `... decide (val <> x) ...`, are written `decide (lookup = some v)` and
+  `decide (lookup ≠ none ∧ lookup ≠ some v)`. `Node.commitPre_iff`, `Node.maybeCommitPre_iff` and
+  `Node.uncommittedPre_iff` restate the decision preconditions with these filters.
+* The section hypotheses `honest_node_2f_plus_1` and `assump := standard_assump f ...` are the
+  instance `[ConsensusAssump]` (given by `standard_assump f honest_node_2f_plus_1`), and
+  `tro_config := das_tro_config f` is an arbitrary `[TroConfig]` (the proofs do not depend on it; it
+  is `Das.troConfig f` for the Das protocol). The lemmas about a node state that use the standard
+  configuration (`quorum_split_weak_quorum`) take `f` as an explicit argument.
+* The statements quantify over the arguments before the colon, and take the hypotheses as named
+  arguments.
+-/
+
+open Semantics Byzantine
+
+-- Several `simp` calls are shared between cases that each use only some of the arguments.
+set_option linter.unusedSimpArgs false
+
+attribute [local instance_reducible] Das.impl
+
+/-! ### Helpers on the functionalities -/
+
+namespace RbcState
+
+theorem valueOf_activateAll (st : RbcState) (nid : ℕ) (is : List RbcId) (i : RbcId) :
+    (st.activateAll nid is).valueOf i = st.valueOf i := by
+  simp [valueOf, inputs_activateAll]
+
+theorem activations_delivs_broadcastAll (st : RbcState) (nid : ℕ)
+    (bs : List (ByteString × ByteString)) :
+    (st.broadcastAll nid bs).activations = st.activations ∧
+      (st.broadcastAll nid bs).delivs = st.delivs := by
+  induction bs generalizing st with
+  | nil => exact ⟨rfl, rfl⟩
+  | cons b bs ih =>
+    simp only [broadcastAll, List.foldl_cons] at ih ⊢
+    split_ifs
+    · exact ih _
+    · exact ih _
+
+/-- Broadcasting never changes a value. -/
+theorem valueOf_broadcastAll_of_some {st : RbcState} {nid : ℕ}
+    {bs : List (ByteString × ByteString)} {i : RbcId} {p : ByteString}
+    (h : st.valueOf i = some p) : (st.broadcastAll nid bs).valueOf i = some p := by
+  induction bs generalizing st with
+  | nil => exact h
+  | cons b bs ih =>
+    simp only [broadcastAll, List.foldl_cons] at ih ⊢
+    split_ifs with hb
+    · apply ih
+      rw [valueOf_broadcast]
+      split_ifs with hi
+      · subst hi
+        rw [hb.2] at h
+        cases h
+      · exact h
+    · exact ih h
+
+/-- A new value of an instance `i` is broadcast by its sender, as requested. -/
+theorem valueOf_broadcastAll {st : RbcState} {nid : ℕ} {bs : List (ByteString × ByteString)}
+    {i : RbcId} {p : ByteString} (h : (st.broadcastAll nid bs).valueOf i = some p) :
+    st.valueOf i = some p ∨ (i.1 = nid ∧ (i.2, p) ∈ bs) := by
+  induction bs generalizing st with
+  | nil => exact .inl h
+  | cons b bs ih =>
+    simp only [broadcastAll, List.foldl_cons] at ih h
+    split_ifs at h with hb
+    · rcases ih h with h' | ⟨h1, h2⟩
+      · rw [valueOf_broadcast] at h'
+        split_ifs at h' with hi
+        · subst hi
+          cases h'
+          exact .inr ⟨rfl, List.mem_cons_self⟩
+        · exact .inl h'
+      · exact .inr ⟨h1, List.mem_cons_of_mem _ h2⟩
+    · rcases ih h with h' | ⟨h1, h2⟩
+      · exact .inl h'
+      · exact .inr ⟨h1, List.mem_cons_of_mem _ h2⟩
+
+end RbcState
+
+section Functionalities
+
+variable [ConsensusInputConfig]
+
+namespace TroInst
+
+theorem LStep.fields [ConsensusParticipant] [ConsensusParticipantIsByz] [TroConfig]
+    {i i' : TroInst} (h : LStep i i') :
+    i'.validVotes = i.validVotes ∧ i'.outputs = i.outputs ∧
+      ∀ n v, (n, v) ∈ i'.proposals → (n, v) ∈ i.proposals ∨ nodeIsByz n = true := by
+  rcases h with h | h
+  · cases h with
+    | setCoreCover => exact ⟨rfl, rfl, fun _ _ h => .inl h⟩
+    | shrinkCover => exact ⟨rfl, rfl, fun _ _ h => .inl h⟩
+    | @byzPropose nid v _ _ h2 =>
+      refine ⟨rfl, rfl, fun n v' h => ?_⟩
+      rcases List.mem_cons.1 h with h | h
+      · cases h
+        exact .inr h2
+      · exact .inl h
+  · cases h with
+    | reveal => exact ⟨rfl, rfl, fun _ _ h => .inl h⟩
+
+end TroInst
+
+namespace TroState
+
+theorem voteAll_inst (st : TroState) (nid : ℕ) (reqs : List (TroId × ConsensusVal)) (r : TroId) :
+    ((st.voteAll nid reqs).inst r).proposals = (st.inst r).proposals ∧
+    ((st.voteAll nid reqs).inst r).outputs = (st.inst r).outputs ∧
+    ∀ n v, (n, v) ∈ ((st.voteAll nid reqs).inst r).validVotes ↔
+      (n = nid ∧ (r, v) ∈ reqs ∧ (nid, r) ∈ st.activations) ∨
+        (n, v) ∈ (st.inst r).validVotes := by
+  induction reqs generalizing st with
+  | nil => simp [voteAll]
+  | cons q reqs ih =>
+    obtain ⟨r0, v0⟩ := q
+    simp only [voteAll, List.foldl_cons] at ih ⊢
+    split_ifs with ha
+    · obtain ⟨e1, e2, e3⟩ := ih (st.update r0 ((st.inst r0).addValidVote nid v0))
+      simp only [activations_update] at e3
+      by_cases hr : r = r0
+      · subst hr
+        rw [inst_update_eq] at e1 e2 e3
+        refine ⟨e1, e2, fun n v => ?_⟩
+        rw [e3]
+        simp only [TroInst.addValidVote, List.mem_cons, Prod.mk.injEq, true_and]
+        tauto
+      · rw [inst_update_ne _ _ _ _ hr] at e1 e2 e3
+        refine ⟨e1, e2, fun n v => ?_⟩
+        rw [e3]
+        simp only [List.mem_cons, Prod.mk.injEq, hr, false_and, false_or]
+    · obtain ⟨e1, e2, e3⟩ := ih st
+      refine ⟨e1, e2, fun n v => ?_⟩
+      rw [e3]
+      simp only [List.mem_cons, Prod.mk.injEq]
+      constructor
+      · rintro (⟨h1, h2, h3⟩ | h)
+        · exact .inl ⟨h1, .inr h2, h3⟩
+        · exact .inr h
+      · rintro (⟨h1, ⟨rfl, rfl⟩ | h2, h3⟩ | h)
+        · exact absurd h3 ha
+        · exact .inl ⟨h1, h2, h3⟩
+        · exact .inr h
+
+theorem proposeAll_inst [ConsensusParticipant] [TroConfig] (st : TroState) (nid : ℕ)
+    (reqs : List (TroId × ConsensusVal)) (r : TroId) :
+    ((st.proposeAll nid reqs).inst r).validVotes = (st.inst r).validVotes ∧
+    ((st.proposeAll nid reqs).inst r).outputs = (st.inst r).outputs ∧
+    ∀ n v, (n, v) ∈ ((st.proposeAll nid reqs).inst r).proposals →
+      (n = nid ∧ (r, v) ∈ reqs) ∨ (n, v) ∈ (st.inst r).proposals := by
+  induction reqs generalizing st with
+  | nil => simp [proposeAll]
+  | cons q reqs ih =>
+    simp only [proposeAll, List.foldl_cons] at ih ⊢
+    split_ifs with hq
+    · obtain ⟨e1, e2, e3⟩ := ih (st.update q.1 ((st.inst q.1).propose nid q.2))
+      by_cases hr : r = q.1
+      · subst hr
+        simp only [inst_update_eq, TroInst.propose] at e1 e2 e3
+        refine ⟨e1, e2, fun n v h => ?_⟩
+        rcases e3 n v h with ⟨h1, h2⟩ | h
+        · exact .inl ⟨h1, List.mem_cons_of_mem _ h2⟩
+        · rcases List.mem_cons.1 h with h | h
+          · cases h
+            exact .inl ⟨rfl, List.mem_cons_self⟩
+          · exact .inr h
+      · rw [inst_update_ne _ _ _ _ hr] at e1 e2 e3
+        refine ⟨e1, e2, fun n v h => ?_⟩
+        rcases e3 n v h with ⟨h1, h2⟩ | h
+        · exact .inl ⟨h1, List.mem_cons_of_mem _ h2⟩
+        · exact .inr h
+    · obtain ⟨e1, e2, e3⟩ := ih st
+      refine ⟨e1, e2, fun n v h => ?_⟩
+      rcases e3 n v h with ⟨h1, h2⟩ | h
+      · exact .inl ⟨h1, List.mem_cons_of_mem _ h2⟩
+      · exact .inr h
+
+end TroState
+
+end Functionalities
+
+namespace Das
+
+/-! ### Helpers on the requests of the handlers -/
+
+section Requests
+
+/-- The instances used by the Das protocol. -/
+def IsDasId (i : RbcId) : Prop := ∃ s r, i = rbc1Id s r ∨ i = rbc2Id s r
+
+theorem rbc1Id_tag_inj {s s' r r' : ℕ} : (rbc1Id s r).2 = (rbc1Id s' r').2 ↔ r = r' := by
+  simp only [rbc1Id, List.cons.injEq, true_and]
+  exact encodeNat_injective.eq_iff
+
+theorem rbc2Id_tag_inj {s s' r r' : ℕ} : (rbc2Id s r).2 = (rbc2Id s' r').2 ↔ r = r' := by
+  simp only [rbc2Id, List.cons.injEq, true_and]
+  exact encodeNat_injective.eq_iff
+
+theorem rbc1Id_tag_ne_rbc2Id {s s' r r' : ℕ} : (rbc1Id s r).2 ≠ (rbc2Id s' r').2 := by
+  simp [rbc1Id, rbc2Id]
+
+theorem rbc1Id_eq_iff {s s' r r' : ℕ} : rbc1Id s r = rbc1Id s' r' ↔ s = s' ∧ r = r' := by
+  constructor
+  · intro h
+    have := rbc1Id_injective (a₁ := (s, r)) (a₂ := (s', r')) h
+    simpa using this
+  · rintro ⟨rfl, rfl⟩
+    rfl
+
+theorem rbc2Id_eq_iff {s s' r r' : ℕ} : rbc2Id s r = rbc2Id s' r' ↔ s = s' ∧ r = r' := by
+  constructor
+  · intro h
+    have := rbc2Id_injective (a₁ := (s, r)) (a₂ := (s', r')) h
+    simpa using this
+  · rintro ⟨rfl, rfl⟩
+    rfl
+
+theorem rbc1Id_fst (s r : ℕ) : (rbc1Id s r).1 = s := rfl
+
+theorem rbc2Id_fst (s r : ℕ) : (rbc2Id s r).1 = s := rfl
+
+variable [ConsensusInputConfig] [ConsensusValSerial]
+
+namespace Node
+
+omit [ConsensusValSerial] in
+theorem propose_ite (s : Node) (v : ConsensusVal) :
+    (if s.proposal = none then s.propose v else s) =
+      { s with proposal := if s.proposal = none then some v else s.proposal } := by
+  split_ifs <;> rfl
+
+theorem recvRbcOutput_fields (s : Node) (i : RbcId) (p : ByteString) :
+    (s.recvRbcOutput i p).validVotes = s.validVotes ∧
+    (s.recvRbcOutput i p).proposal = s.proposal ∧
+    (s.recvRbcOutput i p).troOutputs = s.troOutputs ∧
+    (s.recvRbcOutput i p).decisions = s.decisions := by
+  unfold recvRbcOutput
+  repeat' split
+  all_goals exact ⟨rfl, rfl, rfl, rfl⟩
+
+@[simp] theorem recvRbcOutput_validVotes (s : Node) (i : RbcId) (p : ByteString) :
+    (s.recvRbcOutput i p).validVotes = s.validVotes := (recvRbcOutput_fields s i p).1
+
+@[simp] theorem recvRbcOutput_proposal (s : Node) (i : RbcId) (p : ByteString) :
+    (s.recvRbcOutput i p).proposal = s.proposal := (recvRbcOutput_fields s i p).2.1
+
+@[simp] theorem recvRbcOutput_troOutputs (s : Node) (i : RbcId) (p : ByteString) :
+    (s.recvRbcOutput i p).troOutputs = s.troOutputs := (recvRbcOutput_fields s i p).2.2.1
+
+@[simp] theorem recvRbcOutput_decision (s : Node) (i : RbcId) (p : ByteString) (r : ℕ) :
+    (s.recvRbcOutput i p).decision r = s.decision r := by
+  simp [decision, (recvRbcOutput_fields s i p).2.2.2]
+
+theorem recvRbcOutput_rbc1Outputs (s : Node) {i : RbcId} (hi : IsDasId i) (p : ByteString)
+    (r n : ℕ) :
+    (s.recvRbcOutput i p).rbc1Outputs.lookup (r, n) =
+      if i = rbc1Id n r then (ConsensusValSerial.decode p).or (s.rbc1Outputs.lookup (r, n))
+      else s.rbc1Outputs.lookup (r, n) := by
+  obtain ⟨a, b, rfl | rfl⟩ := hi
+  · cases hp : ConsensusValSerial.decode p with
+    | none => simp [recvRbcOutput, hp]
+    | some w =>
+      simp only [recvRbcOutput, decodeTag_rbc1Id, hp, ↓reduceIte, recvRbc1Output, rbc1Id_fst,
+        rbc1Id_eq_iff]
+      by_cases h : a = n ∧ b = r
+      · obtain ⟨rfl, rfl⟩ := h
+        simp
+      · rw [ite_eq_right_of_eq_false _ _ (eq_false h), Finmap.lookup_insert_of_ne]
+        rintro ⟨⟩
+        exact h ⟨rfl, rfl⟩
+  · have : rbc2Id a b ≠ rbc1Id n r := fun h => rbc1Id_ne_rbc2Id _ _ _ _ h.symm
+    rw [ite_eq_right_of_eq_false _ _ (eq_false this)]
+    cases hp : ConsensusValSerial.decode p with
+    | none => simp [recvRbcOutput, hp]
+    | some w => simp [recvRbcOutput, decodeTag_rbc2Id, hp, recvRbc2Output]
+
+theorem recvRbcOutput_rbc2Outputs (s : Node) {i : RbcId} (hi : IsDasId i) (p : ByteString)
+    (r n : ℕ) :
+    (s.recvRbcOutput i p).rbc2Outputs.lookup (r, n) =
+      if i = rbc2Id n r then (ConsensusValSerial.decode p).or (s.rbc2Outputs.lookup (r, n))
+      else s.rbc2Outputs.lookup (r, n) := by
+  obtain ⟨a, b, rfl | rfl⟩ := hi
+  · have : rbc1Id a b ≠ rbc2Id n r := rbc1Id_ne_rbc2Id _ _ _ _
+    rw [ite_eq_right_of_eq_false _ _ (eq_false this)]
+    cases hp : ConsensusValSerial.decode p with
+    | none => simp [recvRbcOutput, hp]
+    | some w => simp [recvRbcOutput, decodeTag_rbc1Id, hp, recvRbc1Output]
+  · cases hp : ConsensusValSerial.decode p with
+    | none => simp [recvRbcOutput, hp]
+    | some w =>
+      simp only [recvRbcOutput, decodeTag_rbc2Id, hp, recvRbc2Output, rbc2Id_fst,
+        rbc2Id_eq_iff]
+      simp only [show ((2 : UInt8) = 1) ↔ False by decide, ↓reduceIte]
+      by_cases h : a = n ∧ b = r
+      · obtain ⟨rfl, rfl⟩ := h
+        simp
+      · rw [ite_eq_right_of_eq_false _ _ (eq_false h), Finmap.lookup_insert_of_ne]
+        rintro ⟨⟩
+        exact h ⟨rfl, rfl⟩
+
+end Node
+
+end Requests
+
+end Das
+
+namespace Das
+
+/-! ### Helpers on node states -/
+
+section NodeHelpers
+
+variable [ConsensusInputConfig]
+
+namespace Node
+
+section Decide
+
+variable [ConsensusParticipant] [ConsensusCommittee]
+
+variable [ConsensusValSerial] in
+theorem decideRound_eq (r : ℕ) (s : Node) :
+    s.decideRound r = s ∨ ∃ d, s.decideRound r = s.setDecision r d := by
+  unfold decideRound decideRoundAdopt
+  rw [decideRoundFree_eq]
+  unfold decideRoundFreeSpec
+  repeat' split
+  all_goals first | exact .inl rfl | exact .inr ⟨_, rfl⟩
+
+variable [ConsensusValSerial] in
+theorem decideRoundFree_cases (r : ℕ) (s : Node) :
+    s.decideRoundFree r = s ∨
+    (∃ v, s.CommitPre r v ∧ s.decideRoundFree r = s.setDecision r (.committed v)) ∨
+    (∃ v, s.MaybeCommitPre r v ∧ s.decision r ≠ .committed v ∧
+      s.decideRoundFree r = s.setDecision r (.maybeCommitted v)) ∨
+    (s.UncommittedPre r ∧ s.decideRoundFree r = s.setDecision r .uncommitted) := by
+  rcases h1 : (s.rbc2Values r).find? (fun v => decide (s.CommitPre r v)) with _ | v
+  · rcases h2 : (s.rbc2Values r).find? (fun v => decide (s.MaybeCommitPre r v)) with _ | v
+    · by_cases h3 : s.UncommittedPre r
+      · exact .inr (.inr (.inr ⟨h3,
+          by simp [decideRoundFree_eq, decideRoundFreeSpec, h1, h2, h3]⟩))
+      · exact .inl (by simp [decideRoundFree_eq, decideRoundFreeSpec, h1, h2, h3])
+    · have hv := List.find?_some h2
+      by_cases h3 : s.decision r = .committed v
+      · exact .inl (by simp [decideRoundFree_eq, decideRoundFreeSpec, h1, h2, h3])
+      · exact .inr (.inr (.inl ⟨v, by simpa using hv, h3,
+          by simp [decideRoundFree_eq, decideRoundFreeSpec, h1, h2, h3]⟩))
+  · have hv := List.find?_some h1
+    exact .inr (.inl ⟨v, by simpa using hv,
+      by simp [decideRoundFree_eq, decideRoundFreeSpec, h1]⟩)
+
+variable [ConsensusValSerial] in
+theorem decideRound_cases (r : ℕ) (s : Node) :
+    s.decideRound r = s ∨
+    (∃ v, s.CommitPre r v ∧ s.decideRound r = s.setDecision r (.committed v)) ∨
+    (∃ v, s.MaybeCommitPre r v ∧ s.decision r ≠ .committed v ∧
+      s.decideRound r = s.setDecision r (.maybeCommitted v)) ∨
+    (s.UncommittedPre r ∧ s.decideRound r = s.setDecision r .uncommitted) := by
+  by_cases hp : s.prevDecided r
+  swap
+  · exact .inl (by simp [decideRound, hp])
+  rcases ha : s.adopted r with _ | x
+  · have hs : s.decideRound r = s.decideRoundFree r := by
+      simp [decideRound, decideRoundAdopt, hp, ha]
+    rw [hs]
+    exact decideRoundFree_cases r s
+  · by_cases hc : s.CommitPre r x
+    · exact .inr (.inl ⟨x, hc, by simp [decideRound, decideRoundAdopt, hp, ha, hc]⟩)
+    · exact .inl (by simp [decideRound, decideRoundAdopt, hp, ha, hc])
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+theorem decision_setDecision_ne {s : Node} {r r' : ℕ} (d : Decision) (h : r ≠ r') :
+    (s.setDecision r d).decision r' = s.decision r' := by
+  simp [decision, setDecision, Finmap.lookup_insert_of_ne _ h.symm]
+
+variable [ConsensusValSerial] in
+theorem decision_decideRound_ne {s : Node} {r r' : ℕ} (h : r ≠ r') :
+    (s.decideRound r).decision r' = s.decision r' := by
+  rcases decideRound_eq r s with e | ⟨d, e⟩ <;> rw [e]
+  exact decision_setDecision_ne d h
+
+variable [ConsensusValSerial] in
+theorem rbc2Outputs_decideRound (r : ℕ) (s : Node) :
+    (s.decideRound r).rbc2Outputs = s.rbc2Outputs := by
+  rcases decideRound_eq r s with e | ⟨d, e⟩ <;> rw [e]
+  rfl
+
+variable [ConsensusValSerial] in
+/-- The decision of round `r` after deciding the rounds `L` is the result of one decision step of
+round `r` from a node with the same RBC2 outputs and decision of round `r` (the decisions of the
+other rounds, and hence the value adopted in round `r`, may have changed). -/
+theorem foldl_decideRound_decision (r : ℕ) (L : List ℕ) (hL : L.Nodup) (s : Node) :
+    ∃ t : Node, t.rbc2Outputs = s.rbc2Outputs ∧ t.decision r = s.decision r ∧
+      (L.foldl (fun s r => s.decideRound r) s).decision r =
+        if r ∈ L then (t.decideRound r).decision r else s.decision r := by
+  induction L generalizing s with
+  | nil => exact ⟨s, rfl, rfl, by simp⟩
+  | cons a L ih =>
+    obtain ⟨ha, hL⟩ := List.nodup_cons.1 hL
+    rw [List.foldl_cons]
+    obtain ⟨t, ht1, ht2, ht3⟩ := ih hL (s.decideRound a)
+    rw [rbc2Outputs_decideRound] at ht1
+    by_cases hra : r = a
+    · subst hra
+      refine ⟨s, rfl, rfl, ?_⟩
+      rw [ht3]
+      simp [ha]
+    · rw [decision_decideRound_ne (Ne.symm hra)] at ht2 ht3
+      refine ⟨t, ht1, ht2, ?_⟩
+      rw [ht3]
+      by_cases hr : r ∈ L <;> simp [hr, hra]
+
+variable [ConsensusValSerial] in
+theorem decision_decideAll (s : Node) (r : ℕ) :
+    ∃ t : Node, t.rbc2Outputs = s.rbc2Outputs ∧ t.decision r = s.decision r ∧
+      s.decideAll.decision r =
+        if r < s.actRound + 1 then (t.decideRound r).decision r else s.decision r := by
+  obtain ⟨t, h1, h2, h3⟩ := foldl_decideRound_decision r _ List.nodup_range s
+  exact ⟨t, h1, h2, by rw [decideAll, h3]; simp⟩
+
+variable [ConsensusValSerial] in
+/-- The decision of round `r` after `decideAll` is the result of one decision step of round `r`
+(`das_step_decide_*`) from `s`, or the decision of `s`. -/
+theorem decideAll_decision_cases (s : Node) (r : ℕ) :
+    s.decideAll.decision r = s.decision r ∨
+    (∃ v, s.CommitPre r v ∧ s.decideAll.decision r = .committed v) ∨
+    (∃ v, s.MaybeCommitPre r v ∧ s.decision r ≠ .committed v ∧
+      s.decideAll.decision r = .maybeCommitted v) ∨
+    (s.UncommittedPre r ∧ s.decideAll.decision r = .uncommitted) := by
+  obtain ⟨t, ht1, ht2, ht3⟩ := decision_decideAll s r
+  have hC : ∀ v, t.CommitPre r v → s.CommitPre r v := fun v h => by
+    unfold CommitPre at h ⊢
+    rwa [ht1] at h
+  have hM : ∀ v, t.MaybeCommitPre r v → s.MaybeCommitPre r v := fun v h => by
+    unfold MaybeCommitPre at h ⊢
+    rwa [ht1] at h
+  have hU : t.UncommittedPre r → s.UncommittedPre r := fun h => by
+    unfold UncommittedPre UncommittedAt at h ⊢
+    rwa [ht1] at h
+  rw [ht3]
+  split_ifs
+  · rcases decideRound_cases r t with e | ⟨v, h1, e⟩ | ⟨v, h1, h2, e⟩ | ⟨h1, e⟩ <;> rw [e]
+    · exact .inl ht2
+    · exact .inr (.inl ⟨v, hC v h1, by simp⟩)
+    · exact .inr (.inr (.inl ⟨v, hM v h1, ht2 ▸ h2, by simp⟩))
+    · exact .inr (.inr (.inr ⟨hU h1, by simp⟩))
+  · exact .inl rfl
+
+variable [ConsensusValSerial] in
+/-- `decideAll` only changes the decisions. -/
+theorem decideAll_fields (s : Node) :
+    s.decideAll.validVotes = s.validVotes ∧ s.decideAll.proposal = s.proposal ∧
+    s.decideAll.troOutputs = s.troOutputs ∧ s.decideAll.rbc1Outputs = s.rbc1Outputs ∧
+    s.decideAll.rbc2Outputs = s.rbc2Outputs ∧ s.decideAll.troMaxRound = s.troMaxRound := by
+  have key : ∀ (L : List ℕ) (t : Node), (L.foldl (fun s r => s.decideRound r) t).validVotes =
+      t.validVotes ∧ (L.foldl (fun s r => s.decideRound r) t).proposal = t.proposal ∧
+      (L.foldl (fun s r => s.decideRound r) t).troOutputs = t.troOutputs ∧
+      (L.foldl (fun s r => s.decideRound r) t).rbc1Outputs = t.rbc1Outputs ∧
+      (L.foldl (fun s r => s.decideRound r) t).rbc2Outputs = t.rbc2Outputs ∧
+      (L.foldl (fun s r => s.decideRound r) t).troMaxRound = t.troMaxRound := by
+    intro L
+    induction L with
+    | nil => intro t; simp
+    | cons a L ih =>
+      intro t
+      rw [List.foldl_cons]
+      obtain ⟨e1, e2, e3, e4, e5, e6⟩ := ih (t.decideRound a)
+      rw [e1, e2, e3, e4, e5, e6]
+      rcases decideRound_eq a t with e | ⟨d, e⟩ <;> rw [e] <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+  exact key _ s
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+/-- Handling a message only records `Activated` messages. -/
+theorem handleMsg_eq (msg : Message) (s : Node) :
+    s.handleMsg msg = { s with actRound := s.actRound, actMsgs := (s.handleMsg msg).actMsgs } := by
+  unfold Node.handleMsg
+  split <;> rfl
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+/-- Handling a message only adds `Activated` messages. -/
+theorem handleMsg_actMsgs (msg : Message) (s : Node) : s.actMsgs ⊆ (s.handleMsg msg).actMsgs := by
+  unfold Node.handleMsg
+  split
+  · exact List.subset_cons_self _ _
+  · exact List.Subset.refl _
+
+/-- Activating rounds only increases `actRound`. -/
+theorem activate_eq (s : Node) :
+    s.activate.1 = { s with actRound := s.activate.1.actRound, actMsgs := s.actMsgs } ∧
+      s.actRound ≤ s.activate.1.actRound := by
+  unfold activate
+  split_ifs with h
+  · exact ⟨rfl, h.le⟩
+  · exact ⟨rfl, le_rfl⟩
+
+/-- Activating rounds sets `actRound` to `targetRound`, if larger. -/
+theorem activate_cases (s : Node) :
+    s.activate.1.actRound = s.actRound ∨ s.activate.1.actRound = s.targetRound := by
+  unfold activate
+  split_ifs
+  · exact .inr rfl
+  · exact .inl rfl
+
+variable [ConsensusValSerial] in
+/-- `decideAll` only changes the decisions. -/
+theorem decideAll_eq (s : Node) : ∃ ds, s.decideAll = { s with decisions := ds } := by
+  have key : ∀ (L : List ℕ) (t : Node), ∃ ds,
+      L.foldl (fun s r => s.decideRound r) t = { t with decisions := ds } := by
+    intro L
+    induction L with
+    | nil => exact fun t => ⟨t.decisions, rfl⟩
+    | cons a L ih =>
+      intro t
+      rw [List.foldl_cons]
+      obtain ⟨ds, e⟩ := ih (t.decideRound a)
+      rw [e]
+      rcases decideRound_eq a t with e' | ⟨d, e'⟩ <;> rw [e']
+      · exact ⟨ds, rfl⟩
+      · exact ⟨ds, rfl⟩
+  exact key _ s
+
+variable [ConsensusValSerial] in
+@[simp] theorem decideAll_actRound (s : Node) : s.decideAll.actRound = s.actRound := by
+  obtain ⟨ds, e⟩ := decideAll_eq s
+  rw [e]
+
+variable [ConsensusValSerial] in
+@[simp] theorem decideAll_validVotes (s : Node) : s.decideAll.validVotes = s.validVotes :=
+  (decideAll_fields s).1
+
+variable [ConsensusValSerial] in
+@[simp] theorem decideAll_proposal (s : Node) : s.decideAll.proposal = s.proposal :=
+  (decideAll_fields s).2.1
+
+variable [ConsensusValSerial] in
+@[simp] theorem decideAll_troOutputs (s : Node) : s.decideAll.troOutputs = s.troOutputs :=
+  (decideAll_fields s).2.2.1
+
+variable [ConsensusValSerial] in
+@[simp] theorem decideAll_rbc1Outputs (s : Node) : s.decideAll.rbc1Outputs = s.rbc1Outputs :=
+  (decideAll_fields s).2.2.2.1
+
+variable [ConsensusValSerial] in
+@[simp] theorem decideAll_rbc2Outputs (s : Node) : s.decideAll.rbc2Outputs = s.rbc2Outputs :=
+  (decideAll_fields s).2.2.2.2.1
+
+/-! #### The decision preconditions, without `match` -/
+
+theorem commitPre_iff {r : ℕ} {v : ConsensusVal} {s : Node} :
+    s.CommitPre r v ↔
+      IsQuorum (participants.filter fun n => decide (s.rbc2Outputs.lookup (r, n) = some v)) := by
+  unfold CommitPre
+  apply Iff.of_eq
+  congr 2
+  funext n
+  cases s.rbc2Outputs.lookup (r, n) <;> simp [eq_comm]
+
+theorem maybeCommitPre_iff {r : ℕ} {v : ConsensusVal} {s : Node} :
+    s.MaybeCommitPre r v ↔
+      IsQuorum (participants.filter fun n => decide (s.rbc2Outputs.lookup (r, n) ≠ none)) ∧
+      ¬ IsWeakQuorum (participants.filter fun n =>
+        decide (s.rbc2Outputs.lookup (r, n) ≠ none ∧ s.rbc2Outputs.lookup (r, n) ≠ some v)) := by
+  unfold MaybeCommitPre
+  apply Iff.of_eq
+  congr 3
+  · funext n
+    cases s.rbc2Outputs.lookup (r, n) <;> simp
+  · congr 1
+    funext n
+    cases s.rbc2Outputs.lookup (r, n) <;> simp [eq_comm]
+
+theorem uncommittedPre_iff {r : ℕ} {s : Node} :
+    s.UncommittedPre r ↔
+      IsQuorum (participants.filter fun n => decide (s.rbc2Outputs.lookup (r, n) ≠ none)) ∧
+      ∀ n ∈ participants, ∀ x, s.rbc2Outputs.lookup (r, n) = some x →
+        IsWeakQuorum (participants.filter fun n' => decide
+          (s.rbc2Outputs.lookup (r, n') ≠ none ∧ s.rbc2Outputs.lookup (r, n') ≠ some x)) := by
+  unfold UncommittedPre UncommittedAt
+  apply and_congr
+  · apply Iff.of_eq
+    congr 2
+    funext n
+    cases s.rbc2Outputs.lookup (r, n) <;> simp
+  · apply forall₂_congr
+    intro n _
+    cases h : s.rbc2Outputs.lookup (r, n) with
+    | none => simp
+    | some x =>
+      simp only [Option.some.injEq, forall_eq']
+      apply Iff.of_eq
+      congr 2
+      funext n'
+      cases s.rbc2Outputs.lookup (r, n') <;> simp
+
+end Decide
+
+end Node
+
+end NodeHelpers
+
+/-! ### Steps of the protocol, seen from the node states and the functionalities -/
+
+section Steps
+
+variable [ConsensusInputConfig] [ConsensusValSerial] [ConsensusParticipant] [ConsensusCommittee]
+  [ConsensusNodeAssump] {f : ℕ} [StandardConfig f] [AsksConfig] [TroConfig]
+
+/-- The value of RBC instance `i`, decoded as a consensus value. -/
+def rbcValue (R : RbcState) (i : RbcId) : Option ConsensusVal :=
+  (R.valueOf i).bind ConsensusValSerial.decode
+
+omit [ConsensusParticipant] [ConsensusCommittee] [ConsensusNodeAssump] [StandardConfig f]
+  [AsksConfig] [TroConfig] in
+theorem rbcValue_eq_some {R : RbcState} {i : RbcId} {v : ConsensusVal} :
+    rbcValue R i = some v ↔ ∃ p, R.valueOf i = some p ∧ ConsensusValSerial.decode p = some v :=
+  Option.bind_eq_some_iff
+
+omit [ConsensusCommittee] [ConsensusNodeAssump] [StandardConfig f] [AsksConfig] [TroConfig] in
+theorem rbcValue_mono [ConsensusParticipantIsByz] {R R' : RbcState} (h : rbcSem.Reachable R R') :
+    ∀ {i : RbcId} {v : ConsensusVal}, rbcValue R i = some v → rbcValue R' i = some v := by
+  intro i v hv
+  obtain ⟨p, h1, h2⟩ := rbcValue_eq_some.1 hv
+  exact rbcValue_eq_some.2 ⟨p, rbc_input_mono h i p h1, h2⟩
+
+omit [ConsensusParticipant] [ConsensusCommittee] [ConsensusNodeAssump] [StandardConfig f]
+  [AsksConfig] [TroConfig] in
+theorem rbcValue_deliver (R : RbcState) (n : ℕ) (i j : RbcId) :
+    rbcValue (R.deliver n i) j = rbcValue R j := rfl
+
+omit [ConsensusParticipant] [ConsensusCommittee] [ConsensusNodeAssump] [StandardConfig f]
+  [AsksConfig] [TroConfig] in
+theorem rbcValue_encode {R : RbcState} {i : RbcId} {w : ConsensusVal}
+    (h : R.valueOf i = some (ConsensusValSerial.encode w)) : rbcValue R i = some w := by
+  simp [rbcValue, h, ConsensusValSerial.decode_encode]
+
+/-- How a step changes the node states, the RBC state and the TRO state. -/
+inductive StepCases (st st' : (impl f).State) : Prop
+  | stutter : (∀ n, (impl f).node st' n = (impl f).node st n) → st'.1.2 = st.1.2 →
+      st'.2 = st.2 → StepCases st st'
+  | act {nid : ℕ} (a : ℕ) (ms : List (ℕ × ℕ)) : nid ∈ participants → nodeIsByz nid = false →
+      ((impl f).node st nid).actRound ≤ a →
+      (impl f).node st' nid = { (impl f).node st nid with actRound := a, actMsgs := ms } →
+      (∀ n, n ≠ nid → (impl f).node st' n = (impl f).node st n) →
+      st'.1.2 = st.1.2 → st'.2 = st.2 → ((impl f).node st nid).actMsgs ⊆ ms →
+      (ms = ((impl f).node st nid).actMsgs ∨
+        ∃ msg ∈ st.1.1.sent, (impl f).node st' nid = ((impl f).node st nid).handleMsg msg) →
+      (a = ((impl f).node st nid).actRound ∨ a = ((impl f).node st nid).targetRound) →
+      StepCases st st'
+  | addValidVote {nid : ℕ} (v : ConsensusVal) : nid ∈ participants → nodeIsByz nid = false →
+      (impl f).node st' nid = ((impl f).node st nid).addValidVote v →
+      (∀ n, n ≠ nid → (impl f).node st' n = (impl f).node st n) →
+      st'.1.2 = st.1.2 → st'.2 = st.2 → StepCases st st'
+  | propose {nid : ℕ} (v : ConsensusVal) : nid ∈ participants → nodeIsByz nid = false →
+      (impl f).node st' nid =
+        (if ((impl f).node st nid).proposal = none then ((impl f).node st nid).propose v
+          else (impl f).node st nid) →
+      (∀ n, n ≠ nid → (impl f).node st' n = (impl f).node st n) →
+      st'.1.2 = st.1.2 → st'.2 = st.2 → StepCases st st'
+  | «return» {nid : ℕ} {v : ConsensusVal} : nid ∈ participants → nodeIsByz nid = false →
+      (impl f).tryReturn nid ((impl f).node st nid) = some v →
+      (impl f).node st' nid = ((impl f).node st nid).setReturned →
+      (∀ n, n ≠ nid → (impl f).node st' n = (impl f).node st n) →
+      st'.1.2 = st.1.2 → st'.2 = st.2 → StepCases st st'
+  | decide {nid : ℕ} : nid ∈ participants → nodeIsByz nid = false →
+      (impl f).node st' nid = ((impl f).node st nid).decideAll →
+      (∀ n, n ≠ nid → (impl f).node st' n = (impl f).node st n) →
+      st'.1.2 = st.1.2 → st'.2 = st.2 → StepCases st st'
+  | rbcActivate {nid : ℕ} : nid ∈ participants → nodeIsByz nid = false →
+      (∀ n, (impl f).node st' n = (impl f).node st n) →
+      st'.1.2 = st.1.2.activateAll nid ((impl f).rbcActivate nid ((impl f).node st nid)).2 →
+      st'.2 = st.2 → StepCases st st'
+  | rbcBroadcast {nid : ℕ} : nid ∈ participants → nodeIsByz nid = false →
+      (∀ n, (impl f).node st' n = (impl f).node st n) →
+      st'.1.2 = st.1.2.broadcastAll nid ((impl f).rbcBroadcast nid ((impl f).node st nid)).2 →
+      st'.2 = st.2 → StepCases st st'
+  | rbcDeliver {nid : ℕ} {i : RbcId} {p : ByteString} : nid ∈ participants →
+      nodeIsByz nid = false → (nid, i) ∈ st.1.2.activations → st.1.2.valueOf i = some p →
+      (impl f).node st' nid = ((impl f).node st nid).recvRbcOutput i p →
+      (∀ n, n ≠ nid → (impl f).node st' n = (impl f).node st n) →
+      st'.1.2 = st.1.2.deliver nid i → st'.2 = st.2 → StepCases st st'
+  | rbcByz {nid : ℕ} {tag p : ByteString} : nid ∈ participants → nodeIsByz nid = true →
+      st.1.2.valueOf (nid, tag) = none →
+      (∀ n, (impl f).node st' n = (impl f).node st n) →
+      st'.1.2 = st.1.2.broadcast (nid, tag) p → st'.2 = st.2 → StepCases st st'
+  | troActivate {nid : ℕ} : nid ∈ participants → nodeIsByz nid = false →
+      (∀ n, (impl f).node st' n = (impl f).node st n) → st'.1.2 = st.1.2 →
+      (∀ r, st'.2.inst r = st.2.inst r) →
+      st'.2 = st.2.activateAll nid ((impl f).troActivate nid ((impl f).node st nid)).2 →
+      StepCases st st'
+  | troVote {nid : ℕ} : nid ∈ participants → nodeIsByz nid = false →
+      (∀ n, (impl f).node st' n = (impl f).node st n) → st'.1.2 = st.1.2 →
+      st'.2 = st.2.voteAll nid ((impl f).troAddValidVote nid ((impl f).node st nid)).2 →
+      StepCases st st'
+  | troPropose {nid : ℕ} : nid ∈ participants → nodeIsByz nid = false →
+      (∀ n, (impl f).node st' n = (impl f).node st n) → st'.1.2 = st.1.2 →
+      st'.2 = st.2.proposeAll nid ((impl f).troPropose nid ((impl f).node st nid)).2 →
+      StepCases st st'
+  | troDeliver {nid r : ℕ} {core cover : List (ℕ × ConsensusVal)} {out : TroOutput} :
+      nid ∈ participants → nodeIsByz nid = false →
+      (st.2.inst r).core = some core → (st.2.inst r).cover = some cover →
+      TroInst.DeliverPre nid out core cover (st.2.inst r) →
+      (impl f).node st' nid = ((impl f).node st nid).recvTroOutput r out →
+      (∀ n, n ≠ nid → (impl f).node st' n = (impl f).node st n) →
+      st'.1.2 = st.1.2 → st'.2 = st.2.update r ((st.2.inst r).deliver nid out) →
+      StepCases st st'
+  | troAdversary {r : ℕ} {i' : TroInst} : TroInst.LStep (st.2.inst r) i' →
+      (∀ n, (impl f).node st' n = (impl f).node st n) → st'.1.2 = st.1.2 →
+      st'.2 = st.2.update r i' → StepCases st st'
+
+theorem step_cases {st st' : (impl f).State} (h : (impl f).sem.step st st') : StepCases st st' := by
+  have hset : ∀ (x : (impl f).base.State) nid s n, n ≠ nid →
+      (impl f).base.node ((impl f).base.setNode x nid s) n = (impl f).base.node x n :=
+    fun x nid s n h => by simp only [MvaImpl.node_setNode, h, ↓reduceIte]
+  have hset' : ∀ (x : (impl f).base.State) nid s,
+      (impl f).base.node ((impl f).base.setNode x nid s) nid = s :=
+    fun x nid s => by simp only [MvaImpl.node_setNode, ↓reduceIte]
+  have hsame : ∀ (X : (impl f).base.State) nid,
+      X.nodes = st.1.1.nodes.insert nid ((impl f).base.node st.1.1 nid) →
+      ∀ n, (impl f).base.node X n = (impl f).base.node st.1.1 n := by
+    intro X nid hX n
+    rw [MvaImpl.node_eq_of_nodes _ hX]
+    split_ifs with h
+    · rw [h]
+    · rfl
+  have hsame' : ∀ (X : (impl f).base.State), X.nodes = st.1.1.nodes →
+      ∀ n, (impl f).base.node X n = (impl f).base.node st.1.1 n := by
+    intro X hX n
+    simp only [MvaImpl.node, hX]
+  cases h with
+  | addValidVote h1 h2 =>
+    exact .addValidVote _ h1 h2 (hset' _ _ _) (fun n h => hset _ _ _ n h) rfl rfl
+  | propose h1 h2 => exact .propose _ h1 h2 (hset' _ _ _) (fun n h => hset _ _ _ n h) rfl rfl
+  | «return» h1 h2 h3 =>
+    exact .return h1 h2 h3 (by rw [MvaImplWithRbcTro.node_doReturn_self]; rfl)
+      (fun n h => (impl f).node_doReturn_of_ne h _) rfl rfl
+  | ofLocal h he =>
+    cases h with
+    | base h =>
+      obtain ⟨e0, he0, rfl⟩ := List.mem_map.1 he
+      cases h with
+      | base h =>
+        obtain ⟨e1, he1, rfl⟩ := List.mem_map.1 he0
+        cases h with
+        | localStep h1 h2 =>
+          obtain ⟨e2, he2, rfl⟩ := List.mem_map.1 he1
+          change e2 ∈ [(_, 1)] at he2
+          rw [List.mem_singleton] at he2
+          subst he2
+          exact .decide h1 h2 (hset' _ _ _) (fun n h => hset _ _ _ n h) rfl rfl
+        | asksAdversary =>
+          obtain ⟨e2, -, rfl⟩ := List.mem_map.1 he1
+          exact .stutter (hsame' _ rfl) rfl rfl
+        | deliver h1 h2 h3 =>
+          rw [List.mem_singleton.1 he1]
+          exact .act _ _ h1 h2 le_rfl ((hset' _ _ _).trans (Node.handleMsg_eq _ _))
+            (fun n h => hset _ _ _ n h) rfl rfl (Node.handleMsg_actMsgs _ _)
+            (.inr ⟨_, h3, hset' _ _ _⟩) (.inl rfl)
+        | send h1 h2 =>
+          rw [List.mem_singleton.1 he1]
+          exact .act _ _ h1 h2 (Node.activate_eq _).2 ((hset' _ _ _).trans (Node.activate_eq _).1)
+            (fun n h => hset _ _ _ n h) rfl rfl (List.Subset.refl _) (.inl rfl)
+            (Node.activate_cases _)
+        | asksActivate => rw [List.mem_singleton.1 he1]; exact .stutter (hsame _ _ rfl) rfl rfl
+        | asksDeal => rw [List.mem_singleton.1 he1]; exact .stutter (hsame _ _ rfl) rfl rfl
+        | asksReconstruct => rw [List.mem_singleton.1 he1]; exact .stutter (hsame _ _ rfl) rfl rfl
+        | asksCallEval => rw [List.mem_singleton.1 he1]; exact .stutter (hsame _ _ rfl) rfl rfl
+        | crhCallEval => rw [List.mem_singleton.1 he1]; exact .stutter (hsame _ _ rfl) rfl rfl
+        | asksDelivDeal => rw [List.mem_singleton.1 he1]; exact .stutter (hsame _ _ rfl) rfl rfl
+        | asksDelivEval => rw [List.mem_singleton.1 he1]; exact .stutter (hsame _ _ rfl) rfl rfl
+        | crhDelivEval => rw [List.mem_singleton.1 he1]; exact .stutter (hsame _ _ rfl) rfl rfl
+        | byzSend => rw [List.mem_singleton.1 he1]; exact .stutter (hsame' _ rfl) rfl rfl
+        | crhByzCall => rw [List.mem_singleton.1 he1]; exact .stutter (hsame' _ rfl) rfl rfl
+        | crhFix => rw [List.mem_singleton.1 he1]; exact .stutter (hsame' _ rfl) rfl rfl
+        | pollReturn => rw [List.mem_singleton.1 he1]; exact .stutter (hsame' _ rfl) rfl rfl
+      | rbcActivate h1 h2 =>
+        rw [List.mem_singleton.1 he0]
+        exact .rbcActivate h1 h2 (hsame _ _ rfl) rfl rfl
+      | rbcBroadcast h1 h2 =>
+        rw [List.mem_singleton.1 he0]
+        exact .rbcBroadcast h1 h2 (hsame _ _ rfl) rfl rfl
+      | rbcDeliver h1 h2 h3 h4 =>
+        rw [List.mem_singleton.1 he0]
+        exact .rbcDeliver h1 h2 h3 h4 (hset' _ _ _) (fun n h => hset _ _ _ n h) rfl rfl
+      | rbcAdversary h =>
+        cases h with
+        | broadcastByz h1 h2 h3 =>
+          obtain ⟨e1, he1, rfl⟩ := List.mem_map.1 he0
+          rw [List.mem_singleton.1 he1]
+          exact .rbcByz h1 h2 h3 (fun _ => rfl) rfl rfl
+    | troActivate h1 h2 =>
+      rw [List.mem_singleton.1 he]
+      exact .troActivate h1 h2 (hsame _ _ rfl) rfl (TroState.inst_activateAll _ _ _) rfl
+    | troVote h1 h2 =>
+      rw [List.mem_singleton.1 he]
+      exact .troVote h1 h2 (hsame _ _ rfl) rfl rfl
+    | troPropose h1 h2 =>
+      rw [List.mem_singleton.1 he]
+      exact .troPropose h1 h2 (hsame _ _ rfl) rfl rfl
+    | troDeliver h1 h2 h3 h4 h5 =>
+      rw [List.mem_singleton.1 he]
+      exact .troDeliver h1 h2 h3 h4 h5 (hset' _ _ _) (fun n h => hset _ _ _ n h) rfl rfl
+    | troAdversary h =>
+      cases h with
+      | inst h =>
+        obtain ⟨e1, he1, rfl⟩ := List.mem_map.1 he
+        obtain ⟨e2, he2, rfl⟩ := List.mem_map.1 he1
+        refine .troAdversary ?_ (fun _ => rfl) rfl rfl
+        cases h with
+        | det h =>
+          rw [List.mem_singleton.1 he2]
+          exact .inl h
+        | rank h1 h2 h3 =>
+          obtain ⟨n, hn, rfl⟩ := List.mem_map.1 he2
+          exact .inr (.reveal h1 ⟨h2, h3, List.mem_range.1 hn⟩)
+
+
+theorem node_init (n : ℕ) : (impl f).node (impl f).sem.init n = Node.init := by
+  rfl
+
+
+omit [TroConfig] in
+theorem mem_rbcActivate {nid : ℕ} {s : Node} {i : RbcId}
+    (h : i ∈ ((impl f).rbcActivate nid s).2) : IsDasId i := by
+  simp only [impl, List.mem_flatMap, List.mem_cons, List.not_mem_nil, or_false] at h
+  obtain ⟨r, -, s', -, h | h⟩ := h
+  · exact ⟨s', r, .inl h⟩
+  · exact ⟨s', r, .inr h⟩
+
+omit [TroConfig] in
+theorem mem_rbcBroadcast {nid : ℕ} {s : Node} {b : ByteString × ByteString}
+    (h : b ∈ ((impl f).rbcBroadcast nid s).2) :
+    ∃ r w, ((b.1 = (rbc1Id nid r).2 ∧ s.rbc1Input r = some w) ∨
+      (b.1 = (rbc2Id nid r).2 ∧ s.rbc2Input r = some w)) ∧ b.2 = ConsensusValSerial.encode w := by
+  simp only [impl, List.mem_flatMap, List.mem_append, Option.mem_toList,
+    Option.map_eq_some_iff] at h
+  obtain ⟨r, -, ⟨w, hw, rfl⟩ | ⟨w, hw, rfl⟩⟩ := h
+  · exact ⟨r, w, .inl ⟨rfl, hw⟩, rfl⟩
+  · exact ⟨r, w, .inr ⟨rfl, hw⟩, rfl⟩
+
+omit [TroConfig] in
+theorem mem_troAddValidVote {nid : ℕ} {s : Node} {q : TroId × ConsensusVal}
+    (h : q ∈ ((impl f).troAddValidVote nid s).2) : s.AddValidVotePre q.1 q.2 := by
+  simp only [impl, List.mem_flatMap, List.mem_map, Node.mem_troVotes] at h
+  obtain ⟨r, -, v, ⟨-, hv⟩, rfl⟩ := h
+  exact hv
+
+omit [TroConfig] in
+theorem mem_troPropose {nid : ℕ} {s : Node} {q : TroId × ConsensusVal}
+    (h : q ∈ ((impl f).troPropose nid s).2) : s.rbc1Outputs.lookup (q.1, nid) = some q.2 := by
+  change q ∈ (if s.findCommitted.isSome then [] else _) at h
+  split at h
+  · cases h
+  simp only [List.mem_filterMap, Option.map_eq_some_iff, Node.troProposal] at h
+  obtain ⟨r, -, v, hv, rfl⟩ := h
+  exact hv
+
+theorem step_rbcValue {st st' : (impl f).State} (h : (impl f).sem.step st st') {i : RbcId}
+    {v : ConsensusVal} (hv : rbcValue st.1.2 i = some v) : rbcValue st'.1.2 i = some v :=
+  rbcValue_mono ((impl f).step_rbc_reachable h) hv
+
+end Steps
+
+/-! ### Invariants -/
+
+section DasProps
+
+variable [ConsensusInputConfig] [ConsensusValSerial] [ConsensusParticipant] [ConsensusCommittee]
+  [ConsensusNodeAssump] [AsksConfig] [TroConfig]
+
+section Mono
+
+variable {f : ℕ} [StandardConfig f]
+
+/-- Port of `das_valid_vote_mono` (`Das.v:774`). -/
+theorem das_valid_vote_mono {st st' : (impl f).State} (hreach : (impl f).sem.Reachable st st')
+    (nid : ℕ) : ((impl f).node st nid).validVotes ⊆ ((impl f).node st' nid).validVotes := by
+  induction hreach with
+  | refl => exact List.Subset.refl _
+  | tail _ hstep ih =>
+    refine List.Subset.trans ih ?_
+    cases step_cases hstep with
+    | stutter hn | rbcActivate _ _ hn | rbcBroadcast _ _ hn | rbcByz _ _ _ hn
+    | troActivate _ _ hn | troVote _ _ hn
+    | troPropose _ _ hn | troAdversary _ hn => rw [hn]
+    | @addValidVote m v _ _ hn hn' =>
+      by_cases h : nid = m
+      · subst h
+        rw [hn]
+        exact List.subset_cons_self _ _
+      · rw [hn' _ h]
+    | @propose m v _ _ hn hn' =>
+      by_cases h : nid = m
+      · subst h
+        rw [hn]
+        split_ifs <;> exact List.Subset.refl _
+      · rw [hn' _ h]
+    | @«return» m _ _ _ _ hn hn' _ _ =>
+      by_cases h : nid = m
+      · subst h
+        rw [hn]
+        exact List.Subset.refl _
+      · rw [hn' _ h]
+    | @decide m _ _ hn hn' | @rbcDeliver m _ _ _ _ _ _ hn hn' | @act m _ _ _ _ _ hn hn'
+    | @troDeliver m _ _ _ _ _ _ _ _ _ hn hn' =>
+      by_cases h : nid = m
+      · subst h
+        rw [hn]
+        try simp [Node.recvTroOutput]
+      · rw [hn' _ h]
+
+/-- Port of `das_propose_mono` (`Das.v:789`). -/
+theorem das_propose_mono {st st' : (impl f).State} (hreach : (impl f).sem.Reachable st st')
+    (nid : ℕ) (h : ((impl f).node st nid).proposal ≠ none) :
+    ((impl f).node st nid).proposal = ((impl f).node st' nid).proposal := by
+  induction hreach with
+  | refl => rfl
+  | tail _ hstep ih =>
+    rw [ih]
+    rw [ih] at h
+    cases step_cases hstep with
+    | stutter hn | rbcActivate _ _ hn | rbcBroadcast _ _ hn | rbcByz _ _ _ hn
+    | troActivate _ _ hn | troVote _ _ hn
+    | troPropose _ _ hn | troAdversary _ hn => rw [hn]
+    | @propose m v _ _ hn hn' =>
+      by_cases h' : nid = m
+      · subst h'
+        rw [hn, ite_eq_right h]
+      · rw [hn' _ h']
+    | @«return» m _ _ _ _ hn hn' _ _ =>
+      by_cases h' : nid = m
+      · subst h'
+        rw [hn]
+        rfl
+      · rw [hn' _ h']
+    | @addValidVote m _ _ _ hn hn' | @decide m _ _ hn hn' | @rbcDeliver m _ _ _ _ _ _ hn hn'
+    | @act m _ _ _ _ _ hn hn'
+    | @troDeliver m _ _ _ _ _ _ _ _ _ hn hn' =>
+      by_cases h' : nid = m
+      · subst h'
+        rw [hn]
+        try simp [Node.addValidVote, Node.recvTroOutput]
+      · rw [hn' _ h']
+
+/-- Port of `das_node_tro_outputs_correct` (`Das.v:805`). -/
+theorem das_node_tro_outputs_correct {st : (impl f).State} (hval : (impl f).sem.ValidState st)
+    (r nid : ℕ) :
+    ((impl f).node st nid).troOutputs.lookup r = (st.2.inst r).outputs.lookup nid := by
+  induction hval with
+  | init => rfl
+  | step _ hstep ih =>
+    cases step_cases hstep with
+    | stutter hn _ ht | rbcActivate _ _ hn _ ht | rbcBroadcast _ _ hn _ ht
+    | rbcByz _ _ _ hn _ ht => rw [hn, ht]; exact ih
+    | @addValidVote m v _ _ hn hn' _ ht | @propose m v _ _ hn hn' _ ht | @decide m _ _ hn hn' _ ht
+    | @act m _ _ _ _ _ hn hn' _ ht
+    | @«return» m _ _ _ _ hn hn' _ ht | @rbcDeliver m _ _ _ _ _ _ hn hn' _ ht =>
+      rw [ht, ← ih]
+      by_cases h : nid = m
+      · subst h
+        rw [hn]
+        try first
+        | (split_ifs <;> simp [Node.addValidVote, Node.propose])
+        | simp [Node.addValidVote, Node.propose, Node.setReturned]
+      · rw [hn' _ h]
+    | troActivate _ _ hn _ hi => rw [hn, hi]; exact ih
+    | troVote _ _ hn _ ht => rw [hn, ht, (TroState.voteAll_inst _ _ _ _).2.1]; exact ih
+    | troPropose _ _ hn _ ht => rw [hn, ht, (TroState.proposeAll_inst _ _ _ _).2.1]; exact ih
+    | @troAdversary r' i' hl hn _ ht =>
+      rw [hn, ht, ih]
+      by_cases hr : r = r'
+      · subst hr
+        rw [TroState.inst_update_eq, hl.fields.2.1]
+      · rw [TroState.inst_update_ne _ _ _ _ hr]
+    | @troDeliver m r' _ _ out _ _ _ _ _ hn hn' _ ht =>
+      rw [ht]
+      by_cases h : nid = m
+      · subst h
+        rw [hn]
+        by_cases hr : r = r'
+        · subst hr
+          simp [TroState.inst_update_eq, TroInst.outputs_deliver, Node.recvTroOutput]
+        · rw [TroState.inst_update_ne _ _ _ _ hr, ← ih]
+          simp [Node.recvTroOutput, Finmap.lookup_insert_of_ne _ hr]
+      · rw [hn' _ h]
+        by_cases hr : r = r'
+        · subst hr
+          rw [TroState.inst_update_eq, TroInst.outputs_deliver, ite_eq_right h]
+          exact ih
+        · rw [TroState.inst_update_ne _ _ _ _ hr]
+          exact ih
+
+/-- Honest nodes only activate the RBC instances of the Das protocol. -/
+theorem das_rbc_activation_das_id {st : (impl f).State} (hval : (impl f).sem.ValidState st)
+    (n : ℕ) (i : RbcId) (h : (n, i) ∈ st.1.2.activations) : IsDasId i := by
+  induction hval with
+  | init => simp [MvaImplWithRbcTro.sem, MvaImplWithRbcTro.init, MvaImplWithRBC.init,
+      RbcState.init] at h
+  | step _ hstep ih =>
+    cases step_cases hstep with
+    | stutter _ hr | addValidVote _ _ _ _ _ hr | propose _ _ _ _ _ hr | decide _ _ _ _ hr
+    | act _ _ _ _ _ _ _ hr | troActivate _ _ _ hr
+    | troVote _ _ _ hr | troPropose _ _ _ hr | troDeliver _ _ _ _ _ _ _ hr | troAdversary _ _ hr =>
+      rw [hr] at h
+      exact ih h
+    | «return» _ _ _ _ _ hr =>
+      rw [hr] at h
+      exact ih h
+    | rbcActivate _ _ _ hr =>
+      rw [hr, RbcState.mem_activateAll] at h
+      rcases h with ⟨-, h⟩ | h
+      · exact mem_rbcActivate h
+      · exact ih h
+    | rbcBroadcast _ _ _ hr =>
+      rw [hr, (RbcState.activations_delivs_broadcastAll _ _ _).1] at h
+      exact ih h
+    | rbcDeliver _ _ _ _ _ _ hr | rbcByz _ _ _ _ hr =>
+      rw [hr] at h
+      exact ih h
+
+/-- Port of `das_node_rbc1_outputs_correct` (`Das.v:819`). -/
+theorem das_node_rbc1_outputs_correct {st : (impl f).State} (hval : (impl f).sem.ValidState st)
+    (r nid nid' : ℕ) (v : ConsensusVal)
+    (h : ((impl f).node st nid).rbc1Outputs.lookup (r, nid') = some v) :
+    rbcValue st.1.2 (rbc1Id nid' r) = some v := by
+  induction hval with
+  | init => simp [node_init, Node.init] at h
+  | step hv hstep ih =>
+    cases step_cases hstep with
+    | stutter hn | rbcActivate _ _ hn | rbcBroadcast _ _ hn | rbcByz _ _ _ hn
+    | troActivate _ _ hn | troVote _ _ hn
+    | troPropose _ _ hn | troAdversary _ hn =>
+      rw [hn] at h
+      exact step_rbcValue hstep (ih h)
+    | @addValidVote m _ _ _ hn hn' | @propose m _ _ _ hn hn' | @decide m _ _ hn hn'
+    | @act m _ _ _ _ _ hn hn'
+    | @«return» m _ _ _ _ hn hn' _ _ | @troDeliver m _ _ _ _ _ _ _ _ _ hn hn' =>
+      by_cases e : nid = m
+      · subst e
+        rw [hn] at h
+        refine step_rbcValue hstep (ih ?_)
+        simpa [Node.propose_ite, Node.addValidVote, Node.recvTroOutput, Node.setReturned] using h
+      · rw [hn' _ e] at h
+        exact step_rbcValue hstep (ih h)
+    | @rbcDeliver m i p _ _ h3 h4 hn hn' hr =>
+      by_cases e : nid = m
+      · subst e
+        rw [hn, Node.recvRbcOutput_rbc1Outputs _ (das_rbc_activation_das_id hv _ _ h3)] at h
+        split_ifs at h with hi
+        · cases hp : ConsensusValSerial.decode p with
+          | none =>
+            rw [hp, Option.none_or] at h
+            exact step_rbcValue hstep (ih h)
+          | some w =>
+            rw [hp, Option.some_or] at h
+            cases h
+            rw [hr, ← hi, rbcValue_deliver]
+            simp [rbcValue, h4, hp]
+        · exact step_rbcValue hstep (ih h)
+      · rw [hn' _ e] at h
+        exact step_rbcValue hstep (ih h)
+
+/-- Port of `das_node_rbc2_outputs_correct` (`Das.v:842`). -/
+theorem das_node_rbc2_outputs_correct {st : (impl f).State} (hval : (impl f).sem.ValidState st)
+    (r nid nid' : ℕ) (v : ConsensusVal)
+    (h : ((impl f).node st nid).rbc2Outputs.lookup (r, nid') = some v) :
+    rbcValue st.1.2 (rbc2Id nid' r) = some v := by
+  induction hval with
+  | init => simp [node_init, Node.init] at h
+  | step hv hstep ih =>
+    cases step_cases hstep with
+    | stutter hn | rbcActivate _ _ hn | rbcBroadcast _ _ hn | rbcByz _ _ _ hn
+    | troActivate _ _ hn | troVote _ _ hn
+    | troPropose _ _ hn | troAdversary _ hn =>
+      rw [hn] at h
+      exact step_rbcValue hstep (ih h)
+    | @addValidVote m _ _ _ hn hn' | @propose m _ _ _ hn hn' | @decide m _ _ hn hn'
+    | @act m _ _ _ _ _ hn hn'
+    | @«return» m _ _ _ _ hn hn' _ _ | @troDeliver m _ _ _ _ _ _ _ _ _ hn hn' =>
+      by_cases e : nid = m
+      · subst e
+        rw [hn] at h
+        refine step_rbcValue hstep (ih ?_)
+        simpa [Node.propose_ite, Node.addValidVote, Node.recvTroOutput, Node.setReturned] using h
+      · rw [hn' _ e] at h
+        exact step_rbcValue hstep (ih h)
+    | @rbcDeliver m i p _ _ h3 h4 hn hn' hr =>
+      by_cases e : nid = m
+      · subst e
+        rw [hn, Node.recvRbcOutput_rbc2Outputs _ (das_rbc_activation_das_id hv _ _ h3)] at h
+        split_ifs at h with hi
+        · cases hp : ConsensusValSerial.decode p with
+          | none =>
+            rw [hp, Option.none_or] at h
+            exact step_rbcValue hstep (ih h)
+          | some w =>
+            rw [hp, Option.some_or] at h
+            cases h
+            rw [hr, ← hi, rbcValue_deliver]
+            simp [rbcValue, h4, hp]
+        · exact step_rbcValue hstep (ih h)
+      · rw [hn' _ e] at h
+        exact step_rbcValue hstep (ih h)
+
+/-- Steps that do not deliver do not change the delivered instances with a value. -/
+theorem delivs_value_iff {st st' : (impl f).State} (hval : (impl f).sem.ValidState st)
+    (hstep : (impl f).sem.step st st') (hd : st'.1.2.delivs = st.1.2.delivs) (n : ℕ) (i : RbcId) :
+    ((n, i) ∈ st'.1.2.delivs ∧ rbcValue st'.1.2 i ≠ none) ↔
+      ((n, i) ∈ st.1.2.delivs ∧ rbcValue st.1.2 i ≠ none) := by
+  rw [hd]
+  refine and_congr_right fun hi => ?_
+  obtain ⟨p, hp⟩ := Option.ne_none_iff_exists'.1
+    (rbc_deliv_valid ((impl f).rbc_valid_of_valid hval) n i hi).2.2.2
+  have := rbc_input_mono ((impl f).step_rbc_reachable hstep) i p hp
+  simp [rbcValue, hp, this]
+
+/-- Port of `das_node_rbc1_received` (`Das.v:865`). -/
+theorem das_node_rbc1_received {st : (impl f).State} (hval : (impl f).sem.ValidState st)
+    (r nid nid' : ℕ) :
+    ((impl f).node st nid).rbc1Outputs.lookup (r, nid') ≠ none ↔
+      (nid, rbc1Id nid' r) ∈ st.1.2.delivs ∧ rbcValue st.1.2 (rbc1Id nid' r) ≠ none := by
+  induction hval with
+  | init =>
+    rw [node_init]
+    simp [Node.init, MvaImplWithRbcTro.sem, MvaImplWithRbcTro.init, MvaImplWithRBC.init,
+      RbcState.init]
+  | @step s0 s1 hv hstep ih =>
+    cases step_cases hstep with
+    | stutter hn hr
+    | troActivate _ _ hn hr | troVote _ _ hn hr | troPropose _ _ hn hr | troAdversary _ hn hr =>
+      rw [hn, delivs_value_iff hv hstep (by rw [hr])]
+      exact ih
+    | rbcActivate _ _ hn hr =>
+      rw [hn, delivs_value_iff hv hstep (by rw [hr, RbcState.delivs_activateAll])]
+      exact ih
+    | rbcBroadcast _ _ hn hr =>
+      rw [hn, delivs_value_iff hv hstep
+        (by rw [hr, (RbcState.activations_delivs_broadcastAll _ _ _).2])]
+      exact ih
+    | rbcByz _ _ _ hn hr =>
+      rw [hn, delivs_value_iff hv hstep (by rw [hr]; rfl)]
+      exact ih
+    | @addValidVote m _ _ _ hn hn' hr | @propose m _ _ _ hn hn' hr | @decide m _ _ hn hn' hr
+    | @act m _ _ _ _ _ hn hn' hr
+    | @«return» m _ _ _ _ hn hn' hr _ | @troDeliver m _ _ _ _ _ _ _ _ _ hn hn' hr =>
+      rw [delivs_value_iff hv hstep (by rw [hr]), ← ih]
+      by_cases e : nid = m
+      · subst e
+        rw [hn]
+        try simp [Node.propose_ite, Node.addValidVote, Node.recvTroOutput, Node.setReturned]
+      · rw [hn' _ e]
+    | @rbcDeliver m j p _ _ h3 h4 hn hn' hr =>
+      rw [hr, rbcValue_deliver]
+      by_cases e : nid = m
+      · subst e
+        rw [hn, Node.recvRbcOutput_rbc1Outputs _ (das_rbc_activation_das_id hv _ _ h3)]
+        split_ifs with hj
+        · subst hj
+          have hval : rbcValue s0.1.2 (rbc1Id nid' r) = ConsensusValSerial.decode p := by
+            simp [rbcValue, h4]
+          rw [hval]
+          simp only [RbcState.deliver, List.mem_cons, true_or, true_and]
+          constructor
+          · intro h h'
+            rw [h', Option.none_or] at h
+            exact (ih.1 h).2 (hval.trans h')
+          · intro h
+            cases hp : ConsensusValSerial.decode p with
+            | none => exact absurd hp h
+            | some w => simp
+        · rw [ih]
+          simp only [RbcState.deliver, List.mem_cons, Prod.mk.injEq, true_and]
+          constructor
+          · rintro ⟨h, h'⟩
+            exact ⟨.inr h, h'⟩
+          · rintro ⟨h | h, h'⟩
+            · exact absurd h.symm hj
+            · exact ⟨h, h'⟩
+      · rw [hn' _ e, ih]
+        simp [RbcState.deliver, e]
+
+/-- Port of `das_node_rbc2_received` (`Das.v:893`). -/
+theorem das_node_rbc2_received {st : (impl f).State} (hval : (impl f).sem.ValidState st)
+    (r nid nid' : ℕ) :
+    ((impl f).node st nid).rbc2Outputs.lookup (r, nid') ≠ none ↔
+      (nid, rbc2Id nid' r) ∈ st.1.2.delivs ∧ rbcValue st.1.2 (rbc2Id nid' r) ≠ none := by
+  induction hval with
+  | init =>
+    rw [node_init]
+    simp [Node.init, MvaImplWithRbcTro.sem, MvaImplWithRbcTro.init, MvaImplWithRBC.init,
+      RbcState.init]
+  | @step s0 s1 hv hstep ih =>
+    cases step_cases hstep with
+    | stutter hn hr
+    | troActivate _ _ hn hr | troVote _ _ hn hr | troPropose _ _ hn hr | troAdversary _ hn hr =>
+      rw [hn, delivs_value_iff hv hstep (by rw [hr])]
+      exact ih
+    | rbcActivate _ _ hn hr =>
+      rw [hn, delivs_value_iff hv hstep (by rw [hr, RbcState.delivs_activateAll])]
+      exact ih
+    | rbcBroadcast _ _ hn hr =>
+      rw [hn, delivs_value_iff hv hstep
+        (by rw [hr, (RbcState.activations_delivs_broadcastAll _ _ _).2])]
+      exact ih
+    | rbcByz _ _ _ hn hr =>
+      rw [hn, delivs_value_iff hv hstep (by rw [hr]; rfl)]
+      exact ih
+    | @addValidVote m _ _ _ hn hn' hr | @propose m _ _ _ hn hn' hr | @decide m _ _ hn hn' hr
+    | @act m _ _ _ _ _ hn hn' hr
+    | @«return» m _ _ _ _ hn hn' hr _ | @troDeliver m _ _ _ _ _ _ _ _ _ hn hn' hr =>
+      rw [delivs_value_iff hv hstep (by rw [hr]), ← ih]
+      by_cases e : nid = m
+      · subst e
+        rw [hn]
+        try simp [Node.propose_ite, Node.addValidVote, Node.recvTroOutput, Node.setReturned]
+      · rw [hn' _ e]
+    | @rbcDeliver m j p _ _ h3 h4 hn hn' hr =>
+      rw [hr, rbcValue_deliver]
+      by_cases e : nid = m
+      · subst e
+        rw [hn, Node.recvRbcOutput_rbc2Outputs _ (das_rbc_activation_das_id hv _ _ h3)]
+        split_ifs with hj
+        · subst hj
+          have hval : rbcValue s0.1.2 (rbc2Id nid' r) = ConsensusValSerial.decode p := by
+            simp [rbcValue, h4]
+          rw [hval]
+          simp only [RbcState.deliver, List.mem_cons, true_or, true_and]
+          constructor
+          · intro h h'
+            rw [h', Option.none_or] at h
+            exact (ih.1 h).2 (hval.trans h')
+          · intro h
+            cases hp : ConsensusValSerial.decode p with
+            | none => exact absurd hp h
+            | some w => simp
+        · rw [ih]
+          simp only [RbcState.deliver, List.mem_cons, Prod.mk.injEq, true_and]
+          constructor
+          · rintro ⟨h, h'⟩
+            exact ⟨.inr h, h'⟩
+          · rintro ⟨h | h, h'⟩
+            · exact absurd h.symm hj
+            · exact ⟨h, h'⟩
+      · rw [hn' _ e, ih]
+        simp [RbcState.deliver, e]
+
+/-- Port of `das_node_rbc1_mono` (`Das.v:921`). -/
+theorem das_node_rbc1_mono {st st' : (impl f).State} (hval : (impl f).sem.ValidState st)
+    (hreach : (impl f).sem.Reachable st st') (r nid nid' : ℕ)
+    (h : ((impl f).node st nid).rbc1Outputs.lookup (r, nid') ≠ none) :
+    ((impl f).node st nid).rbc1Outputs.lookup (r, nid') =
+      ((impl f).node st' nid).rbc1Outputs.lookup (r, nid') := by
+  have hval' := valid_reach_valid hval hreach
+  have hrbc := (impl f).reachable_rbc_reachable hreach
+  obtain ⟨v, hv⟩ := Option.ne_none_iff_exists'.1 h
+  obtain ⟨hd, -⟩ := (das_node_rbc1_received hval r nid nid').1 h
+  have h1 := das_node_rbc1_outputs_correct hval r nid nid' v hv
+  obtain ⟨p, hp, -⟩ := rbcValue_eq_some.1 h1
+  have h2 : rbcValue st'.1.2 (rbc1Id nid' r) ≠ none := by
+    rw [rbcValue_mono hrbc h1]
+    simp
+  obtain ⟨v', hv'⟩ := Option.ne_none_iff_exists'.1
+    ((das_node_rbc1_received hval' r nid nid').2 ⟨rbc_deliv_mono hrbc hd, h2⟩)
+  have h3 := das_node_rbc1_outputs_correct hval' r nid nid' v' hv'
+  rw [rbcValue_mono hrbc h1] at h3
+  rw [hv, hv', h3]
+
+/-- Port of `das_node_rbc2_mono` (`Das.v:947`). -/
+theorem das_node_rbc2_mono {st st' : (impl f).State} (hval : (impl f).sem.ValidState st)
+    (hreach : (impl f).sem.Reachable st st') (r nid nid' : ℕ)
+    (h : ((impl f).node st nid).rbc2Outputs.lookup (r, nid') ≠ none) :
+    ((impl f).node st nid).rbc2Outputs.lookup (r, nid') =
+      ((impl f).node st' nid).rbc2Outputs.lookup (r, nid') := by
+  have hval' := valid_reach_valid hval hreach
+  have hrbc := (impl f).reachable_rbc_reachable hreach
+  obtain ⟨v, hv⟩ := Option.ne_none_iff_exists'.1 h
+  obtain ⟨hd, -⟩ := (das_node_rbc2_received hval r nid nid').1 h
+  have h1 := das_node_rbc2_outputs_correct hval r nid nid' v hv
+  obtain ⟨p, hp, -⟩ := rbcValue_eq_some.1 h1
+  have h2 : rbcValue st'.1.2 (rbc2Id nid' r) ≠ none := by
+    rw [rbcValue_mono hrbc h1]
+    simp
+  obtain ⟨v', hv'⟩ := Option.ne_none_iff_exists'.1
+    ((das_node_rbc2_received hval' r nid nid').2 ⟨rbc_deliv_mono hrbc hd, h2⟩)
+  have h3 := das_node_rbc2_outputs_correct hval' r nid nid' v' hv'
+  rw [rbcValue_mono hrbc h1] at h3
+  rw [hv, hv', h3]
+
+/-- A step changes the decisions of a node only by `decideAll`. -/
+theorem step_decision {st st' : (impl f).State} (hstep : (impl f).sem.step st st') (n : ℕ) :
+    (∀ r, ((impl f).node st' n).decision r = ((impl f).node st n).decision r) ∨
+      (impl f).node st' n = ((impl f).node st n).decideAll := by
+  cases step_cases hstep with
+  | stutter hn | rbcActivate _ _ hn | rbcBroadcast _ _ hn | rbcByz _ _ _ hn
+  | troActivate _ _ hn | troVote _ _ hn
+  | troPropose _ _ hn | troAdversary _ hn => exact .inl fun r => by rw [hn]
+  | @decide m _ _ hn hn' =>
+    by_cases e : n = m
+    · subst e
+      exact .inr hn
+    · exact .inl fun r => by rw [hn' _ e]
+  | @addValidVote m _ _ _ hn hn' | @propose m _ _ _ hn hn' | @rbcDeliver m _ _ _ _ _ _ hn hn'
+  | @act m _ _ _ _ _ hn hn'
+  | @«return» m _ _ _ _ hn hn' _ _ | @troDeliver m _ _ _ _ _ _ _ _ _ hn hn' =>
+    refine .inl fun r => ?_
+    by_cases e : n = m
+    · subst e
+      rw [hn]
+      first
+      | rfl
+      | exact Node.recvRbcOutput_decision _ _ _ _
+      | (rw [Node.propose_ite]; rfl)
+    · rw [hn' _ e]
+
+/-- A step only adds RBC2 outputs to a node. -/
+theorem step_rbc2_grow {st st' : (impl f).State} (hval : (impl f).sem.ValidState st)
+    (hstep : (impl f).sem.step st st') (n : ℕ) (k : ℕ × ℕ) (x : ConsensusVal)
+    (h : ((impl f).node st n).rbc2Outputs.lookup k = some x) :
+    ((impl f).node st' n).rbc2Outputs.lookup k = some x := by
+  cases step_cases hstep with
+  | stutter hn | rbcActivate _ _ hn | rbcBroadcast _ _ hn | rbcByz _ _ _ hn
+  | troActivate _ _ hn | troVote _ _ hn
+  | troPropose _ _ hn | troAdversary _ hn => rw [hn]; exact h
+  | @addValidVote m _ _ _ hn hn' | @propose m _ _ _ hn hn' | @decide m _ _ hn hn'
+  | @act m _ _ _ _ _ hn hn'
+  | @«return» m _ _ _ _ hn hn' _ _ | @troDeliver m _ _ _ _ _ _ _ _ _ hn hn' =>
+    by_cases e : n = m
+    · subst e
+      rw [hn]
+      simpa [Node.propose_ite, Node.addValidVote, Node.recvTroOutput, Node.setReturned] using h
+    · rw [hn' _ e]
+      exact h
+  | @rbcDeliver m i p _ _ h3 h4 hn hn' =>
+    by_cases e : n = m
+    · subst e
+      obtain ⟨r, s'⟩ := k
+      rw [hn, Node.recvRbcOutput_rbc2Outputs _ (das_rbc_activation_das_id hval _ _ h3)]
+      split_ifs with hi
+      · subst hi
+        have := das_node_rbc2_outputs_correct hval r n s' x h
+        simp only [rbcValue, h4, Option.bind_some] at this
+        rw [this, h]
+        rfl
+      · exact h
+    · rw [hn' _ e]
+      exact h
+
+/-- Induction principle for properties of a node that are preserved when RBC2 outputs are added,
+and by the decision steps. -/
+theorem das_node_decision_induction {P : Node → Prop} (h0 : P Node.init)
+    (hgrow : ∀ s s' : Node, (∀ r, s'.decision r = s.decision r) →
+      (∀ k x, s.rbc2Outputs.lookup k = some x → s'.rbc2Outputs.lookup k = some x) → P s → P s')
+    (hdec : ∀ s : Node, P s → P s.decideAll) {st : (impl f).State}
+    (hval : (impl f).sem.ValidState st) (n : ℕ) : P ((impl f).node st n) := by
+  induction hval with
+  | init => rw [node_init]; exact h0
+  | step hv hstep ih =>
+    rcases step_decision hstep n with h | h
+    · exact hgrow _ _ h (step_rbc2_grow hv hstep n) ih
+    · rw [h]
+      exact hdec _ ih
+
+end Mono
+
+variable [ConsensusAssump]
+
+/-! #### Decisions -/
+
+omit [ConsensusValSerial] [AsksConfig] [TroConfig] in
+/-- Port of `das_commit_implies_maybecommit` (`Das.v:974`): `CommitPre` implies
+`MaybeCommitPre`, which is why a maybe-commit requires the round not to be committed. -/
+theorem das_commit_implies_maybecommit {r : ℕ} {v : ConsensusVal} {s : Node}
+    (h : s.CommitPre r v) : s.MaybeCommitPre r v := by
+  rw [Node.commitPre_iff] at h
+  rw [Node.maybeCommitPre_iff]
+  refine ⟨is_quorum_superset h fun x hx => ?_, fun hw => ?_⟩
+  · simp only [List.mem_filter, decide_eq_true_eq] at hx ⊢
+    exact ⟨hx.1, by simp [hx.2]⟩
+  · obtain ⟨n, h1, h2⟩ := quorum_weak_quorum_overlap h hw
+    simp only [List.mem_filter, decide_eq_true_eq] at h1 h2
+    exact h2.2.2 h1.2
+
+omit [ConsensusValSerial] [ConsensusNodeAssump] [AsksConfig] [TroConfig] [ConsensusAssump] in
+/-- Port of `das_maybecommit_weak_quorum` (`Das.v:999`). -/
+theorem das_maybecommit_weak_quorum (f : ℕ) [StandardConfig f] {r : ℕ} {v : ConsensusVal}
+    {s : Node} (h : s.MaybeCommitPre r v) :
+    IsWeakQuorum (participants.filter fun n => decide (s.rbc2Outputs.lookup (r, n) = some v)) := by
+  rw [Node.maybeCommitPre_iff] at h
+  obtain ⟨h1, h2⟩ := h
+  refine (quorum_split_weak_quorum f _ _ (is_quorum_superset h1 fun x hx => ?_)).resolve_left h2
+  simp only [List.mem_filter, decide_eq_true_eq, List.mem_append] at hx ⊢
+  by_cases hv : s.rbc2Outputs.lookup (r, x) = some v
+  · exact .inr ⟨hx.1, hv⟩
+  · exact .inl ⟨hx.1, hx.2, hv⟩
+
+section Global
+
+variable {f : ℕ} [StandardConfig f]
+
+omit [ConsensusAssump] in
+/-- Port of `das_maybecommit_weak_quorum'` (`Das.v:1026`). -/
+theorem das_maybecommit_weak_quorum' {st : (impl f).State} (hval : (impl f).sem.ValidState st)
+    (r nid : ℕ) (v : ConsensusVal)
+    (h : ((impl f).node st nid).decision r = .maybeCommitted v) :
+    IsWeakQuorum (participants.filter fun n =>
+      decide (((impl f).node st nid).rbc2Outputs.lookup (r, n) = some v)) := by
+  revert h
+  refine das_node_decision_induction (P := fun s => s.decision r = .maybeCommitted v →
+    IsWeakQuorum (participants.filter fun n => decide (s.rbc2Outputs.lookup (r, n) = some v)))
+    ?_ ?_ ?_ hval nid
+  · simp [Node.init, Node.decision]
+  · intro s s' hd hg hP h
+    rw [hd] at h
+    refine is_weak_quorum_superset (hP h) fun x hx => ?_
+    simp only [List.mem_filter, decide_eq_true_eq] at hx ⊢
+    exact ⟨hx.1, hg _ _ hx.2⟩
+  · intro s hP h
+    rcases s.decideAll_decision_cases r with e | ⟨w, -, e⟩ | ⟨w, h1, -, e⟩ | ⟨-, e⟩ <;>
+      rw [e] at h
+    · simpa using hP h
+    · cases h
+    · cases h
+      simpa using das_maybecommit_weak_quorum f h1
+    · cases h
+
+end Global
+
+omit [ConsensusValSerial] [AsksConfig] [TroConfig] in
+/-- Port of `das_commit_implies_maybecommit'` (`Das.v:1057`). -/
+theorem das_commit_implies_maybecommit' (f : ℕ) [StandardConfig f] {r : ℕ} {v v' : ConsensusVal}
+    {s : Node} (h1 : s.CommitPre r v) (h2 : s.MaybeCommitPre r v') : v = v' := by
+  rw [Node.commitPre_iff] at h1
+  obtain ⟨n, hn1, hn2⟩ := quorum_weak_quorum_overlap h1 (das_maybecommit_weak_quorum f h2)
+  simp only [List.mem_filter, decide_eq_true_eq] at hn1 hn2
+  rw [hn1.2] at hn2
+  exact Option.some.inj hn2.2
+
+omit [ConsensusValSerial] [AsksConfig] [TroConfig] in
+/-- Port of `das_commit_implies_commit` (`Das.v:1073`). -/
+theorem das_commit_implies_commit {r : ℕ} {v v' : ConsensusVal} {s : Node}
+    (h1 : s.CommitPre r v) (h2 : s.CommitPre r v') : v = v' := by
+  rw [Node.commitPre_iff] at h1 h2
+  obtain ⟨n, hn1, hn2, -⟩ := quorum_overlap_exists_honest h1 h2
+  simp only [List.mem_filter, decide_eq_true_eq] at hn1 hn2
+  rw [hn1.2] at hn2
+  exact Option.some.inj hn2.2
+
+section Global
+
+variable {f : ℕ} [StandardConfig f]
+
+omit [ConsensusAssump] in
+/-- Port of `das_committed_prop` (`Das.v:1088`). -/
+theorem das_committed_prop {st : (impl f).State} (hval : (impl f).sem.ValidState st)
+    (r nid : ℕ) (v : ConsensusVal) (h : ((impl f).node st nid).decision r = .committed v) :
+    ((impl f).node st nid).CommitPre r v := by
+  revert h
+  refine das_node_decision_induction
+    (P := fun s => s.decision r = .committed v → s.CommitPre r v) ?_ ?_ ?_ hval nid
+  · simp [Node.init, Node.decision]
+  · intro s s' hd hg hP h
+    rw [hd] at h
+    have := hP h
+    rw [Node.commitPre_iff] at this ⊢
+    refine is_quorum_superset this fun x hx => ?_
+    simp only [List.mem_filter, decide_eq_true_eq] at hx ⊢
+    exact ⟨hx.1, hg _ _ hx.2⟩
+  · intro s hP h
+    rcases s.decideAll_decision_cases r with e | ⟨w, h1, e⟩ | ⟨w, -, -, e⟩ | ⟨-, e⟩ <;>
+      rw [e] at h
+    · rw [Node.commitPre_iff] at hP ⊢
+      simpa using hP h
+    · cases h
+      rw [Node.commitPre_iff] at h1 ⊢
+      simpa using h1
+    · cases h
+    · cases h
+
+omit [ConsensusAssump] in
+/-- Port of `das_maybecommitted_prop` (`Das.v:1110`). -/
+theorem das_maybecommitted_prop {st : (impl f).State} (hval : (impl f).sem.ValidState st)
+    (r nid : ℕ) (v : ConsensusVal) (h : ((impl f).node st nid).decision r = .maybeCommitted v) :
+    ∃ q, IsQuorum q ∧ (∀ n ∈ q, ((impl f).node st nid).rbc2Outputs.lookup (r, n) ≠ none) ∧
+      ¬ IsWeakQuorum (q.filter fun n =>
+        decide (((impl f).node st nid).rbc2Outputs.lookup (r, n) ≠ none ∧
+          ((impl f).node st nid).rbc2Outputs.lookup (r, n) ≠ some v)) := by
+  revert h
+  refine das_node_decision_induction (P := fun s => s.decision r = .maybeCommitted v →
+    ∃ q, IsQuorum q ∧ (∀ n ∈ q, s.rbc2Outputs.lookup (r, n) ≠ none) ∧
+      ¬ IsWeakQuorum (q.filter fun n =>
+        decide (s.rbc2Outputs.lookup (r, n) ≠ none ∧ s.rbc2Outputs.lookup (r, n) ≠ some v)))
+    ?_ ?_ ?_ hval nid
+  · simp [Node.init, Node.decision]
+  · intro s s' hd hg hP h
+    rw [hd] at h
+    obtain ⟨q, hq, hq1, hq2⟩ := hP h
+    have heq : ∀ n ∈ q, s'.rbc2Outputs.lookup (r, n) = s.rbc2Outputs.lookup (r, n) := by
+      intro n hn
+      obtain ⟨x, hx⟩ := Option.ne_none_iff_exists'.1 (hq1 n hn)
+      rw [hx, hg _ _ hx]
+    refine ⟨q, hq, fun n hn => by rw [heq n hn]; exact hq1 n hn, fun hw => hq2 ?_⟩
+    refine is_weak_quorum_superset hw fun x hx => ?_
+    simp only [List.mem_filter, decide_eq_true_eq] at hx ⊢
+    rw [heq x hx.1] at hx
+    exact hx
+  · intro s hP h
+    rcases s.decideAll_decision_cases r with e | ⟨w, -, e⟩ | ⟨w, h1, -, e⟩ | ⟨-, e⟩ <;>
+      rw [e] at h
+    · simpa using hP h
+    · cases h
+    · cases h
+      rw [Node.maybeCommitPre_iff] at h1
+      refine ⟨_, h1.1, fun n hn => ?_, fun hw => h1.2 ?_⟩
+      · simp only [List.mem_filter, decide_eq_true_eq] at hn
+        simpa using hn.2
+      · refine is_weak_quorum_superset hw fun x hx => ?_
+        simp only [List.mem_filter, decide_eq_true_eq, Node.decideAll_rbc2Outputs] at hx ⊢
+        exact ⟨hx.1.1, hx.2⟩
+    · cases h
+
+end Global
+
+omit [ConsensusValSerial] [ConsensusNodeAssump] [AsksConfig] [TroConfig] [ConsensusAssump] in
+/-- Port of `das_maybecommitted_uniq_1` (`Das.v:1170`). -/
+theorem das_maybecommitted_uniq_1 (f : ℕ) [StandardConfig f] {r : ℕ} {v v' : ConsensusVal}
+    {s : Node} (h1 : s.MaybeCommitPre r v) (h2 : s.MaybeCommitPre r v') : v = v' := by
+  have hw := das_maybecommit_weak_quorum f h1
+  rw [Node.maybeCommitPre_iff] at h2
+  by_contra hne
+  refine h2.2 (is_weak_quorum_superset hw fun x hx => ?_)
+  simp only [List.mem_filter, decide_eq_true_eq] at hx ⊢
+  exact ⟨hx.1, by simp [hx.2], by simp [hx.2, hne]⟩
+
+section Global
+
+variable {f : ℕ} [StandardConfig f]
+
+omit [ConsensusAssump] in
+/-- Port of `das_maybecommitted_uniq_2` (`Das.v:1188`). -/
+theorem das_maybecommitted_uniq_2 {st : (impl f).State} (hval : (impl f).sem.ValidState st)
+    {r nid : ℕ} {v v' : ConsensusVal}
+    (h1 : ((impl f).node st nid).decision r = .maybeCommitted v)
+    (h2 : ((impl f).node st nid).MaybeCommitPre r v') : v = v' := by
+  have hw := das_maybecommit_weak_quorum' hval r nid v h1
+  rw [Node.maybeCommitPre_iff] at h2
+  by_contra hne
+  refine h2.2 (is_weak_quorum_superset hw fun x hx => ?_)
+  simp only [List.mem_filter, decide_eq_true_eq] at hx ⊢
+  exact ⟨hx.1, by simp [hx.2], by simp [hx.2, hne]⟩
+
+/-- Port of `das_maybecommitted_uniq_3` (`Das.v:1208`). -/
+theorem das_maybecommitted_uniq_3 {st : (impl f).State} (hval : (impl f).sem.ValidState st)
+    {r nid : ℕ} {v v' : ConsensusVal}
+    (h1 : ((impl f).node st nid).decision r = .maybeCommitted v)
+    (h2 : ((impl f).node st nid).CommitPre r v') : v = v' := by
+  have hw := das_maybecommit_weak_quorum' hval r nid v h1
+  rw [Node.commitPre_iff] at h2
+  obtain ⟨n, hn1, hn2⟩ := quorum_weak_quorum_overlap h2 hw
+  simp only [List.mem_filter, decide_eq_true_eq] at hn1 hn2
+  rw [hn1.2] at hn2
+  exact (Option.some.inj hn2.2).symm
+
+/-- Port of `das_uncommitted_prop` (`Das.v:1229`). -/
+theorem das_uncommitted_prop {st : (impl f).State} (hval : (impl f).sem.ValidState st)
+    (r nid : ℕ) (h : ((impl f).node st nid).decision r = .uncommitted) :
+    IsQuorum (participants.filter fun n =>
+      decide (((impl f).node st nid).rbc2Outputs.lookup (r, n) ≠ none)) ∧
+    ∀ v, IsWeakQuorum (participants.filter fun n =>
+      decide (((impl f).node st nid).rbc2Outputs.lookup (r, n) ≠ none ∧
+        ((impl f).node st nid).rbc2Outputs.lookup (r, n) ≠ some v)) := by
+  revert h
+  refine das_node_decision_induction (P := fun s => s.decision r = .uncommitted →
+    IsQuorum (participants.filter fun n => decide (s.rbc2Outputs.lookup (r, n) ≠ none)) ∧
+    ∀ v, IsWeakQuorum (participants.filter fun n =>
+      decide (s.rbc2Outputs.lookup (r, n) ≠ none ∧ s.rbc2Outputs.lookup (r, n) ≠ some v)))
+    ?_ ?_ ?_ hval nid
+  · simp [Node.init, Node.decision]
+  · intro s s' hd hg hP h
+    rw [hd] at h
+    obtain ⟨hq, hw⟩ := hP h
+    refine ⟨is_quorum_superset hq fun x hx => ?_, fun v => is_weak_quorum_superset (hw v)
+      fun x hx => ?_⟩
+    · simp only [List.mem_filter, decide_eq_true_eq] at hx ⊢
+      obtain ⟨y, hy⟩ := Option.ne_none_iff_exists'.1 hx.2
+      exact ⟨hx.1, by simp [hg _ _ hy]⟩
+    · simp only [List.mem_filter, decide_eq_true_eq] at hx ⊢
+      obtain ⟨y, hy⟩ := Option.ne_none_iff_exists'.1 hx.2.1
+      rw [hy] at hx
+      exact ⟨hx.1, by simp [hg _ _ hy], by rw [hg _ _ hy]; exact hx.2.2⟩
+  · intro s hP h
+    rcases s.decideAll_decision_cases r with e | ⟨w, -, e⟩ | ⟨w, -, -, e⟩ | ⟨h1, e⟩ <;>
+      rw [e] at h
+    · simpa using hP h
+    · cases h
+    · cases h
+    · rw [Node.uncommittedPre_iff] at h1
+      simp only [Node.decideAll_rbc2Outputs]
+      refine ⟨h1.1, fun v => ?_⟩
+      by_cases hex : ∃ n ∈ participants, s.rbc2Outputs.lookup (r, n) = some v
+      · obtain ⟨n, hn, hv⟩ := hex
+        exact h1.2 n hn v hv
+      · simp only [not_exists, not_and] at hex
+        refine is_weak_quorum_superset (quorum_is_weak_quorum h1.1) fun x hx => ?_
+        simp only [List.mem_filter, decide_eq_true_eq] at hx ⊢
+        exact ⟨hx.1, hx.2, hex x hx.1⟩
+
+end Global
+
+omit [ConsensusValSerial] [AsksConfig] [TroConfig] in
+/-- Port of `das_uncommitted_no_maybecommit` (`Das.v:1289`). -/
+theorem das_uncommitted_no_maybecommit (f : ℕ) [StandardConfig f] {r : ℕ} {v : ConsensusVal}
+    {s : Node} (h : s.UncommittedPre r) : ¬ s.MaybeCommitPre r v := by
+  intro h2
+  obtain ⟨x, hx, -⟩ := weak_quorum_exists_honest (das_maybecommit_weak_quorum f h2)
+  simp only [List.mem_filter, decide_eq_true_eq] at hx
+  rw [Node.uncommittedPre_iff] at h
+  rw [Node.maybeCommitPre_iff] at h2
+  exact h2.2 (h.2 x hx.1 v hx.2)
+
+omit [ConsensusValSerial] [AsksConfig] [TroConfig] in
+/-- Port of `das_uncommitted_no_commit` (`Das.v:1314`). -/
+theorem das_uncommitted_no_commit {r : ℕ} {v : ConsensusVal} {s : Node}
+    (h : s.UncommittedPre r) : ¬ s.CommitPre r v := by
+  intro h2
+  rw [Node.commitPre_iff] at h2
+  rw [Node.uncommittedPre_iff] at h
+  obtain ⟨x, hx, -⟩ := quorum_exists_honest h2
+  simp only [List.mem_filter, decide_eq_true_eq] at hx
+  obtain ⟨y, hy1, hy2⟩ := quorum_weak_quorum_overlap h2 (h.2 x hx.1 v hx.2)
+  simp only [List.mem_filter, decide_eq_true_eq] at hy1 hy2
+  exact hy2.2.2 hy1.2
+
+section Global
+
+variable {f : ℕ} [StandardConfig f]
+
+/-- Port of `das_uncommitted_no_maybecommit'` (`Das.v:1337`). -/
+theorem das_uncommitted_no_maybecommit' {st : (impl f).State}
+    (hval : (impl f).sem.ValidState st) (r nid : ℕ) (v : ConsensusVal)
+    (h : ((impl f).node st nid).decision r = .uncommitted) :
+    ¬ ((impl f).node st nid).MaybeCommitPre r v := by
+  intro h2
+  rw [Node.maybeCommitPre_iff] at h2
+  exact h2.2 ((das_uncommitted_prop hval r nid h).2 v)
+
+/-- Port of `das_uncommitted_no_commit'` (`Das.v:1358`). -/
+theorem das_uncommitted_no_commit' {st : (impl f).State} (hval : (impl f).sem.ValidState st)
+    (r nid : ℕ) (v : ConsensusVal) (h : ((impl f).node st nid).decision r = .uncommitted) :
+    ¬ ((impl f).node st nid).CommitPre r v := by
+  intro h2
+  rw [Node.commitPre_iff] at h2
+  obtain ⟨x, hx1, hx2⟩ := quorum_weak_quorum_overlap h2 ((das_uncommitted_prop hval r nid h).2 v)
+  simp only [List.mem_filter, decide_eq_true_eq] at hx1 hx2
+  exact hx2.2.2 hx1.2
+
+omit [ConsensusAssump] in
+/-- Port of `das_undecided_mono` (`Das.v:1377`). -/
+theorem das_undecided_mono {st st' : (impl f).State} (hreach : (impl f).sem.Reachable st st')
+    (r nid : ℕ) (h : ((impl f).node st nid).decision r ≠ .undecided) :
+    ((impl f).node st' nid).decision r ≠ .undecided := by
+  induction hreach with
+  | refl => exact h
+  | tail _ hstep ih =>
+    rcases step_decision hstep nid with e | e
+    · rw [e]
+      exact ih
+    · rw [e]
+      rcases Node.decideAll_decision_cases _ r with e' | ⟨w, -, e'⟩ | ⟨w, -, -, e'⟩ | ⟨-, e'⟩ <;>
+        rw [e'] <;> simp [ih]
+
+/-- Port of `das_committed_mono` (`Das.v:1391`). -/
+theorem das_committed_mono {st st' : (impl f).State} (hval : (impl f).sem.ValidState st)
+    (hreach : (impl f).sem.Reachable st st') (r nid : ℕ) (v : ConsensusVal)
+    (h : ((impl f).node st nid).decision r = .committed v) :
+    ((impl f).node st' nid).decision r = .committed v := by
+  induction hreach with
+  | refl => exact h
+  | @tail s1 s2 hreach hstep ih =>
+    have hv1 := valid_reach_valid hval hreach
+    rcases step_decision hstep nid with e | e
+    · rw [e]
+      exact ih
+    · rw [e]
+      rcases Node.decideAll_decision_cases _ r with
+        e' | ⟨w, h1, e'⟩ | ⟨w, h1, h2, e'⟩ | ⟨h1, e'⟩ <;> rw [e']
+      · exact ih
+      · rw [das_commit_implies_commit h1 (das_committed_prop hv1 r nid v ih)]
+      · rw [← das_commit_implies_maybecommit' f (das_committed_prop hv1 r nid v ih) h1] at h2
+        exact absurd ih h2
+      · exact absurd (das_committed_prop hv1 r nid v ih) (das_uncommitted_no_commit h1)
+
+/-- Port of `das_committed_maybecommitted` (`Das.v:1417`). -/
+theorem das_committed_maybecommitted {st : (impl f).State} (hval : (impl f).sem.ValidState st)
+    (r nid nid' : ℕ) (v : ConsensusVal) (h : ((impl f).node st nid).decision r = .committed v) :
+    ((impl f).node st nid').decision r = .undecided ∨
+      ((impl f).node st nid').decision r = .committed v ∨
+      ((impl f).node st nid').decision r = .maybeCommitted v := by
+  have hc := das_committed_prop hval r nid v h
+  rw [Node.commitPre_iff] at hc
+  -- two nodes agree on the RBC2 outputs they both received
+  have hagree : ∀ x a b, ((impl f).node st nid).rbc2Outputs.lookup (r, x) = some a →
+      ((impl f).node st nid').rbc2Outputs.lookup (r, x) = some b → a = b := by
+    intro x a b ha hb
+    have := (das_node_rbc2_outputs_correct hval r nid x a ha).symm.trans
+      (das_node_rbc2_outputs_correct hval r nid' x b hb)
+    exact Option.some.inj this
+  rcases hd : ((impl f).node st nid').decision r with _ | _ | w | w
+  · exact .inl rfl
+  · exfalso
+    obtain ⟨x, hx1, hx2⟩ :=
+      quorum_weak_quorum_overlap hc ((das_uncommitted_prop hval r nid' hd).2 v)
+    simp only [List.mem_filter, decide_eq_true_eq] at hx1 hx2
+    obtain ⟨y, hy⟩ := Option.ne_none_iff_exists'.1 hx2.2.1
+    rw [hy] at hx2
+    exact hx2.2.2 (by rw [hagree x v y hx1.2 hy])
+  · obtain ⟨x, hx1, hx2⟩ :=
+      quorum_weak_quorum_overlap hc (das_maybecommit_weak_quorum' hval r nid' w hd)
+    simp only [List.mem_filter, decide_eq_true_eq] at hx1 hx2
+    rw [hagree x v w hx1.2 hx2.2]
+    exact .inr (.inr rfl)
+  · have hc' := das_committed_prop hval r nid' w hd
+    rw [Node.commitPre_iff] at hc'
+    obtain ⟨x, hx1, hx2, -⟩ := quorum_overlap_exists_honest hc hc'
+    simp only [List.mem_filter, decide_eq_true_eq] at hx1 hx2
+    rw [hagree x v w hx1.2 hx2.2]
+    exact .inr (.inl rfl)
+
+end Global
+
+end DasProps
+
+end Das
