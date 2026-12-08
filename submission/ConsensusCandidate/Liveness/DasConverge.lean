@@ -1138,9 +1138,10 @@ theorem das_netInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : N
     have htm := fun n => step_troMaxRound_mono hstep n
     refine ⟨fun msg hm hh ρ hρ => ?_, fun n ρ src h => ?_, fun n hn => ?_, fun n => ?_⟩
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, hr, he, hn'⟩ | ⟨v, -, he⟩ | he |
-          ⟨o, -, he⟩ | ⟨v, -, he⟩ | ⟨v, -, -, he⟩ | ⟨v, -, he⟩ | ⟨o, -, he⟩ | ⟨v, -, -, he⟩ |
-          ⟨v, -, -, he⟩ | ⟨b, -, -, he⟩ | ⟨b, -, -, he⟩ | ⟨b, m, -, -, -, -, -, he⟩ |
-          ⟨b, m, -, -, -, -, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩
+          ⟨o, -, he⟩ | ⟨v, -, he⟩ | ⟨v, -, -, he⟩ | ⟨v, -, -, he⟩ | ⟨v, -, he⟩ | ⟨o, -, he⟩ |
+          ⟨v, -, -, he⟩ | ⟨v, -, -, he⟩ | ⟨v, -, -, -, he⟩ | ⟨b, -, -, he⟩ | ⟨v, -, -, he⟩ |
+          ⟨b, -, -, he⟩ | ⟨b, m, -, -, -, -, -, he⟩ | ⟨b, m, -, -, -, -, -, he⟩ |
+          ⟨o, -, he⟩ | ⟨b, -, -, he⟩
       · exact le_trans (ih.sent msg hm hh ρ hρ) (hact _)
       · rw [hh] at hb; cases hb
       · rw [he, decodeActivated_encodeActivated, Option.some.injEq] at hρ
@@ -1151,15 +1152,30 @@ theorem das_netInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : N
       · rw [he, decodeActivated_encodeFlush] at hρ; cases hρ
       · rw [he, decodeActivated_encodeVote] at hρ; cases hρ
       · rw [he, decodeActivated_encodeEarly] at hρ; cases hρ
+      · rw [he] at hρ; simp [encodeEarlySelf, decodeActivated] at hρ
       · rw [he, decodeActivated_encodeVoteEarly] at hρ; cases hρ
       · rw [he] at hρ; simp [encodeCand, decodeActivated] at hρ
       · rw [he] at hρ; cases o <;> simp [encodeMark, decodeActivated] at hρ
       · rw [he] at hρ; simp [encodeMarkSelf, decodeActivated] at hρ
       · rw [he] at hρ; simp [encodeCandEarly, decodeActivated] at hρ
+      · rw [he] at hρ; simp [encodeDecEarly, decodeActivated] at hρ
       · rw [he] at hρ; simp [encodeCandBallot, decodeActivated] at hρ
-      · rw [he] at hρ; simp [encodeCast, decodeActivated] at hρ
-      · rw [he] at hρ; simp [encodeCastEarly, decodeActivated] at hρ
-      · rw [he] at hρ; simp [encodeCastSelf, decodeActivated] at hρ
+      · rw [he] at hρ; simp [encodeCandSelf, decodeActivated] at hρ
+      · rw [he] at hρ
+        unfold decodeActivated at hρ
+        split at hρ
+        · next q h0 => exact absurd h0 (encodeCast_ne_head_lt26 b 0 q (by decide) (by decide))
+        · cases hρ
+      · rw [he] at hρ
+        unfold decodeActivated at hρ
+        split at hρ
+        · next q h0 => exact absurd h0 (encodeCastEarly_ne_head_lt26 m 0 q (by decide) (by decide))
+        · cases hρ
+      · rw [he] at hρ
+        unfold decodeActivated at hρ
+        split at hρ
+        · next q h0 => exact absurd h0 (encodeCastSelf_ne_head_lt26 m 0 q (by decide))
+        · cases hρ
       · rw [he] at hρ; cases o <;> simp [encodeState, decodeActivated] at hρ
       · rw [he] at hρ; simp [encodeStateConfirm, decodeActivated] at hρ
     · rcases step_actMsgs_cases hstep n with hs | ⟨msg, hm, hn'⟩

@@ -645,7 +645,8 @@ theorem das_return_allowed {st : (Das.impl f).State} {st_mva : MvaState}
   rcases hc with hc | ⟨-, hc⟩
   · obtain ⟨r, hc'⟩ := das_find_committed_sound hc
     exact hr.value r nid v ((node_is_byz_false nid).1 hbyz) (.inl hc')
-  · exact hr.value 0 nid v ((node_is_byz_false nid).1 hbyz) (.inr (Node.sure_of_decided hc))
+  · obtain ⟨k, hkh, hks⟩ := das_sure_of_decided _hval ((node_is_byz_false nid).1 hbyz) hc
+    exact hr.value 0 k v hkh (.inr hks)
 
 /-- A successful Das return enables the corresponding MVA return step. -/
 theorem das_mva_return_step {st : (Das.impl f).State} {st_mva : MvaState}
