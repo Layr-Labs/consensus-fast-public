@@ -1,4 +1,4 @@
-import ConsensusCandidate.Specs.DasLock
+import ConsensusCandidate.Specs.DasSafety2
 
 /-!
 # Refinement of Das to multi-valued agreement
@@ -35,11 +35,11 @@ namespace Das
 
 attribute [local instance_reducible] Das.impl
 
-/-- The node knows that `v` is decided: it has committed `v` in round `r`, or it knows votes for `v`
-from all participants, or choices of `v` from all participants, or it holds a lock quorum for `v`. -/
+/-- The node knows that `v` is final: it has committed `v` in round `r`, or it knows from votes or
+marks that `v` is decided. -/
 def Node.Final [ConsensusInputConfig] [ConsensusValSerial] [ConsensusParticipant]
-    [Byzantine.ConsensusCommittee] (r : ℕ) (v : ConsensusVal) (s : Node) : Prop :=
-  s.decision r = .committed v ∨ s.fast.unanimous = some v ∨ s.fast.Ready v ∨ s.LockReady v
+    [ConsensusCommittee] (r : ℕ) (v : ConsensusVal) (s : Node) : Prop :=
+  s.decision r = .committed v ∨ s.Sure v
 
 section Relation
 
@@ -63,8 +63,7 @@ structure DasRefineMva (f : ℕ) [StandardConfig f] (st : (Das.impl f).State)
     ((Das.impl f).node st nid).returned = true ↔ nid ∈ st_mva.returns
 
 /-- Port of `das_refine_mva_init` (`refine/Das.v`). -/
-theorem das_refine_mva_init [ConsensusAssump] :
-    DasRefineMva f (Das.impl f).init MvaState.init where
+theorem das_refine_mva_init [ConsensusAssump] : DasRefineMva f (Das.impl f).init MvaState.init where
   valid_vote nid v := by
     change v ∈ Node.init.validVotes ↔ (nid, v) ∈ MvaState.init.validVotes
     simp [Node.init, MvaState.init]
@@ -76,15 +75,17 @@ theorem das_refine_mva_init [ConsensusAssump] :
     simp [TroState.init, TroState.inst, TroInst.init]
   value r nid v _ := by
     change Node.init.Final r v → MvaState.init.value = some v
-    rintro (h | h | h | h)
+    rintro (h | h | ⟨b, -, h⟩ | h | h)
     · simp [Node.init, Node.decision] at h
-    · simp [Node.init, Fast.unanimous] at h
-    · have h0 : (0 : ℕ) ∈ participants := by
-        rw [Byzantine.StandardConfig.participants_eq (f := f)]
-        simp
-      simpa [Node.init] using h 0 h0
-    · obtain ⟨j, hj, -⟩ := quorum_exists_honest h
-      simp [Node.mem_lockSenders, Node.init] at hj
+    · obtain ⟨n, hn, -⟩ := quorum_exists_honest honest_set_quorum
+      exact absurd (h n ((honest_set_correct n).1 hn).1) (by simp [Node.init])
+    · obtain ⟨n, hn, -⟩ := quorum_exists_honest h.1
+      exact absurd (h.2 n hn) (by simp [Node.init])
+    · obtain ⟨n, hn, -⟩ := quorum_exists_honest honest_set_quorum
+      exact absurd (h n ((honest_set_correct n).1 hn).1) (by simp [Node.init])
+    · obtain ⟨n, hn, -⟩ := quorum_exists_honest h
+      obtain ⟨-, o, ho, -⟩ := Lock.mem_marks.1 hn
+      simp [Node.init] at ho
   value_inv v := by simp [MvaState.init]
   «return» nid := by
     change Node.init.returned = true ↔ nid ∈ MvaState.init.returns
@@ -134,21 +135,22 @@ def das_val_proposed (f : ℕ) [StandardConfig f] (st : (Das.impl f).State)
   (∃ r nid, nodeAssump nid = .byzantine ∧ (nid, v) ∈ (st.2.inst r).proposals) ∨
   (∃ nid ∈ participants, nodeIsByz nid = true)
 
-/-- Port of `das_rbc2_input_proposed` (`refine/Das.v`). -/
-theorem das_rbc2_input_proposed {st : (Das.impl f).State}
+omit [ConsensusAssump] in
+theorem das_fast_proposed {st : (Das.impl f).State} {v : ConsensusVal} (h : FastProposed f st v) :
+    das_val_proposed f st v := by
+  rcases h with ⟨j, hj, hp⟩ | hb
+  · exact .inl ⟨j, (node_is_byz_false j).1 hj, hp⟩
+  · exact .inr (.inr hb)
+
+/-- The values of TRO outputs have been proposed, if the honest RBC1 values have. -/
+theorem das_output_proposed {st : (Das.impl f).State}
     (hval : (Das.impl f).sem.ValidState st) (r : ℕ)
     (ih : ∀ nid v, nodeAssump nid = .honest →
       rbcValue st.1.2 (rbc1Id nid r) = some v → das_val_proposed f st v)
-    (nid : ℕ) (v : ConsensusVal) (hh : nodeAssump nid = .honest)
-    (h : rbcValue st.1.2 (rbc2Id nid r) = some v) :
-    das_val_proposed f st v := by
-  rcases das_rbc2_input_inv hval r nid v hh h with ⟨out, hout, e, he, hev, -⟩ | ⟨-, hpick⟩
-  swap
-  · have hprop : FastProposed f st v := hpick.elim
-      (fun h => ((das_fastInv hval).pick nid v h).2.2) (fun h => ((das_fastInv hval).vote nid v h).2.2)
-    rcases hprop with ⟨j, hj, hp⟩ | hb
-    · exact .inl ⟨j, (node_is_byz_false j).1 hj, hp⟩
-    · exact .inr (.inr hb)
+    (nid : ℕ) (v : ConsensusVal)
+    (h : ∃ out, ((Das.impl f).node st nid).troOutputs.lookup r = some out ∧
+      ∃ e ∈ out, e.2.1 = v ∧ ∀ e' ∈ out, e'.2.2 ≤ e.2.2) : das_val_proposed f st v := by
+  obtain ⟨out, hout, e, he, hev, -⟩ := h
   have hout' : (st.2.inst r).outputs.lookup nid = some out := by
     rw [← das_node_tro_outputs_correct hval r nid]
     exact hout
@@ -161,6 +163,18 @@ theorem das_rbc2_input_proposed {st : (Das.impl f).State}
       exact ih proposer v hpa (das_tro_propose_inv hval r proposer v hpa hp)
   | byzantine =>
       exact .inr (.inl ⟨r, proposer, hpa, hp⟩)
+
+/-- Port of `das_rbc2_input_proposed` (`refine/Das.v`). -/
+theorem das_rbc2_input_proposed {st : (Das.impl f).State}
+    (hval : (Das.impl f).sem.ValidState st) (r : ℕ)
+    (ih : ∀ nid v, nodeAssump nid = .honest →
+      rbcValue st.1.2 (rbc1Id nid r) = some v → das_val_proposed f st v)
+    (nid : ℕ) (v : ConsensusVal) (hh : nodeAssump nid = .honest)
+    (h : rbcValue st.1.2 (rbc2Id nid r) = some v) :
+    das_val_proposed f st v := by
+  obtain ⟨k, -, -, ho | ⟨-, -, hp⟩⟩ := das_rbc2_origin hval r nid v hh h
+  · exact das_output_proposed hval r ih k v ho
+  · exact das_fast_proposed hp
 
 /-- Port of `das_rbc1_input_proposed` (`refine/Das.v`). -/
 theorem das_rbc1_input_proposed {st : (Das.impl f).State}
@@ -407,112 +421,58 @@ theorem das_final_uniq {st : (Das.impl f).State} (hval : (Das.impl f).sem.ValidS
     {r nid r' nid' : ℕ} {v v' : ConsensusVal} (hh : nodeAssump nid = .honest)
     (hh' : nodeAssump nid' = .honest) (h : ((Das.impl f).node st nid).Final r v)
     (h' : ((Das.impl f).node st nid').Final r' v') : v = v' := by
-  have hL : ∀ {a b r'' : ℕ} {w w' : ConsensusVal}, ((Das.impl f).node st a).LockReady w →
-      ((Das.impl f).node st b).Final r'' w' → w = w' := by
-    intro a b r'' w w' hl h'
-    rcases h' with h' | h' | h' | h'
-    · exact das_lock_safety hval hl h'
-    · exact das_lock_unanimous hval hl h'
-    · exact das_lock_ready hval hl h'
-    · exact das_lock_lock hval hl h'
-  by_cases hl : ((Das.impl f).node st nid).LockReady v
-  · exact hL hl h'
-  by_cases hl' : ((Das.impl f).node st nid').LockReady v'
-  · exact (hL hl' h).symm
-  replace h : ((Das.impl f).node st nid).decision r = .committed v ∨
-      ((Das.impl f).node st nid).fast.unanimous = some v ∨ ((Das.impl f).node st nid).fast.Ready v := by
-    rcases h with h | h | h | h
-    exacts [.inl h, .inr (.inl h), .inr (.inr h), absurd h hl]
-  replace h' : ((Das.impl f).node st nid').decision r' = .committed v' ∨
-      ((Das.impl f).node st nid').fast.unanimous = some v' ∨
-      ((Das.impl f).node st nid').fast.Ready v' := by
-    rcases h' with h' | h' | h' | h'
-    exacts [.inl h', .inr (.inl h'), .inr (.inr h'), absurd h' hl']
-  rcases h with h | h | h <;> rcases h' with h' | h' | h'
+  rcases h with h | h <;> rcases h' with h' | h'
   · exact das_safety hval hh hh' h h'
-  · have := das_unanimous_decision hval h' r nid
+  · have := das_sure_decision hval h' r nid
     rw [h] at this
     rcases this with h | h | h <;> cases h
     rfl
-  · have := das_ready_decision hval h' r nid
-    rw [h] at this
-    rcases this with h | h | h <;> cases h
-    rfl
-  · have := das_unanimous_decision hval h r' nid'
+  · have := das_sure_decision hval h r' nid'
     rw [h'] at this
     rcases this with h | h | h <;> cases h
     rfl
-  · exact das_unanimous_uniq hval h h'
-  · exact das_unanimous_ready hval h h'
-  · have := das_ready_decision hval h r' nid'
-    rw [h'] at this
-    rcases this with h | h | h <;> cases h
-    rfl
-  · exact (das_unanimous_ready hval h' h).symm
-  · exact das_ready_uniq hval h h'
+  · exact das_sure_uniq hval h h'
+
+omit [ConsensusAssump] in
+theorem das_sure_mono {st st' : (Das.impl f).State} (hval : (Das.impl f).sem.ValidState st) (hreach : (Das.impl f).sem.Reachable st st')
+    {nid : ℕ} {v : ConsensusVal} (h : ((Das.impl f).node st nid).Sure v) :
+    ((Das.impl f).node st' nid).Sure v := by
+  induction hreach with
+  | refl => exact h
+  | tail hr hs ih =>
+    have M := step_grp_mono hs nid fun b hb => by
+      rw [((das_groupInv (valid_reach_valid hval hr)).ballot nid b hb).1]
+      simp
+    exact ih.imp (fun h n hn => step_voteMsgs_mono hs nid (h n hn))
+      (Or.imp (fun ⟨b, h1, h2⟩ => ⟨b, h1, h2.1, fun j hj => M.2.2.2 (h2.2 j hj)⟩)
+      (Or.imp (fun h n hn => (step_lock_mono hs nid).2.2.2.1 (h n hn)) fun h =>
+        is_quorum_superset h (Lock.marks_mono (step_lock_mono hs nid).2.2.2.2 _)))
 
 /-- A value known to be final stays so. -/
 theorem das_final_mono {st st' : (Das.impl f).State} (hval : (Das.impl f).sem.ValidState st)
     (hreach : (Das.impl f).sem.Reachable st st') {r nid : ℕ} {v : ConsensusVal}
-    (h : ((Das.impl f).node st nid).Final r v) : ((Das.impl f).node st' nid).Final r v := by
-  by_cases hl : ((Das.impl f).node st nid).LockReady v
-  · exact .inr (.inr (.inr (das_lockReady_mono hreach hl)))
-  replace h : ((Das.impl f).node st nid).decision r = .committed v ∨
-      ((Das.impl f).node st nid).fast.unanimous = some v ∨ ((Das.impl f).node st nid).fast.Ready v := by
-    rcases h with h | h | h | h
-    exacts [.inl h, .inr (.inl h), .inr (.inr h), absurd h hl]
-  rcases h with h | h | h
-  · exact .inl (das_committed_mono hval hreach r nid v h)
-  rotate_left
-  · exact .inr (.inr (.inl (das_fastReady_mono hreach h)))
-  · refine .inr (.inl ?_)
-    have hmono : ((Das.impl f).node st nid).fast.voteMsgs ⊆
-        ((Das.impl f).node st' nid).fast.voteMsgs := by
-      clear h
-      induction hreach with
-      | refl => exact List.Subset.refl _
-      | tail _ hs ih => exact List.Subset.trans ih (step_voteMsgs_mono hs nid)
-    have hall := Fast.unanimous_spec h
-    obtain ⟨n, hn, hhn⟩ := quorum_exists_honest honest_set_quorum
-    rw [honest_set_correct] at hn
-    obtain ⟨w, hw⟩ : ∃ w, ((Das.impl f).node st' nid).fast.unanimous = some w := by
-      rw [← Option.isSome_iff_exists]
-      refine List.find?_isSome.2 ⟨v, List.mem_filterMap.2 ⟨_, hmono (hall n hn.1), rfl⟩, ?_⟩
-      simp only [List.all_eq_true, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq]
-      exact fun k hk => ⟨_, hmono (hall k hk), rfl, isVoteFor_iff.2 rfl⟩
-    have hb := (node_is_byz_false n).2 hhn
-    have hinv := das_fastInv (valid_reach_valid hval hreach)
-    have h1 := hinv.voteRecv nid _ (Fast.unanimous_spec hw n hn.1) hb
-    have h2 := hinv.voteRecv nid _ (hmono (hall n hn.1)) hb
-    rw [h1] at h2
-    rw [hw]
-    exact Option.some.inj h2
+    (h : ((Das.impl f).node st nid).Final r v) : ((Das.impl f).node st' nid).Final r v :=
+  h.imp (das_committed_mono hval hreach r nid v) (das_sure_mono hval hreach)
 
 /-- A final value has been proposed. -/
 theorem das_final_proposed {st : (Das.impl f).State} (hval : (Das.impl f).sem.ValidState st)
     (r nid : ℕ) (v : ConsensusVal) (h : ((Das.impl f).node st nid).Final r v) :
     das_val_proposed f st v := by
-  rcases h with h | h | h | h
+  rcases h with h | h | ⟨b, rfl, h⟩ | h
   · exact das_committed_proposed hval r nid v h
-  rotate_right
-  · obtain ⟨j, hj, hh⟩ := quorum_exists_honest h
-    exact das_rbc2_input_proposed hval 0
-      (fun n' w hn' hw => das_rbc1_input_proposed hval 0 n' w hn' hw)
-      j v hh (das_locks_correct hval nid j v (Node.mem_lockSenders.1 hj).2)
-  rotate_left
   · obtain ⟨n, hn, hh⟩ := quorum_exists_honest honest_set_quorum
     rw [honest_set_correct] at hn
-    have hpick := ((das_choiceInv hval).recv nid (n, v) (h n hn.1) ((node_is_byz_false n).2 hh)).1
-    rcases ((das_fastInv hval).pick n v hpick).2.2 with ⟨j, hj, hp⟩ | hb
-    · exact .inl ⟨j, (node_is_byz_false j).1 hj, hp⟩
-    · exact .inr (.inr hb)
-  · obtain ⟨n, hn, hh⟩ := quorum_exists_honest honest_set_quorum
-    rw [honest_set_correct] at hn
-    have h1 := (das_fastInv hval).voteRecv nid _ (Fast.unanimous_spec h n hn.1)
-      ((node_is_byz_false n).2 hh)
-    rcases ((das_fastInv hval).vote n v h1).2.2 with ⟨j, hj, hp⟩ | hb
-    · exact .inl ⟨j, (node_is_byz_false j).1 hj, hp⟩
-    · exact .inr (.inr hb)
+    have h1 := (das_fastInv hval).voteRecv nid _ (h n hn.1) ((node_is_byz_false n).2 hh)
+    exact das_fast_proposed ((das_fastInv hval).vote n v h1).2.2
+  · obtain ⟨j, hj, hjh⟩ := quorum_exists_honest h.1
+    have G := das_groupInv hval
+    exact das_fast_proposed
+      (G.ballot j b (G.commit j b (das_decided_commit hval h hj hjh)).2.1).2.2.2.2
+  · obtain ⟨k', hk', hc⟩ := das_sure_cand hval h
+    obtain ⟨k, -, ho | ⟨-, -, hp⟩⟩ := das_cand_origin hval hk' hc
+    · exact das_output_proposed hval 0
+        (fun nid v hh h => das_rbc1_input_proposed hval 0 nid v hh h) k v ho
+    · exact das_fast_proposed hp
 
 /-! ### Refinement helpers -/
 
@@ -629,7 +589,7 @@ theorem das_refine_add_valid_vote {st : (Das.impl f).State} {st_mva : MvaState}
     rw [node_doAddValidVote] at hc
     by_cases h : n = nid
     · subst n
-      simpa [Node.addValidVote, Node.Final, Node.decision, Node.LockReady, Node.lockSenders] using hc
+      simpa [Node.addValidVote, Node.Final, Node.Sure, Node.decision] using hc
     · simpa [h] using hc
   value_inv w hw := by
     obtain ⟨r, n, hh, hc⟩ := hr.value_inv w hw
@@ -637,7 +597,7 @@ theorem das_refine_add_valid_vote {st : (Das.impl f).State} {st_mva : MvaState}
     rw [node_doAddValidVote]
     by_cases h : n = nid
     · subst n
-      simpa [Node.addValidVote, Node.Final, Node.decision, Node.LockReady, Node.lockSenders] using hc
+      simpa [Node.addValidVote, Node.Final, Node.Sure, Node.decision] using hc
     · simpa [h] using hc
   «return» n := by
     rw [node_doAddValidVote]
@@ -669,13 +629,10 @@ theorem das_return_allowed {st : (Das.impl f).State} {st_mva : MvaState}
     st_mva.value = some v ∧ (nid, v) ∈ st_mva.validVotes := by
   obtain ⟨hc, hvote⟩ := (Das.tryReturn_eq_some_iff (f := f)).1 hret
   refine ⟨?_, (hr.valid_vote nid v).1 hvote⟩
-  rcases hc with hc | ⟨-, hc⟩ | ⟨-, -, hc⟩
+  rcases hc with hc | ⟨-, hc⟩
   · obtain ⟨r, hc'⟩ := das_find_committed_sound hc
     exact hr.value r nid v ((node_is_byz_false nid).1 hbyz) (.inl hc')
-  · exact hr.value 0 nid v ((node_is_byz_false nid).1 hbyz)
-      (.inr ((Fast.fastVal_spec hc).imp_right .inl))
-  · exact hr.value 0 nid v ((node_is_byz_false nid).1 hbyz)
-      (.inr (.inr (.inr (Node.lockedValue_ready hc).1)))
+  · exact hr.value 0 nid v ((node_is_byz_false nid).1 hbyz) (.inr (Node.sure_of_decided hc))
 
 /-- A successful Das return enables the corresponding MVA return step. -/
 theorem das_mva_return_step {st : (Das.impl f).State} {st_mva : MvaState}
@@ -711,7 +668,7 @@ theorem das_refine_return {st : (Das.impl f).State} {st_mva : MvaState}
     rw [MvaImplWithRbcTro.node_doReturn] at hc
     by_cases h : n = nid
     · subst n
-      simpa [Das.impl, Node.setReturned, Node.Final, Node.decision, Node.LockReady, Node.lockSenders] using hc
+      simpa [Das.impl, Node.setReturned, Node.Final, Node.Sure, Node.decision] using hc
     · simpa [h] using hc
   value_inv w hw := by
     obtain ⟨r, n, hh, hc⟩ := hr.value_inv w hw
@@ -719,7 +676,7 @@ theorem das_refine_return {st : (Das.impl f).State} {st_mva : MvaState}
     rw [MvaImplWithRbcTro.node_doReturn]
     by_cases h : n = nid
     · subst n
-      simpa [Das.impl, Node.setReturned, Node.Final, Node.decision, Node.LockReady, Node.lockSenders] using hc
+      simpa [Das.impl, Node.setReturned, Node.Final, Node.Sure, Node.decision] using hc
     · simpa [h] using hc
   «return» n := by
     rw [MvaImplWithRbcTro.node_doReturn]
@@ -778,7 +735,7 @@ private theorem das_refine_propose_new {st : (Das.impl f).State} {st_mva : MvaSt
     rw [node_doPropose] at hc
     by_cases h : n = nid
     · subst n
-      simpa [hpre, Node.propose, Node.Final, Node.decision, Node.LockReady, Node.lockSenders] using hc
+      simpa [hpre, Node.propose, Node.Final, Node.Sure, Node.decision] using hc
     · simpa [h] using hc
   value_inv w hw := by
     obtain ⟨r, n, hh, hc⟩ := hr.value_inv w hw
@@ -786,7 +743,7 @@ private theorem das_refine_propose_new {st : (Das.impl f).State} {st_mva : MvaSt
     rw [node_doPropose]
     by_cases h : n = nid
     · subst n
-      simpa [hpre, Node.propose, Node.Final, Node.decision, Node.LockReady, Node.lockSenders] using hc
+      simpa [hpre, Node.propose, Node.Final, Node.Sure, Node.decision] using hc
     · simpa [h] using hc
   «return» n := by
     rw [node_doPropose]
@@ -1394,30 +1351,6 @@ theorem das_refine_l_step {st : (Das.impl f).State} {st_mva : MvaState}
             congrArg Node.returned
               (hset st.1.1 nid (((Das.impl f).node st nid).recvRbcOutput i p) n hn)
       · rfl
-    | @rbcPeek nid i p st0 hp hh hv =>
-      simp only [List.map_singleton] at hprob hreach ⊢
-      let st' := (Das.impl f).lift st ((Das.impl f).rbcBase.doRbcPeek nid i p st.1)
-      change RefinesLocalSteps (DasRefineMva f) st_mva [(st', 1)]
-      have hnode : ∀ n, (Das.impl f).node st' n = if n = nid then
-          ((Das.impl f).node st nid).recvLock i p else (Das.impl f).node st n :=
-        fun n => MvaImplWithRBC.node_doRbcPeek _ _ _ _ _ _
-      have hfield : ∀ n, (Das.impl f).node st' n = { (Das.impl f).node st n with
-          fast := ((Das.impl f).node st' n).fast } := by
-        intro n
-        rw [hnode]
-        split_ifs with hn
-        · subst hn
-          exact Node.recvLock_eq _ _ _
-        · rfl
-      apply das_refine_decisions hval hval_mva hr
-      · exact hreach (st', 1) (by simp [st'])
-      · intro n
-        rw [hfield n]
-      · intro n
-        rw [hfield n]
-      · intro n
-        rw [hfield n]
-      · rfl
     | @rbcAdversary DR st0 hb =>
       cases hb with
       | @broadcastByz nid tag p srbc hp hb hv =>
@@ -1574,7 +1507,7 @@ theorem das_refine_l_step {st : (Das.impl f).State} {st_mva : MvaState}
             MvaImplWithRbcTro.doTroDeliver, MvaImpl.updateNode, Das.impl] using
             hset' st.1.1 nid (((Das.impl f).node st nid).recvTroOutput r out)
         rw [hnode] at hc
-        simpa [Node.recvTroOutput, Node.Final, Node.decision, Node.LockReady, Node.lockSenders] using hc
+        simpa [Node.recvTroOutput, Node.Final, Node.Sure, Node.decision] using hc
       · have hnode : (Das.impl f).node st' n = (Das.impl f).node st n := by
           simpa [st', MvaImplWithRbcTro.lift, MvaImplWithRBC.lift,
             MvaImplWithRbcTro.doTroDeliver, MvaImpl.updateNode, Das.impl, hn'] using

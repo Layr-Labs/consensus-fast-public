@@ -85,9 +85,6 @@ theorem step_rbc_reachable {st st' : J.State} (h : J.Step st st') :
     | rbcDeliver h1 h2 h3 h4 =>
       rw [List.mem_singleton.1 he]
       exact .single (RbcStep.deliver h1 h2 h3 (by simp [h4]))
-    | rbcPeek =>
-      rw [List.mem_singleton.1 he]
-      exact .refl
     | rbcAdversary h =>
       obtain ⟨e0, he0, rfl⟩ := List.mem_map.1 he
       exact rbcProbLSem.transition_reachable _ _ h e0 he0
@@ -451,7 +448,6 @@ theorem probStep_rbc_prob_reachable {st : J.State} {D : Dist J.State} (h : J.Pro
       | rbcDeliver h1 h2 h3 h4 =>
         exact rbc_prob_reachable_of_reachable
           (.single (RbcStep.deliver h1 h2 h3 (by simp [h4])))
-      | rbcPeek => exact .refl
       | rbcAdversary h =>
         cases h with
         | broadcastByz h1 h2 h3 =>
@@ -668,10 +664,6 @@ functionality with `T`. The TRO instance of round `r` uses the ICG instance `r`.
     (fun r b => (instFrame r b.1, b.2))
   rbcHandleDeliver nid i v :=
     J.routeId T nid i (fun i => J.rbcHandleDeliver nid i v) (fun i => T.rbcHandleDeliver nid i v)
-  rbcHandlePeek nid i v s :=
-    match i.2 with
-    | 1 :: tag => (J.rbcHandlePeek nid (i.1, tag) v s.1, s.2)
-    | _ => s
   icgActivate := J.troIcgActivate T
   icgAddValidVote := J.troIcgVote T
   icgHandleOutput nid r out s :=
@@ -2981,41 +2973,6 @@ theorem sim_local {st : (J.withTro T).State} {stJ : J.State} {σ : TroId → T.S
             simp only [TroImpl.instOf, Instances.inst_setInst]
             rfl
           · exact h.inode r n
-    | @rbcPeek nid i v _ h1 h2 h4 =>
-      simp only [List.map_cons, List.map_nil]
-      set s := (J.withTro T).node st nid with hs
-      have hK : ∀ n, (J.withTro T).node ((J.withTro T).lift st
-          ((J.withTro T).rbcBase.doRbcPeek nid i v st.1)) n =
-          if n = nid then (J.withTro T).rbcHandlePeek nid i v s else (J.withTro T).node st n :=
-        fun n => MvaImplWithRBC.node_doRbcPeek _ _ _ _ _ _
-      obtain ⟨i1, i2⟩ := i
-      by_cases hp : ∃ t, i2 = 1 :: t
-      · obtain ⟨t, rfl⟩ := hp
-        have hY := LocalProbStep.base (J := J)
-          (MvaImplWithRBC.LocalProbStep.rbcPeek (J := J.rbcBase) (st := stJ.1) (i := (i1, t))
-            h1 h2 (by rw [h.rbcJ.value]; exact h4))
-        simp only [List.map_cons, List.map_nil] at hY
-        refine sim_point (reach_step hY) (σ' := σ)
-          (h.jstep (fun n => ?_) h.sent h.crh rfl rfl rfl rfl rfl rfl)
-        rw [hK]
-        change _ = (J.rbcBase.node (J.rbcBase.doRbcPeek nid (i1, t) v stJ.1) n, _)
-        rw [MvaImplWithRBC.node_doRbcPeek]
-        split_ifs with hn
-        · subst hn
-          exact Prod.ext (congrArg (J.rbcHandlePeek n (i1, t) v) (hnode n)) rfl
-        · exact Prod.ext (hnode n) rfl
-      · refine sim_point .refl (σ' := σ)
-          (h.jstep (fun n => ?_) h.sent h.crh rfl rfl rfl rfl rfl rfl)
-        rw [hK]
-        split_ifs with hn
-        · subst hn
-          change (match i2 with
-            | 1 :: tag => (J.rbcHandlePeek n (i1, tag) v s.1, s.2)
-            | _ => s) = _
-          split
-          · next tag => exact absurd ⟨tag, rfl⟩ hp
-          · exact Prod.ext (hnode n) rfl
-        · exact Prod.ext (hnode n) rfl
     | @rbcAdversary Dp _ hD =>
       cases hD with
       | @broadcastByz nid tag v _ h1 h2 h3 =>

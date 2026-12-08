@@ -762,17 +762,11 @@ private theorem das_round_refine_asksActivate
       change (AsksState.activateAll actor deals (s.activate actor deal)).evalOf e = _
       rw [ih]
       rfl
-  apply das_round_refine_tro_of_relation_views f hrel
+  apply das_round_refine_tro_of_views f hrel
   · intro actor
-    by_cases hactor : actor = nid
-    · subst actor
-      simp only [nodeAt, TroImpl.doAsksActivate, TroImpl.doCall, TroImpl.setNode,
-        TroImpl.node, Finmap.lookup_insert, Option.getD_some, DasRound.impl, refineNodeView]
-      split <;> rfl
-    · simp [nodeAt, TroImpl.doAsksActivate, TroImpl.doCall, TroImpl.setNode,
-        TroImpl.node, Finmap.lookup_insert_of_ne _ hactor]
+    simp
   · intro e
-    change (st.asks.activateAll nid _).evalOf e = st.asks.evalOf e
+    change (st.asks.activateAll nid (participants.map dealId)).evalOf e = st.asks.evalOf e
     exact evalActivateAll st.asks nid _ e
   · intro actor
     rfl
@@ -815,15 +809,9 @@ private theorem das_round_refine_asksDeal
         rw [ih]
         rfl
       · exact ih s
-  apply das_round_refine_tro_of_relation_views f hrel
+  apply das_round_refine_tro_of_views f hrel
   · intro actor
-    by_cases hactor : actor = nid
-    · subst actor
-      simp only [nodeAt, TroImpl.doAsksDeal, TroImpl.doCall, TroImpl.setNode,
-        TroImpl.node, Finmap.lookup_insert, Option.getD_some, DasRound.impl, refineNodeView]
-      split <;> rfl
-    · simp [nodeAt, TroImpl.doAsksDeal, TroImpl.doCall, TroImpl.setNode,
-        TroImpl.node, Finmap.lookup_insert_of_ne _ hactor]
+    simp
   · intro e
     change (st.asks.dealAll nid _).evalOf e = st.asks.evalOf e
     exact evalDealAll st.asks nid _ e
