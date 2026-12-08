@@ -58,7 +58,7 @@ theorem castVote_ready {F : Fast} {nid : ℕ} {votes : List ConsensusVal} {tro :
     · simp
     · simp
     · split <;> simp
-    · exact absurd (by rw [hr, hs, hf]; rfl) h3
+    · exact absurd (by simp [Fast.ballotWindow, hr, hs, hf]) h3
 
 /-- Sending an early vote preserves a previously set `flushSent` flag. -/
 theorem sendEarly_flush_mono (F : Fast) (votes : List ConsensusVal) (h : F.flushSent = true) :

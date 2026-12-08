@@ -1540,11 +1540,22 @@ def Fast.headless (F : Fast) : Bool :=
   | some leader => !inNats leader (F.inMsgs.map Prod.fst)
   | none => true
 
-/-- Cast the vote: for the first input once `n` (or `n - 1` for `n ≥ 6`) valid inputs are there
-(using 1-byte `VoteEarly` if it matches the node's early vote); a blank ballot cast once a quorum
-of valid inputs is present and the FIFO flush has returned (or every participant's input has
-arrived, or none of the first participant has: `Fast.headless`); or a blank vote if TRO round `0`
-has output. -/
+/-- A member can join a ballot already cast by a weak quorum of other members.
+Only ballots matching the entire locally validated member list and value contribute. -/
+def Fast.ballotWindow (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : Bool :=
+  (F.flushSent && (F.flushed nid || decide (F.inMsgs.length = participants.length) || F.headless)) ||
+    match c.head?, F.grp.ballotMsgs with
+    | some first, _ :: _ =>
+      let members := c.map Prod.fst
+      let value := ConsensusValSerial.encode first.2
+      inNats nid members && isWeakQuorumB (F.grp.ballotMsgs.filterMap fun (src, b) =>
+        if src != nid && inNats src members && decide (b.1 = members) &&
+            bytesEqual (ConsensusValSerial.encode b.2) value then some src else none)
+    | _, _ => false
+
+/-- A round-zero TRO output takes priority. Otherwise, cast an ordinary vote with all valid
+inputs (or all but one for committees of at least six). With a valid quorum and an open ballot
+window, cast a blank vote carrying the locally constructed group ballot. -/
 def Fast.castVote (nid : ℕ) (votes : List ConsensusVal) (tro : Bool) (F : Fast) : Fast × List ByteString :=
   match F.vote with
   | some _ => (F, [])
@@ -1561,8 +1572,7 @@ def Fast.castVote (nid : ℕ) (votes : List ConsensusVal) (tro : Bool) (F : Fast
           then encodeVoteEarly else encodeVote (some v)
         | _, _ => encodeVote o
       ({ F with vote := some o }, [msg])
-    else if F.ready votes && F.flushSent &&
-        (F.flushed nid || decide (F.inMsgs.length = participants.length) || F.headless) then
+    else if F.ready votes && F.ballotWindow nid c then
       match c.head? with
       | some m =>
         ({ F with vote := some none, grp := { F.grp with ballot := some (c.map Prod.fst, m.2) } },
