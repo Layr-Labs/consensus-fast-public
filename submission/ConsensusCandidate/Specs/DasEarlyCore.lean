@@ -12,7 +12,6 @@ namespace Early
 def decodeVote (p : ByteString) : Option (Option ConsensusVal) :=
   match p with
   | 0 :: 12 :: _ => some none
-  | 0 :: 13 :: q => (ConsensusValSerial.decode q).map some
   | 0 :: 11 :: q =>
     (Serialize.decodeNat q).bind fun m =>
       (ConsensusValSerial.decode (m.2.take m.1)).map some
@@ -29,7 +28,6 @@ theorem decodeVote_some_notActivated {p : ByteString} {o : Option ConsensusVal}
     (h : decodeVote p = some o) : decodeActivated p = none := by
   unfold decodeVote at h
   split at h
-  · simp [decodeActivated, Serialize.decodeNat]
   · simp [decodeActivated, Serialize.decodeNat]
   · simp [decodeActivated, Serialize.decodeNat]
   · cases h
@@ -86,7 +84,7 @@ theorem sendSupport_early_value {F : Fast} {nid : ℕ} {votes : List ConsensusVa
     F.vote = none ∧ v ∈ votes ∧ ∃ j, participants.head? = some j ∧ (j, v) ∈ F.inMsgs := by
   unfold sendSupport at h
   dsimp only at h
-  split_ifs at h with hsend hfirst hnovote
+  split_ifs at h with hsend hnovote
   all_goals first
     | exact False.elim (hold h)
     | (solve | cases h)
@@ -97,8 +95,6 @@ theorem sendSupport_early_value {F : Fast} {nid : ℕ} {votes : List ConsensusVa
        have hh := List.find?_some hf
        simp only [decide_eq_true_eq] at hh
        have hv := hm.2
-       rw [Bool.and_eq_true] at hv
-       have hv := hv.2
        simp only [isValid, List.any_eq_true, bytesEqual_eq, decide_eq_true_eq] at hv
        obtain ⟨w, hw, hwe⟩ := hv
        have hval : v ∈ votes := encode_inj_iff.1 hwe ▸ hw

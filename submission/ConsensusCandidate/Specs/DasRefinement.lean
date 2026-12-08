@@ -452,9 +452,9 @@ theorem das_sure_mono {st st' : (Das.impl f).State} (hval : (Das.impl f).sem.Val
       simp
     exact ih.imp (Or.imp (fun h n hn => step_voteMsgs_mono hs nid (h n hn))
       (fun h n hn => step_early_msgs_mono hs nid (h n hn)))
-      (Or.imp (fun ⟨b, h1, h2⟩ => ⟨b, h1, h2.1, fun j hj => M.2.2.2 (h2.2 j hj)⟩)
+      (Or.imp (fun ⟨b, h1, h2⟩ => ⟨b, h1, h2.1, fun j hj => M.2.2.2.1 (h2.2 j hj)⟩)
       (Or.imp (fun h n hn => (step_lock_mono hs nid).2.2.2.1 (h n hn)) fun h =>
-        is_quorum_superset h (Lock.marks_mono (step_lock_mono hs nid).2.2.2.2 _)))
+        is_quorum_superset h (Lock.marks_mono (step_lock_mono hs nid).2.2.2.2.1 _)))
 
 /-- A value known to be final stays so. -/
 theorem das_final_mono {st st' : (Das.impl f).State} (hval : (Das.impl f).sem.ValidState st)

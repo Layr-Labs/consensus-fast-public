@@ -281,6 +281,12 @@ structure Lock where
   markMsgs : List (ℕ × Option ConsensusVal)
   /-- The locked value, broadcast in RBC2 of round `0`. -/
   value : Option ConsensusVal
+  /-- Senders whose compact self-mark (`[0, 14]`) has been received. -/
+  markPending : List ℕ
+  /-- Senders whose compact ballot-candidate (`[0, 15]`) has been received. -/
+  candBallotPending : List ℕ
+  /-- Senders whose compact vote-candidate (`[0, 16]`) has been received. -/
+  candVotePending : List ℕ
 
 /-- A ballot `(S, v)`: the node has the valid inputs of the nodes in `S`, and the first is `v`. -/
 abbrev Ballot := List ℕ × ConsensusVal
@@ -297,9 +303,8 @@ structure Group where
   state : Option (Option Ballot)
   /-- The first state received from each node, as `(sender, state)`. -/
   stateMsgs : List (ℕ × Option Ballot)
-
-/-- A short tag of a byte string, below `2 ^ 14`. Support messages carry it in place of the value. -/
-def tag (p : ByteString) : ℕ := p.foldl (fun a b => (a * 257 + b.toNat + 1) % 16381) 0
+  /-- Senders whose compact commit state (`[0, 10]`) has been received. -/
+  commitPending : List ℕ
 
 /-- The state of the early votes. The first support message of a node is its early vote: for the input
 of the first participant, if the node supports it there and has not voted yet, else blank. -/
@@ -308,13 +313,15 @@ structure Early where
   own : Option (Option ConsensusVal)
   /-- The first early vote received from each node, as `(sender, vote)`. -/
   msgs : List (ℕ × Option ConsensusVal)
+  /-- Senders whose compact self-early vote (`0 :: 13 :: _`) has been received. -/
+  selfPending : List ℕ
 
 /-- The state of the fast choice of round `0`. -/
 structure Fast where
   /-- The first input received from each node, as `(sender, value)`. -/
   inMsgs : List (ℕ × ConsensusVal)
-  /-- The support messages received, as `(sender, (proposer, tag of the value))`. -/
-  supMsgs : List (ℕ × ℕ × ℕ)
+  /-- The support messages received, as `(sender, proposer)`. -/
+  supMsgs : List (ℕ × ℕ)
   /-- Whether the node has sent its input. -/
   inSent : Bool
   /-- The proposers whose input the node has supported. -/
@@ -379,7 +386,7 @@ namespace Node
 
 /-- Port of `das_node_init_state`. -/
 def init : Node := ⟨[], none, ∅, ∅, ∅, ∅, 0, 0, [], false, ⟨[], [], false, [], none, none, [],
-  ⟨none, [], none, []⟩, ⟨none, [], none, [], none⟩, ⟨none, []⟩, 0⟩⟩
+  ⟨none, [], none, [], []⟩, ⟨none, [], none, [], none, [], [], []⟩, ⟨none, [], []⟩, 0⟩⟩
 
 /-- The decision of round `r`. -/
 def decision (s : Node) (r : ℕ) : Decision := (s.decisions.lookup r).getD .undecided
@@ -1293,33 +1300,37 @@ theorem decodeActivated_encodeActivated (r : ℕ) : decodeActivated (encodeActiv
 /-- The payload carrying the sender's input. -/
 def encodeInput (v : ConsensusVal) : ByteString := 0 :: 1 :: ConsensusValSerial.encode v
 
-/-- The payload carrying the sender's input together with its early vote for it. -/
-def encodeInputE (v : ConsensusVal) : ByteString := 0 :: 13 :: ConsensusValSerial.encode v
+/-- The payload supporting the inputs `l`: proposer identifiers only. -/
+def encodeSupport (l : List (ℕ × ConsensusVal)) : ByteString :=
+  0 :: 2 :: (l.map Prod.fst).flatMap encodeNat
 
-/-- The inputs `l`, as `(proposer, tag of the value)`, one after the other. -/
-def encodeInputs (l : List (ℕ × ConsensusVal)) : ByteString :=
-  l.flatMap fun m => encodeNat m.1 ++ encodeNat (tag (ConsensusValSerial.encode m.2))
-
-/-- The payload supporting the inputs `l`. -/
-def encodeSupport (l : List (ℕ × ConsensusVal)) : ByteString := 0 :: 2 :: encodeInputs l
-
-/-- The payload of the first support, with the early vote `o`. -/
+/-- The payload of the first support, with the early vote `o` and proposer identifiers only. -/
 def encodeEarly (o : Option ConsensusVal) (l : List (ℕ × ConsensusVal)) : ByteString :=
   match o with
-  | none => 0 :: 12 :: encodeInputs l
+  | none => 0 :: 12 :: (l.map Prod.fst).flatMap encodeNat
   | some v =>
     let e := ConsensusValSerial.encode v
-    0 :: 11 :: (encodeNat e.length ++ (e ++ encodeInputs l))
+    0 :: 11 :: (encodeNat e.length ++ (e ++ (l.map Prod.fst).flatMap encodeNat))
 
-/-- Parse at most `k` inputs. -/
-def decodeInputs : ℕ → ByteString → List (ℕ × ℕ)
+/-- Compact first support of the first participant: its early vote is its own previously sent input. -/
+def encodeEarlySelf (l : List (ℕ × ConsensusVal)) : ByteString :=
+  0 :: 13 :: (l.map Prod.fst).flatMap encodeNat
+
+/-- Compact mark referencing the sender's own candidate value. -/
+def encodeMarkSelf : ByteString := [0, 14]
+
+/-- Compact candidate referencing the sender's own cast ballot value. -/
+def encodeCandBallot : ByteString := [0, 15]
+
+/-- Compact candidate referencing the sender's own positive vote value. -/
+def encodeCandVote : ByteString := [0, 16]
+
+/-- Parse at most `k` proposer identifiers from a support message. -/
+def decodeSupportIds : ℕ → ByteString → List ℕ
   | 0, _ => []
   | k + 1, p =>
     match decodeNat p with
-    | some (j, p') =>
-      match decodeNat p' with
-      | some (t, p'') => (j, t) :: decodeInputs k p''
-      | none => []
+    | some (j, p') => j :: decodeSupportIds k p'
     | none => []
 
 /-- The payload carrying the vote `o`. -/
@@ -1358,10 +1369,10 @@ def decodeBallot (n : ℕ) (p : ByteString) : Option Ballot :=
 /-- The payload casting the ballot `b`. -/
 def encodeCast (b : Ballot) : ByteString := 0 :: 8 :: encodeBallot b
 
-/-- The payload carrying the state `o`. -/
+/-- The payload carrying the state `o`. A commit references the sender's already-cast ballot. -/
 def encodeState : Option Ballot → ByteString
   | none => [0, 9]
-  | some b => 0 :: 10 :: encodeBallot b
+  | some _ => [0, 10]
 
 /-- Record the ballot of `src`, unless one is recorded already. -/
 def Group.recvBallot (src : ℕ) (b : Ballot) (G : Group) : Group :=
@@ -1371,35 +1382,45 @@ def Group.recvBallot (src : ℕ) (b : Ballot) (G : Group) : Group :=
 def Group.recvState (src : ℕ) (o : Option Ballot) (G : Group) : Group :=
   if inNats src (G.stateMsgs.map Prod.fst) then G else { G with stateMsgs := G.stateMsgs ++ [(src, o)] }
 
-/-- Record the candidate of `src`, unless one is recorded already. -/
-def Lock.recvCand (src : ℕ) (v : ConsensusVal) (L : Lock) : Lock :=
-  if inNats src (L.candMsgs.map Prod.fst) then L else { L with candMsgs := L.candMsgs ++ [(src, v)] }
+/-- Record that `src` sent a compact commit state `[0, 10]`. -/
+def Group.addCommitPending (src : ℕ) (G : Group) : Group :=
+  if inNats src G.commitPending then G else { G with commitPending := src :: G.commitPending }
 
 /-- Record the mark of `src`, unless one is recorded already. -/
 def Lock.recvMark (src : ℕ) (o : Option ConsensusVal) (L : Lock) : Lock :=
   if inNats src (L.markMsgs.map Prod.fst) then L else { L with markMsgs := L.markMsgs ++ [(src, o)] }
 
-/-- Handle the messages of the lock. -/
-def Lock.recv (src : ℕ) (p : ByteString) (L : Lock) : Lock :=
-  match p with
-  | 0 :: 5 :: q =>
-    match ConsensusValSerial.decode q with
-    | some v => L.recvCand src v
+/-- Resolve a pending compact self-mark for `src` against its recorded candidate. -/
+def Lock.resolveMark (src : ℕ) (L : Lock) : Lock :=
+  if inNats src L.markPending then
+    match L.candMsgs.find? fun m => decide (m.1 = src) with
+    | some (_, v) => L.recvMark src (some v)
     | none => L
-  | [0, 6] => L.recvMark src none
-  | 0 :: 7 :: q =>
-    match ConsensusValSerial.decode q with
-    | some v => L.recvMark src (some v)
-    | none => L
-  | _ => L
+  else L
+
+/-- Record the candidate of `src`, unless one is recorded already, and resolve any pending self-mark. -/
+def Lock.recvCand (src : ℕ) (v : ConsensusVal) (L : Lock) : Lock :=
+  (if inNats src (L.candMsgs.map Prod.fst) then L else { L with candMsgs := L.candMsgs ++ [(src, v)] }).resolveMark src
+
+/-- Record that `src` sent a compact self-mark `[0, 14]`. -/
+def Lock.addMarkPending (src : ℕ) (L : Lock) : Lock :=
+  if inNats src L.markPending then L else { L with markPending := src :: L.markPending }
+
+/-- Record that `src` sent a compact ballot-candidate `[0, 15]`. -/
+def Lock.addCandBallotPending (src : ℕ) (L : Lock) : Lock :=
+  if inNats src L.candBallotPending then L else { L with candBallotPending := src :: L.candBallotPending }
+
+/-- Record that `src` sent a compact vote-candidate `[0, 16]`. -/
+def Lock.addCandVotePending (src : ℕ) (L : Lock) : Lock :=
+  if inNats src L.candVotePending then L else { L with candVotePending := src :: L.candVotePending }
 
 /-- Record the input of `src`, unless one is recorded already. -/
 def Fast.recvInput (src : ℕ) (v : ConsensusVal) (F : Fast) : Fast :=
   if inNats src (F.inMsgs.map Prod.fst) then F else { F with inMsgs := F.inMsgs ++ [(src, v)] }
 
-/-- Record the support of `src` for the inputs `l`. -/
-def Fast.recvSupport (src : ℕ) (l : List (ℕ × ℕ)) (F : Fast) : Fast :=
-  { F with supMsgs := l.map (fun m => (src, m)) ++ F.supMsgs }
+/-- Record the support of `src` for the proposers `l`. -/
+def Fast.recvSupport (src : ℕ) (l : List ℕ) (F : Fast) : Fast :=
+  { F with supMsgs := l.map (fun j => (src, j)) ++ F.supMsgs }
 
 /-- Record the vote of `src`, unless one is recorded already. -/
 def Fast.recvVote (src : ℕ) (o : Option ConsensusVal) (F : Fast) : Fast :=
@@ -1409,42 +1430,79 @@ def Fast.recvVote (src : ℕ) (o : Option ConsensusVal) (F : Fast) : Fast :=
 def Early.recv (src : ℕ) (o : Option ConsensusVal) (E : Early) : Early :=
   if inNats src (E.msgs.map Prod.fst) then E else { E with msgs := E.msgs ++ [(src, o)] }
 
+/-- Record that `src` sent a compact self-early vote `0 :: 13 :: _`. -/
+def Early.addSelfPending (src : ℕ) (E : Early) : Early :=
+  if inNats src E.selfPending then E else { E with selfPending := src :: E.selfPending }
+
+/-- Resolve a pending compact self-early vote for `src` against its recorded input. -/
+def Fast.resolveEarly (src : ℕ) (F : Fast) : Fast :=
+  if inNats src F.early.selfPending then
+    match F.inMsgs.find? fun m => decide (m.1 = src) with
+    | some (_, v) => { F with early := F.early.recv src (some v) }
+    | none => F
+  else F
+
+/-- Resolve pending compact commit state and ballot-candidate references for `src`. -/
+def Fast.resolveBallot (src : ℕ) (F : Fast) : Fast :=
+  match F.grp.ballotMsgs.find? fun m => decide (m.1 = src) with
+  | none => F
+  | some (_, b) =>
+    let G1 := if inNats src F.grp.commitPending then F.grp.recvState src (some b) else F.grp
+    let L1 := if inNats src F.grp.commitPending || inNats src F.lock.candBallotPending then
+      F.lock.recvCand src b.2 else F.lock
+    { F with grp := G1, lock := L1 }
+
+/-- Resolve a pending compact vote-candidate reference for `src`. -/
+def Fast.resolveVote (src : ℕ) (F : Fast) : Fast :=
+  if inNats src F.lock.candVotePending then
+    match F.voteMsgs.find? fun m => decide (m.1 = src) with
+    | some (_, some v) => { F with lock := F.lock.recvCand src v }
+    | _ => F
+  else F
+
 /-- Handle the messages of the fast choice, among `n` nodes. -/
 def Fast.recv (n src : ℕ) (p : ByteString) (F : Fast) : Fast :=
   match p with
   | 0 :: 1 :: q =>
     match ConsensusValSerial.decode q with
-    | some v => F.recvInput src v
+    | some v => (F.recvInput src v).resolveEarly src
     | none => F
-  | 0 :: 2 :: q => F.recvSupport src (decodeInputs n q)
+  | 0 :: 2 :: q => F.recvSupport src (decodeSupportIds n q)
   | [0, 3] => F.recvVote src none
   | 0 :: 4 :: q =>
     match ConsensusValSerial.decode q with
-    | some v => F.recvVote src (some v)
+    | some v => (F.recvVote src (some v)).resolveVote src
+    | none => F
+  | 0 :: 5 :: q =>
+    match ConsensusValSerial.decode q with
+    | some v => { F with lock := F.lock.recvCand src v }
+    | none => F
+  | [0, 6] => { F with lock := F.lock.recvMark src none }
+  | 0 :: 7 :: q =>
+    match ConsensusValSerial.decode q with
+    | some v => { F with lock := F.lock.recvMark src (some v) }
     | none => F
   | 0 :: 8 :: q =>
     match decodeBallot n q with
-    | some b => { F.recvVote src none with grp := F.grp.recvBallot src b }
+    | some b => ({ F.recvVote src none with grp := F.grp.recvBallot src b }).resolveBallot src
     | none => F
-  | 0 :: 12 :: q => { F.recvSupport src (decodeInputs n q) with early := F.early.recv src none }
-  | 0 :: 13 :: q =>
-    match ConsensusValSerial.decode q with
-    | some v => { F.recvInput src v with early := F.early.recv src (some v) }
-    | none => F
+  | [0, 9] => { F with grp := F.grp.recvState src none }
+  | [0, 10] => ({ F with grp := F.grp.addCommitPending src }).resolveBallot src
+  | 0 :: 12 :: q => { F.recvSupport src (decodeSupportIds n q) with early := F.early.recv src none }
   | 0 :: 11 :: q =>
     match decodeNat q with
     | some (len, q') =>
       match ConsensusValSerial.decode (q'.take len) with
       | some v =>
-        { F.recvSupport src (decodeInputs n (q'.drop len)) with early := F.early.recv src (some v) }
+        { F.recvSupport src (decodeSupportIds n (q'.drop len)) with early := F.early.recv src (some v) }
       | none => F
     | none => F
-  | [0, 9] => { F with grp := F.grp.recvState src none }
-  | 0 :: 10 :: q =>
-    match decodeBallot n q with
-    | some b => { F with grp := F.grp.recvState src (some b) }
-    | none => F
-  | _ => { F with lock := F.lock.recv src p }
+  | 0 :: 13 :: q =>
+    ({ F.recvSupport src (decodeSupportIds n q) with early := F.early.addSelfPending src }).resolveEarly src
+  | [0, 14] => { F with lock := (F.lock.addMarkPending src).resolveMark src }
+  | [0, 15] => ({ F with lock := F.lock.addCandBallotPending src }).resolveBallot src
+  | [0, 16] => ({ F with lock := F.lock.addCandVotePending src }).resolveVote src
+  | _ => F
 
 variable [ConsensusParticipant] [Byzantine.ConsensusCommittee]
 
@@ -1453,17 +1511,18 @@ def isValid (votes : List ConsensusVal) (v : ConsensusVal) : Bool :=
   let e := ConsensusValSerial.encode v
   votes.any fun w => bytesEqual (ConsensusValSerial.encode w) e
 
-/-- The participants supporting the input `v` of `j`. -/
-def Fast.supporters (j : ℕ) (v : ConsensusVal) (F : Fast) : List ℕ :=
-  let t := tag (ConsensusValSerial.encode v)
-  participants.filter fun n => F.supMsgs.any fun m =>
-    decide (m.1 = n) && decide (m.2.1 = j) && decide (m.2.2 = t)
+/-- The participants supporting the input of `j` via a positive vote, ballot view, or support. -/
+def Fast.supporters (j : ℕ) (F : Fast) : List ℕ :=
+  participants.filter fun n =>
+    (F.voteMsgs.any fun m => decide (m.1 = n) && m.2.isSome) ||
+    (F.grp.ballotMsgs.any fun m => decide (m.1 = n) && inNats j m.2.1) ||
+    F.supMsgs.any fun m => decide (m.1 = n) && decide (m.2 = j)
 
 /-- The inputs supported by a quorum and valid at the node, with the number of supporters. -/
 def Fast.cands (votes : List ConsensusVal) (F : Fast) : List (ℕ × ConsensusVal × ℕ) :=
   participants.filterMap fun j =>
     (F.inMsgs.find? fun m => decide (m.1 = j)).bind fun m =>
-      let sup := F.supporters j m.2
+      let sup := F.supporters j
       if isQuorumB sup && isValid votes m.2 then some (j, m.2, sup.length) else none
 
 /-- Once the inputs of a quorum of nodes are candidates, the one with most supporters, the first one
@@ -1492,13 +1551,13 @@ def Fast.voters (p : Option ConsensusVal → Bool) (F : Fast) : List ℕ :=
 /-- The node `nid` has received its own support for all the inputs it has supported: it has handled
 everything that had arrived when it supported the last one. -/
 def Fast.flushed (nid : ℕ) (F : Fast) : Bool :=
-  F.supSent.all fun j => F.supMsgs.any fun m => decide (m.1 = nid) && decide (m.2.1 = j)
+  F.supSent.all fun j => F.supMsgs.any fun m => decide (m.1 = nid) && decide (m.2 = j)
 
 /-- The node has the valid inputs of a quorum. -/
 def Fast.ready (votes : List ConsensusVal) (F : Fast) : Bool :=
   isQuorumB ((F.inMsgs.filter fun m => isValid votes m.2).map Prod.fst)
 
-/-- Cast the vote: for the validated first participant when at most one other input is missing; a
+/-- Cast the vote: for the first input once the inputs of all participants are there and valid; a
 blank vote if the node has the valid inputs of a quorum and either its support has come back to it or an
 input of every participant is recorded, or if it has the TRO output of round `0`. -/
 def Fast.castVote (nid : ℕ) (votes : List ConsensusVal) (tro : Bool) (F : Fast) : Fast × List ByteString :=
@@ -1613,8 +1672,8 @@ def Group.open (G : Group) : List Ballot :=
   (G.stateMsgs.filterMap Prod.snd).filter fun b =>
     isQuorumB b.1 && !isWeakQuorumB ((G.states fun o => !isCommitTo b o).filter fun j => inNats j b.1)
 
-/-- A quorum matching our vote makes the preference stable. Otherwise wait for the
-votes of all known supporters before ranking. Both paths require the group clearance. -/
+/-- Choose once the votes of a quorum are there, and those of all nodes that have supported an
+input. -/
 def Fast.choose (nid : ℕ) (votes : List ConsensusVal) (F : Fast) : Fast :=
   match F.pick, F.vote with
   | none, some o =>
@@ -1654,20 +1713,37 @@ def Lock.unanimous (L : Lock) : Option ConsensusVal :=
   (L.candMsgs.map Prod.snd).find? fun v => participants.all fun n =>
     L.candMsgs.any fun m => decide (m.1 = n) && isVoteFor v (some m.2)
 
-/-- Send the candidate `o`, if there is one and none was sent. -/
-def Lock.sendCand (o : Option ConsensusVal) (L : Lock) : Lock × List ByteString :=
+/-- Wire encoding mode for a newly recorded candidate. -/
+inductive CandMode where
+  | skip
+  | full
+  | fromBallot
+  | fromVote
+  deriving DecidableEq
+
+/-- Record the candidate `o`, emitting the selected compact or full payload. -/
+def Lock.sendCand (o : Option ConsensusVal) (mode : CandMode) (L : Lock) : Lock × List ByteString :=
   match L.cand, o with
-  | none, some v => ({ L with cand := some v }, [encodeCand v])
+  | none, some v =>
+    let msgs := match mode with
+      | .skip => []
+      | .full => [encodeCand v]
+      | .fromBallot => [encodeCandBallot]
+      | .fromVote => [encodeCandVote]
+    ({ L with cand := some v }, msgs)
   | _, _ => (L, [])
 
-/-- Send the mark: a value that is the candidate of a quorum; none if the node has the TRO output of
-round `0` and the candidates of a quorum, but no such value. -/
+/-- Send the mark: a value that is the candidate of a quorum (compact `[0, 14]` when matching the
+sender's own candidate); none if the node has the TRO output of round `0` and the candidates of a
+quorum, but no such value. -/
 def Lock.sendMark (tro : Bool) (L : Lock) : Lock × List ByteString :=
   match L.mark with
   | some _ => (L, [])
   | none =>
     match (L.candMsgs.map Prod.snd).find? fun v => isQuorumB (L.cands fun w => isVoteFor v (some w)) with
-    | some v => ({ L with mark := some (some v) }, [encodeMark (some v)])
+    | some v =>
+      let msg := if L.cand.any (fun w => isVoteFor v (some w)) then encodeMarkSelf else encodeMark (some v)
+      ({ L with mark := some (some v) }, [msg])
     | none =>
       if tro && isQuorumB (L.cands fun _ => true) then
         ({ L with mark := some none }, [encodeMark none])
@@ -1701,39 +1777,33 @@ def Lock.close (L : Lock) : Lock :=
   | none => { L with value := L.choice }
 
 /-- The step of the lock at a send, with the candidate `o`. -/
-def Lock.send (o : Option ConsensusVal) (tro : Bool) (L : Lock) : Lock × List ByteString :=
-  (((L.sendCand o).1.sendMark tro).1.close, (L.sendCand o).2 ++ ((L.sendCand o).1.sendMark tro).2)
+def Lock.send (o : Option ConsensusVal) (mode : CandMode) (tro : Bool) (L : Lock) :
+    Lock × List ByteString :=
+  (((L.sendCand o mode).1.sendMark tro).1.close,
+    (L.sendCand o mode).2 ++ ((L.sendCand o mode).1.sendMark tro).2)
 
 /-- The value known to be decided from the votes, the group decision, the candidates or the marks. -/
 def Fast.decided (F : Fast) : Option ConsensusVal :=
   F.early.unanimous <|> F.unanimous <|> (F.grp.decided.map Prod.snd <|> (F.lock.unanimous <|> F.lock.decided))
 
 /-- The message carrying the input of the node, if it has one and has not sent it. -/
-def Fast.sendInput (nid : ℕ) (votes : List ConsensusVal) (proposal : Option ConsensusVal) (F : Fast) :
-    Fast × List ByteString :=
+def Fast.sendInput (proposal : Option ConsensusVal) (F : Fast) : Fast × List ByteString :=
   match F.inSent, proposal with
-  | false, some v =>
-    if decide (participants.head? = some nid) && isValid votes v && F.vote.isNone &&
-        F.lock.cand.isNone && F.early.own.isNone && !inNats nid (F.inMsgs.map Prod.fst) then
-      ({ F with
-          inSent := true
-          inMsgs := F.inMsgs ++ [(nid, v)]
-          early := { F.early with own := some (some v) } }, [encodeInputE v])
-    else ({ F with inSent := true }, [encodeInput v])
+  | false, some v => ({ F with inSent := true }, [encodeInput v])
   | _, _ => (F, [])
 
-/-- The message supporting the valid inputs not supported yet. The node starts with two
-inputs, or with those of a quorum, and then waits each time for its previous message. Starting early
-lets the other nodes handle this message before the votes arrive. -/
+/-- Announce support once, starting early once two valid inputs or a quorum are available,
+carrying the early vote and proposer identifiers only. The first participant uses the compact
+`encodeEarlySelf` payload because its early vote matches its own already-broadcast input. -/
 def Fast.sendSupport (nid : ℕ) (votes : List ConsensusVal) (F : Fast) : Fast × List ByteString :=
-  let new := F.inMsgs.filter fun m => !inNats m.1 F.supSent && isValid votes m.2
-  if !new.isEmpty && F.flushed nid && (!F.supSent.isEmpty ||
-      (decide (2 ≤ new.length) && !decide (participants.head? = some nid)) || F.ready votes) then
-    if F.supSent.isEmpty && F.early.own.isNone then
-      let o := if F.vote.isNone && F.lock.cand.isNone then
-        (new.find? fun m => decide (participants.head? = some m.1)).map Prod.snd else none
-      ({ F with supSent := new.map Prod.fst, early := { F.early with own := some o } }, [encodeEarly o new])
-    else ({ F with supSent := new.map Prod.fst ++ F.supSent }, [encodeSupport new])
+  let valid := F.inMsgs.filter fun m => isValid votes m.2
+  if !valid.isEmpty && F.supSent.isEmpty && (decide (2 ≤ valid.length) || F.ready votes) then
+    let o := if F.vote.isNone && F.lock.cand.isNone then
+      (valid.find? fun m => decide (participants.head? = some m.1)).map Prod.snd else none
+    let msg := match o with
+      | some _ => if decide (participants.head? = some nid) then encodeEarlySelf valid else encodeEarly o valid
+      | none => encodeEarly none valid
+    ({ F with supSent := valid.map Prod.fst, early := { F.early with own := some o } }, [msg])
   else (F, [])
 
 /-- The value that the node takes from the TRO output of round `0`: the value it has voted for, if there
@@ -1765,44 +1835,33 @@ def Node.candInput (s : Node) : Option ConsensusVal :=
         else none
     else none
 
-/-- The node `nid` has received its own state, if it has committed to a ballot. -/
-def Group.settled (nid : ℕ) (G : Group) : Bool :=
-  match G.state with
-  | some (some _) => G.stateMsgs.any fun m => decide (m.1 = nid)
-  | _ => true
-
-/-- The candidate that the node `nid` sends. A node that has committed to a ballot sends it once its own
-state message has come back to it: the states of the other members then reach the receivers before
-this candidate. -/
-def Node.candOut (nid : ℕ) (s : Node) : Option ConsensusVal :=
-  if s.fast.grp.settled nid then s.candInput else none
-
-theorem Node.candOut_eq_some {nid : ℕ} {s : Node} {v : ConsensusVal} (h : s.candOut nid = some v) :
-    s.candInput = some v := by
-  unfold Node.candOut at h
-  split_ifs at h
-  exact h
-
-theorem Node.candOut_of_settled {nid : ℕ} {s : Node} (h : s.fast.grp.settled nid = true) :
-    s.candOut nid = s.candInput := by
-  simp [Node.candOut, h]
-
 /-- The step of the group decision at a send. -/
 def Fast.fix (tro : Bool) (F : Fast) : Fast :=
-  { F with grp := (F.grp.fix F.pick.isNone tro).1 }
+  { F with grp := (F.grp.fix (F.pick.isNone && F.lock.cand.isNone) tro).1 }
 
 /-- The step of the fast choice at a send: fix the state of the group decision, choose if possible, and
-send the new messages. -/
+send the new messages. When committed to a group ballot, `encodeState (some b)` already carries the
+candidate value `b.2`, so a separate `encodeCand` broadcast is omitted. -/
 def Node.fastSend (nid : ℕ) (s : Node) : Node × List ByteString :=
   let tro := (s.troOutputs.lookup 0).isSome
-  let p1 := ((s.fast.fix tro).choose nid s.validVotes).sendInput nid s.validVotes s.proposal
+  let p1 := ((s.fast.fix tro).choose nid s.validVotes).sendInput s.proposal
   let p2 := p1.1.castVote nid s.validVotes tro
   let p3 := p2.1.sendSupport nid s.validVotes
-  let p4 := p3.1.lock.send (Node.candOut nid { s with fast := p3.1 }) tro
+  let oCand := Node.candInput { s with fast := p3.1 }
+  let candMode :=
+    match p3.1.grp.state, oCand with
+    | some (some _), _ => CandMode.skip
+    | _, some v =>
+      if p3.1.grp.ballot.any (fun b => isVoteFor v (some b.2)) then CandMode.fromBallot
+      else if p3.1.vote.any (fun o => isVoteFor v o) then CandMode.fromVote
+      else CandMode.full
+    | _, none => CandMode.full
+  let p4 := p3.1.lock.send oCand candMode tro
   let w := if p3.1.vote.isSome && isQuorumB (p3.1.voters fun _ => true) && p3.1.wait < fallbackTicks
     then p3.1.wait + 1 else p3.1.wait
   ({ s with fast := { p3.1 with lock := p4.1, wait := w } },
-    p1.2 ++ p2.2 ++ p3.2 ++ (s.fast.grp.fix s.fast.pick.isNone tro).2 ++ p4.2)
+    p1.2 ++ p2.2 ++ p3.2 ++
+      (s.fast.grp.fix (s.fast.pick.isNone && s.fast.lock.cand.isNone) tro).2 ++ p4.2)
 
 /-- The round-service gate: the node has cast its round-zero vote, received votes from a quorum,
 and completed the optimistic fast-path window (`fallbackTicks`). All hold independently of RBC and TRO. -/
