@@ -84,7 +84,7 @@ theorem sendSupport_early_value {F : Fast} {nid : ℕ} {votes : List ConsensusVa
     F.vote = none ∧ v ∈ votes ∧ ∃ j, participants.head? = some j ∧ (j, v) ∈ F.inMsgs := by
   unfold sendSupport at h
   dsimp only at h
-  split_ifs at h with hsend hnovote
+  split_ifs at h with hsend hfirst hnovote
   all_goals first
     | exact False.elim (hold h)
     | (solve | cases h)
@@ -95,6 +95,8 @@ theorem sendSupport_early_value {F : Fast} {nid : ℕ} {votes : List ConsensusVa
        have hh := List.find?_some hf
        simp only [decide_eq_true_eq] at hh
        have hv := hm.2
+       rw [Bool.and_eq_true] at hv
+       have hv := hv.2
        simp only [isValid, List.any_eq_true, bytesEqual_eq, decide_eq_true_eq] at hv
        obtain ⟨w, hw, hwe⟩ := hv
        have hval : v ∈ votes := encode_inj_iff.1 hwe ▸ hw

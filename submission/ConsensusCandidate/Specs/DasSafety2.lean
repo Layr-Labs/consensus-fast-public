@@ -472,15 +472,13 @@ structure LockInv (st : (impl f).State) : Prop where
       ((((impl f).node st n).fast.lock.cand = some u ∨
         IsWeakQuorum (((impl f).node st n).fast.lock.For u)) ∧
       ∀ w, w ≠ u → IsQuorum (((impl f).node st n).fast.lock.Against w))
-  stateCand : ∀ n b, ((impl f).node st n).fast.grp.state = some (some b) →
-    ((impl f).node st n).fast.lock.cand = some b.2
 
 omit [ConsensusAssump] in
 theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : LockInv st := by
   induction hval with
   | init =>
     refine ⟨fun msg hm => ?_, fun n e h => ?_, fun msg hm => ?_, fun msg hm => ?_, fun n e h => ?_,
-      fun n v h => ?_, fun n v h => ?_, fun n v h => ?_, fun n b h => ?_⟩
+      fun n v h => ?_, fun n v h => ?_, fun n v h => ?_⟩
     all_goals first
       | simp [MvaImplWithRbcTro.sem, MvaImplWithRbcTro.init, MvaImplWithRBC.init,
           MvaImpl.init] at hm
@@ -489,7 +487,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
     have M := step_lock_mono hstep
     refine ⟨fun msg hm hh q hq => ?_, fun n e h hh => ?_, fun msg hm hh hq => ?_,
       fun msg hm hh q hq => ?_, fun n e h hh => ?_, fun n v h => ?_, fun n v h => ?_,
-      fun n v h => ?_, fun n b h => ?_⟩
+      fun n v h => ?_⟩
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, -, he⟩ | ⟨l, he⟩ |
           ⟨o, -, he⟩ | ⟨v, hv, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩ | ⟨o, -, he⟩ | ⟨o, l, -, he⟩
       · obtain ⟨v, h1, h2⟩ := ih.candSent msg hm hh q hq
@@ -519,25 +517,18 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
     · have hold : e ∈ ((impl f).node st n).fast.lock.candMsgs →
           ((impl f).node st' e.1).fast.lock.cand = some e.2 := fun h =>
         (M _).1 _ (ih.candRecv n e h hh)
-      rcases step_lock hstep n with e1 | ⟨-, ⟨-, _, e1⟩ | ⟨msg, hm, e1⟩⟩
+      rcases step_lock hstep n with e1 | ⟨-, ⟨-, e1⟩ | ⟨msg, hm, e1⟩⟩
       · rw [e1] at h
         exact hold h
-      · rw [e1, (Lock.send_fields _ _ _ _).1] at h
+      · rw [e1, (Lock.send_fields _ _ _).1] at h
         exact hold h
       · rw [e1] at h
-        rcases Lock.recv_candMsgs h with h | ⟨q, h1, h2, hd⟩ | ⟨q, b, h1, h2, hd, hv⟩
+        rcases Lock.recv_candMsgs h with h | ⟨q, h1, h2, hd⟩
         · exact hold h
         · obtain ⟨v, h3, rfl⟩ := ih.candSent msg hm (h1 ▸ hh) q h2
           rw [ConsensusValSerial.decode_encode] at hd
           rw [← hd, ← h1]
           exact (M _).1 _ h3
-        · have G0 := das_groupInv hv0
-          obtain ⟨c, h3, h4⟩ := G0.stateSent msg hm (h1 ▸ hh) q h2
-          have hlen := (G0.ballot _ _ (G0.commit _ _ h3).2.1).2.1
-          rw [h4, decodeBallot_encodeBallot hlen] at hd
-          cases hd
-          rw [← hv, ← h1]
-          exact (M _).1 _ (ih.stateCand _ _ h3)
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, -, he⟩ | ⟨l, he⟩ |
           ⟨o, -, he⟩ | ⟨v, -, he⟩ | ⟨o, ho, he⟩ | ⟨b, -, -, he⟩ | ⟨o, -, he⟩ | ⟨o, l, -, he⟩
       · exact (M _).2.1 _ (ih.blankSent msg hm hh hq)
@@ -596,10 +587,10 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
     · have hold : e ∈ ((impl f).node st n).fast.lock.markMsgs →
           ((impl f).node st' e.1).fast.lock.mark = some e.2 := fun h =>
         (M _).2.1 _ (ih.markRecv n e h hh)
-      rcases step_lock hstep n with e1 | ⟨-, ⟨-, _, e1⟩ | ⟨msg, hm, e1⟩⟩
+      rcases step_lock hstep n with e1 | ⟨-, ⟨-, e1⟩ | ⟨msg, hm, e1⟩⟩
       · rw [e1] at h
         exact hold h
-      · rw [e1, (Lock.send_fields _ _ _ _).2.1] at h
+      · rw [e1, (Lock.send_fields _ _ _).2.1] at h
         exact hold h
       · rw [e1] at h
         rcases Lock.recv_markMsgs h with h | ⟨h1, h2, hd⟩ | ⟨q, v, h1, h2, hd, hv⟩
@@ -635,7 +626,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
           · exact .inr (.inr ⟨fun w hw => ht.1 w
               (step_early_own_of_vote hstep (by rw [ht.2.1]; simp) hw),
               step_vote_mono hstep ht.2.1, htro ht.2.2⟩)
-      rcases step_lock hstep n with e1 | ⟨hn, ⟨e0, _, e1⟩ | ⟨msg, hm, e1⟩⟩
+      rcases step_lock hstep n with e1 | ⟨hn, ⟨e0, e1⟩ | ⟨msg, hm, e1⟩⟩
       · rw [e1] at h
         exact hold h
       · rw [e1] at h
@@ -644,7 +635,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
         · refine ⟨hn, ?_⟩
           unfold Node.CandFrom
           rw [e0]
-          rcases Node.candInput_spec h with h | h | h | h | ⟨h0, he | h | ⟨he, h1, h2⟩⟩
+          rcases Node.candInput_spec (Node.candOut_eq_some h) with h | h | h | h | ⟨h0, he | h | ⟨he, h1, h2⟩⟩
           · exact .inl h
           · exact .inr (.inl h)
           · exact .inr (.inr (.inl h))
@@ -662,19 +653,19 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
             cases o with
             | none => exact ho
             | some w => exact absurd ho (h1 w)
-      · rw [e1, (Lock.recv_fields _ _ _ _).1] at h
+      · rw [e1, (Lock.recv_fields _ _ _).1] at h
         exact hold h
     · have hold : IsQuorum (((impl f).node st n).fast.lock.For v) →
           IsQuorum (((impl f).node st' n).fast.lock.For v) := fun h =>
         is_quorum_superset h (Lock.cands_mono (M n).2.2.2.1 _)
-      rcases step_lock hstep n with e1 | ⟨hn, ⟨-, _, e1⟩ | ⟨msg, hm, e1⟩⟩
+      rcases step_lock hstep n with e1 | ⟨hn, ⟨-, e1⟩ | ⟨msg, hm, e1⟩⟩
       · rw [e1] at h
         exact hold (ih.mark n v h)
       · rw [e1] at h
         rcases Lock.send_mark h with h | h
         · exact hold (ih.mark n v h)
         · exact hold h
-      · rw [e1, (Lock.recv_fields _ _ _ _).2.1] at h
+      · rw [e1, (Lock.recv_fields _ _ _).2.1] at h
         exact hold (ih.mark n v h)
     · have hold : ((impl f).node st n).fast.lock.value = some v →
           ((impl f).node st' n).fast.lock.mark = some (some v) ∨
@@ -684,7 +675,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
         (ih.value n v h).imp ((M n).2.1 _) fun h =>
           ⟨h.1.imp ((M n).1 _) fun h => is_weak_quorum_superset h (Lock.cands_mono (M n).2.2.2.1 _),
             fun w hw => is_quorum_superset (h.2 w hw) (Lock.marks_mono (M n).2.2.2.2 _)⟩
-      rcases step_lock hstep n with e1 | ⟨hn, ⟨-, _, e1⟩ | ⟨msg, hm, e1⟩⟩
+      rcases step_lock hstep n with e1 | ⟨hn, ⟨-, e1⟩ | ⟨msg, hm, e1⟩⟩
       · rw [e1] at h
         exact hold h
       · rw [e1] at h
@@ -692,26 +683,8 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
         · exact hold h
         · rw [e1]
           exact Lock.choice_spec h
-      · rw [e1, (Lock.recv_fields _ _ _ _).2.2.1] at h
+      · rw [e1, (Lock.recv_fields _ _ _).2.2.1] at h
         exact hold h
-    · rcases step_fast hstep n with e1 | ⟨hn, e1 | ⟨msg, hm, e1⟩⟩
-      · rw [e1] at h ⊢
-        exact ih.stateCand n b h
-      · have h' := h
-        rw [e1, (Node.fastSend_fast _ _).2.2.2.2] at h'
-        rcases Group.fix_commit h' with h1 | ⟨hfree, -⟩
-        · exact (M n).1 _ (ih.stateCand n b h1)
-        · rw [Bool.and_eq_true, Option.isNone_iff_eq_none, Option.isNone_iff_eq_none] at hfree
-          have hc : (((impl f).node st n).fastSend n).1.candInput = some b.2 := by
-            unfold Node.candInput
-            have hst' : (((impl f).node st n).fastSend n).1.fast.grp.state = some (some b) := by
-              rw [← e1]; exact h
-            rw [hst']
-          rw [e1, (Node.fastSend_lock _ _).1, (Lock.send_fields _ _ _ _).2.2.1]
-          unfold Lock.sendCand
-          rw [hfree.2, hc]
-      · rw [e1, (handleMsg_grp_own _ _).2] at h
-        exact (M n).1 _ (ih.stateCand n b h)
 
 /-- The honest nodes that have marked a value have marked the same one. -/
 theorem das_mark_uniq {st : (impl f).State} (hval : (impl f).sem.ValidState st) {n n' : ℕ}
