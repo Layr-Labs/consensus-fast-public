@@ -98,7 +98,7 @@ inductive BrachaMsg
 
 namespace BrachaMsg
 
-def kind : BrachaMsg → UInt8
+def kind : BrachaMsg → ℕ
   | init .. => 0
   | echo .. => 1
   | ready .. => 2
@@ -109,7 +109,7 @@ def inst : BrachaMsg → RbcId
 def val : BrachaMsg → ByteString
   | init _ v | echo _ v | ready _ v => v
 
-def mk : UInt8 → RbcId → ByteString → Option BrachaMsg
+def mk : ℕ → RbcId → ByteString → Option BrachaMsg
   | 0, i, v => some (init i v)
   | 1, i, v => some (echo i v)
   | 2, i, v => some (ready i v)
@@ -118,20 +118,22 @@ def mk : UInt8 → RbcId → ByteString → Option BrachaMsg
 theorem mk_kind (m : BrachaMsg) : mk m.kind m.inst m.val = some m := by
   cases m <;> rfl
 
+/-- The low two bits select the phase. Only the instance tag needs a length:
+the value occupies the rest of this datagram. -/
 def encode (m : BrachaMsg) : ByteString :=
-  m.kind :: (encodeNat m.inst.1 ++ encodeBytes m.inst.2 ++ encodeBytes m.val)
+  encodeNat (4 * m.inst.1 + m.kind) ++ encodeBytes m.inst.2 ++ m.val
 
-def decode : ByteString → Option BrachaMsg
-  | [] => none
-  | k :: r =>
-    (decodeNat r).bind fun p1 => (decodeBytes p1.2).bind fun p2 =>
-      (decodeBytes p2.2).bind fun p3 => mk k (p1.1, p2.1) p3.1
+def decode (r : ByteString) : Option BrachaMsg :=
+  (decodeNat r).bind fun header =>
+    (decodeBytes header.2).bind fun body =>
+      mk (header.1 % 4) (header.1 / 4, body.1) body.2
 
 theorem decode_encode (m : BrachaMsg) : decode m.encode = some m := by
-  have := decodeBytes_encodeBytes m.val []
-  rw [List.append_nil] at this
-  simp [encode, decode, List.append_assoc, decodeNat_encodeNat, decodeBytes_encodeBytes, this,
-    mk_kind]
+  have hk : m.kind < 4 := by cases m <;> decide
+  have phase : (4 * m.inst.1 + m.kind) % 4 = m.kind := by omega
+  have sender : (4 * m.inst.1 + m.kind) / 4 = m.inst.1 := by omega
+  simp [encode, decode, List.append_assoc, decodeNat_encodeNat, decodeBytes_encodeBytes,
+    phase, sender, mk_kind]
 
 end BrachaMsg
 

@@ -199,23 +199,20 @@ section Serialization
 
 variable [ConsensusValSerial]
 
-/-- Byte serialization of the typed Rocq RBC value `(ConsensusVal × List ℕ)`. -/
+/-- The counted dealer list delimits itself. The proposal occupies the remaining bytes. -/
 def encodeRbcValue (p : ConsensusVal × List ℕ) : ByteString :=
-  encodeBytes (ConsensusValSerial.encode p.1) ++ encodeNatList p.2
+  encodeNatList p.2 ++ ConsensusValSerial.encode p.1
 
 /-- Decode a complete serialized RBC value. -/
 def decodeRbcValue (r : ByteString) : Option (ConsensusVal × List ℕ) :=
-  (decodeBytes r).bind fun p =>
-    (ConsensusValSerial.decode p.1).bind fun v =>
-      (decodeNatList p.2).bind fun q => if q.2 = [] then some (v, q.1) else none
+  (decodeNatList r).bind fun p =>
+    (ConsensusValSerial.decode p.2).map fun v => (v, p.1)
 
 theorem decodeRbcValue_encodeRbcValue (p : ConsensusVal × List ℕ) :
     decodeRbcValue (encodeRbcValue p) = some p := by
   obtain ⟨v, l⟩ := p
-  have hlist := decodeNatList_encodeNatList l []
-  simp only [List.append_nil] at hlist
-  simp [decodeRbcValue, encodeRbcValue, decodeBytes_encodeBytes,
-    ConsensusValSerial.decode_encode, hlist]
+  simp [decodeRbcValue, encodeRbcValue, decodeNatList_encodeNatList,
+    ConsensusValSerial.decode_encode]
 
 end Serialization
 
