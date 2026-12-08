@@ -236,9 +236,15 @@ omit [TroConfig] [ConsensusAssump] in
 theorem mem_rbcActivate_round {nid : ℕ} {s : Node} {i : RbcId} {b : UInt8} {r : ℕ}
     (h : i ∈ ((Das.impl f).rbcActivate nid s).2) (hi : decodeTag i.2 = some (b, r)) :
     r ≤ s.actRound := by
-  simp only [Das.impl, Node.rounds, List.mem_flatMap, List.mem_range, List.mem_cons,
+  simp only [Das.impl, List.mem_flatMap, List.mem_cons,
     List.not_mem_nil, or_false] at h
   obtain ⟨r', hr', s', -, rfl | rfl⟩ := h
+  all_goals
+    have hrange : r' < s.actRound + 1 := by
+      unfold Node.rounds at hr'
+      split at hr'
+      · exact List.mem_range.1 hr'
+      · simp at hr'
   · rw [decodeTag_rbc1Id] at hi
     cases hi
     omega

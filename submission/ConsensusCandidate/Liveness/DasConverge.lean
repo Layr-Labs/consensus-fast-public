@@ -848,8 +848,11 @@ theorem das_tro_act_round {st : (impl f).State} (hval : (impl f).sem.ValidState 
         rcases h with ⟨rfl, hr⟩ | h
         · refine .inr ?_
           rw [hn]
-          change r ∈ List.range _ at hr
-          exact Nat.lt_succ_iff.1 (List.mem_range.1 hr)
+          change r ∈ ((impl f).node st n).rounds at hr
+          unfold Node.rounds at hr
+          split at hr
+          · exact Nat.lt_succ_iff.1 (List.mem_range.1 hr)
+          · simp at hr
         · exact .inl h
       | troVote _ _ _ _ ht =>
         rw [ht, TroState.activations_voteAll] at h

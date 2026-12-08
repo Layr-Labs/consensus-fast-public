@@ -1258,9 +1258,10 @@ def Node.recvRbcOutput (i : RbcId) (p : ByteString) (s : Node) : Node :=
     else s
   | _, _ => s
 
-/-- The rounds the handlers act on, and whose RBC and TRO instances a node activates: the activated
-rounds `r ≤ actRound`. -/
-def Node.rounds (s : Node) : List ℕ := List.range (s.actRound + 1)
+/-- Service the activated rounds after casting the round-zero vote. The vote needs only valid
+inputs and self-delivered support, independently of RBC and TRO. -/
+def Node.rounds (s : Node) : List ℕ :=
+  if s.fast.vote.isSome then List.range (s.actRound + 1) else []
 
 /-- The payload of the message `<Activated, r>`. -/
 def encodeActivated (r : ℕ) : ByteString := encodeNat r
