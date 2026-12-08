@@ -110,11 +110,9 @@ theorem phase_decide_commit (hfair : FairNetworkTrace (Net f) m bigStep smallSte
   have hrst : (Net f).sem.Reachable s t := hr1.trans hst
   have hRt : r ≤ (dnode f t n).actRound :=
     le_trans (hR n hn1 hn2).1 (dnode_mono RT hv hrst n).2.2.2.1
-  have hgate : AllVoted f s := fun k hk1 hk2 =>
-    dnode_rbc2_vote RT hv (by rw [hall k n hk1 hk2 hn1 hn2]; simp)
   have hincl : ∀ j, j ∈ participants → nodeIsByz j = false → ∀ r' ≤ r,
       Node.ViewIncl r' (dnode f s j) (dnode f t n) := fun j hj1 hj2 r' hr' =>
-    (hA r hgate (fun k hk1 hk2 => (hR k hk1 hk2).1) j n hj1 hj2 hn1 hn2 r' hr').trans
+    (hA r (fun k hk1 hk2 => (hR k hk1 hk2).1) j n hj1 hj2 hn1 hn2 r' hr').trans
       ((dnode_mono RT hv1 hst n).2.1 r')
   have htr : ∀ j, j ∈ participants → nodeIsByz j = false → ∀ r' ≤ r,
       Node.Follows ((dnode f s j).decision r') ((dnode f t n).decideAll.decision r') :=
@@ -302,7 +300,7 @@ theorem stage_round (hcore : coreSize = 2 * f + 1)
           · obtain rfl : ρ' = ρ := by omega
             exact hdone.reach RT hv3 hr2)
       c3 (phase_advance RT hfair)
-    have e : lockDelay bigStep smallStep + (smallStep + 3 * (bigStep + smallStep)) +
+    have e : smallStep + 3 * (bigStep + smallStep) +
         (smallStep + 3 * (bigStep + smallStep) + smallStep) + poDelay bigStep smallStep voteDelay +
         smallStep = rsDelay bigStep smallStep voteDelay := rfl
     rw [e] at c4
@@ -357,7 +355,7 @@ theorem stage_catch (hcore : coreSize = 2 * f + 1)
       (cuDelay bigStep smallStep voteDelay) := by
   let Dec : (Net f).State → Prop := fun s => ∀ n, n ∈ participants → nodeIsByz n = false →
     ∀ ρ', ρ = ρ' + 1 → ∀ ρ'' ≤ ρ', (dnode f s n).decision ρ'' ≠ .undecided
-  have cact := bounded_eventual_imp hfair.sgt (B := fun s s1 => AllProp f s →
+  have c1 := bounded_eventual_imp hfair.sgt (B := fun s s1 => AllProp f s →
       (∃ k, k ∈ participants ∧ nodeIsByz k = false ∧ (dnode f s k).troOutputs.lookup ρ ≠ none) →
       (∀ n, n ∈ participants → nodeIsByz n = false → ρ ≤ (dnode f s1 n).actRound) ∧
       ∃ p, p ∈ participants ∧ nodeIsByz p = false ∧ ∀ ρ', ρ = ρ' + 1 → ∀ ρ'' ≤ ρ',
@@ -370,29 +368,16 @@ theorem stage_catch (hcore : coreSize = 2 * f + 1)
         p, hp1, hp2, fun ρ' hρ ρ'' hle => (dnode_mono RT hv hr p).2.2.2.2.2.1 ρ''
           ((dnode_ok RT hv p).decided_le (hp4 ρ' hρ) hle)⟩)
     (phase_act RT hfair)
-  have c1 := bounded_eventual_bounded_eventual hfair.sgt
-    (C := fun s s1 => AllProp f s →
-      (∃ k, k ∈ participants ∧ nodeIsByz k = false ∧ (dnode f s k).troOutputs.lookup ρ ≠ none) →
-      AllVoted f s1 ∧
-      (∀ n, n ∈ participants → nodeIsByz n = false → ρ ≤ (dnode f s1 n).actRound) ∧
-      ∃ p, p ∈ participants ∧ nodeIsByz p = false ∧ ∀ ρ', ρ = ρ' + 1 → ∀ ρ'' ≤ ρ',
-        (dnode f s1 p).decision ρ'' ≠ .undecided)
-    (fun s s0 s1 hv hr0 hr1 hA hB hp hk => by
-      have hv0 := valid_reach_valid hv hr0
-      refine ⟨(hA hp).reach RT hv0 hr1, hB (hp.reach RT hv hr0) ?_⟩
-      obtain ⟨k, hk1, hk2, hout⟩ := hk
-      exact ⟨k, hk1, hk2, dnode_tro_mono RT hv hr0 hout⟩)
-    (phase_bootstrap RT hfair hmva) cact
   have c2 := bounded_eventual_bounded_eventual hfair.sgt
     (C := fun s s2 => AllProp f s →
       (∃ k, k ∈ participants ∧ nodeIsByz k = false ∧ (dnode f s k).troOutputs.lookup ρ ≠ none) →
       (∀ n, n ∈ participants → nodeIsByz n = false → ρ ≤ (dnode f s2 n).actRound) ∧ Dec s2)
     (fun s s1 s2 hv hr1 hr2 hA hB hp hk => by
-      obtain ⟨hgate, hact, p, hp1, hp2, hdec⟩ := hA hp hk
+      obtain ⟨hact, p, hp1, hp2, hdec⟩ := hA hp hk
       have hv1 := valid_reach_valid hv hr1
       refine ⟨fun n hn1 hn2 => le_trans (hact n hn1 hn2) (dnode_mono RT hv1 hr2 n).2.2.2.1,
         fun n hn1 hn2 ρ' hρ ρ'' hle => ?_⟩
-      exact (hB (ρ - 1) hgate (fun k hk1 hk2 => le_trans (Nat.sub_le ρ 1) (hact k hk1 hk2)) p n hp1
+      exact (hB (ρ - 1) (fun k hk1 hk2 => le_trans (Nat.sub_le ρ 1) (hact k hk1 hk2)) p n hp1
         hp2 hn1 hn2 ρ'' (by omega)).ne_undecided (hdec ρ' hρ ρ'' hle))
     c1 (phase_follows RT hfair hsim)
   have c3 := bounded_eventual_bounded_eventual hfair.sgt
@@ -970,20 +955,18 @@ theorem das_window (hcore : coreSize = 2 * f + 1) (hrecons : ∀ q, IsQuorum q �
     exact ⟨n, ρ, x', h1, h2, by rw [← chain_dnode hc']; exact h3⟩
 
 include hfair sgtW hrefW sgtX hrefX sgtJ hrefJ hmva in
-/-- Termination at the level of Das (`phase_term`): after all honest nodes have proposed, an
-honest commitment leads to every honest return within `termDelay`. -/
+/-- Termination at the level of Das (`phase_term`): once an honest node has committed, every honest
+node returns within `termDelay`. -/
 theorem das_term :
-    BoundedEventual mJ (fun st st' =>
-      (∀ n, n ∈ participants → nodeIsByz n = false → ((impl f).node st n).proposal ≠ none) →
-      CommJ f st →
+    BoundedEventual mJ (fun st st' => CommJ f st →
       ∀ n, n ∈ participants → nodeIsByz n = false → ((impl f).node st' n).returned = true)
       (termDelay bigStep smallStep voteDelay) := by
   obtain ⟨href, -, hmva'⟩ := das_refs RT hfair sgtW hrefW sgtX hrefX sgtJ hrefJ hmva
   refine bounded_eventual_refine hfair.sgt sgtJ href ?_
     (phase_term RT hfair (always_of_sgt_refinement hrefW) hmva')
-  intro s s' sJ sJ' _ _ hA _ _ ⟨sX, σ, hc⟩ ⟨sX', σ', hc'⟩ hp ⟨n0, ρ, x, h1, h2, h3⟩ n hn1 hn2
+  intro s s' sJ sJ' _ _ hA _ _ ⟨sX, σ, hc⟩ ⟨sX', σ', hc'⟩ ⟨n0, ρ, x, h1, h2, h3⟩ n hn1 hn2
   rw [← chain_dnode hc']
-  exact hA (fun k hk1 hk2 => by rw [chain_dnode hc]; exact hp k hk1 hk2) ⟨n0, ρ, x, h1, h2, by rw [chain_dnode hc]; exact h3⟩ n hn1 hn2
+  exact hA ⟨n0, ρ, x, h1, h2, by rw [chain_dnode hc]; exact h3⟩ n hn1 hn2
 
 include hRT hfair sgtW hrefW sgtX hrefX sgtJ hrefJ hmva in
 /-- Probabilistic commitment of Das (`das_prob_termination`). If every honest node has proposed,
@@ -1032,11 +1015,7 @@ theorem das_prob_return (hcore : coreSize = 2 * f + 1)
       (1 - (1 - dasHopeInit) ^ k) (dasProbDelay bigStep smallStep voteDelay k) := by
   rw [← ind_list_at_least_t_true_lower_bound_one]
   exact bounded_prob_eventual_bounded_eventual sgtJ
-    (fun s s1 s2 hv hr1 hr2 hA hB hp => hB
-      (fun n hn1 hn2 => by
-        rw [← das_propose_mono hr1 n (hp n hn1 hn2)]
-        exact hp n hn1 hn2)
-      (hA hp))
+    (fun _ _ _ _ _ _ hA hB hp => hB (hA hp))
     (das_prob_commit RT hRT hfair sgtW hrefW sgtX hrefX sgtJ hrefJ hmva hcore hrecons k)
     (das_term RT hfair sgtW hrefW sgtX hrefX sgtJ hrefJ hmva)
 
