@@ -68,17 +68,23 @@ theorem Node.handleMsg_wait (msg : Message) (s : Node) :
       · rfl
     · rfl
     · split
+      · show (Fast.recvInput _ _ _).wait = _
+        unfold Fast.recvInput; split_ifs <;> rfl
+      · rfl
+    · split
       · split <;> rfl
       · rfl
     · rfl
     · split <;> rfl
     · rfl
 
-omit [ConsensusParticipant] [ConsensusCommittee] [ConsensusNodeAssump]
+omit [ConsensusCommittee] [ConsensusNodeAssump]
   [ConsensusAssump] [AsksConfig] [TroConfig] [StandardConfig f] in
-theorem Fast.sendInput_wait (p : Option ConsensusVal) (F : Fast) :
-    (F.sendInput p).1.wait = F.wait := by
-  unfold Fast.sendInput; split <;> rfl
+theorem Fast.sendInput_wait (nid : ℕ) (votes : List ConsensusVal) (p : Option ConsensusVal) (F : Fast) :
+    (F.sendInput nid votes p).1.wait = F.wait := by
+  unfold Fast.sendInput; split
+  · split_ifs <;> rfl
+  · rfl
 
 omit [ConsensusNodeAssump] [ConsensusAssump] [AsksConfig] [TroConfig] [StandardConfig f] in
 theorem Fast.choose_wait (nid : ℕ) (votes : List ConsensusVal) (F : Fast) :
@@ -105,7 +111,7 @@ theorem Fast.sendSupport_wait (nid : ℕ) (votes : List ConsensusVal) (F : Fast)
 
 omit [ConsensusNodeAssump] [ConsensusAssump] [AsksConfig] [TroConfig] [StandardConfig f] in
 theorem Node.fastSend_preWait (nid : ℕ) (s : Node) :
-    (((((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput s.proposal).1.castVote
+    (((((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput nid s.validVotes s.proposal).1.castVote
       nid s.validVotes (s.troOutputs.lookup 0).isSome).1.sendSupport nid s.validVotes).1.wait = s.fast.wait := by
   rw [Fast.sendSupport_wait, Fast.castVote_wait, Fast.sendInput_wait, Fast.choose_wait]
   rfl

@@ -1293,6 +1293,9 @@ theorem decodeActivated_encodeActivated (r : ℕ) : decodeActivated (encodeActiv
 /-- The payload carrying the sender's input. -/
 def encodeInput (v : ConsensusVal) : ByteString := 0 :: 1 :: ConsensusValSerial.encode v
 
+/-- The payload carrying the sender's input together with its early vote for it. -/
+def encodeInputE (v : ConsensusVal) : ByteString := 0 :: 13 :: ConsensusValSerial.encode v
+
 /-- The inputs `l`, as `(proposer, tag of the value)`, one after the other. -/
 def encodeInputs (l : List (ℕ × ConsensusVal)) : ByteString :=
   l.flatMap fun m => encodeNat m.1 ++ encodeNat (tag (ConsensusValSerial.encode m.2))
@@ -1424,6 +1427,10 @@ def Fast.recv (n src : ℕ) (p : ByteString) (F : Fast) : Fast :=
     | some b => { F.recvVote src none with grp := F.grp.recvBallot src b }
     | none => F
   | 0 :: 12 :: q => { F.recvSupport src (decodeInputs n q) with early := F.early.recv src none }
+  | 0 :: 13 :: q =>
+    match ConsensusValSerial.decode q with
+    | some v => { F.recvInput src v with early := F.early.recv src (some v) }
+    | none => F
   | 0 :: 11 :: q =>
     match decodeNat q with
     | some (len, q') =>
@@ -1702,9 +1709,17 @@ def Fast.decided (F : Fast) : Option ConsensusVal :=
   F.early.unanimous <|> F.unanimous <|> (F.grp.decided.map Prod.snd <|> (F.lock.unanimous <|> F.lock.decided))
 
 /-- The message carrying the input of the node, if it has one and has not sent it. -/
-def Fast.sendInput (proposal : Option ConsensusVal) (F : Fast) : Fast × List ByteString :=
+def Fast.sendInput (nid : ℕ) (votes : List ConsensusVal) (proposal : Option ConsensusVal) (F : Fast) :
+    Fast × List ByteString :=
   match F.inSent, proposal with
-  | false, some v => ({ F with inSent := true }, [encodeInput v])
+  | false, some v =>
+    if decide (participants.head? = some nid) && isValid votes v && F.vote.isNone &&
+        F.lock.cand.isNone && F.early.own.isNone && !inNats nid (F.inMsgs.map Prod.fst) then
+      ({ F with
+          inSent := true
+          inMsgs := F.inMsgs ++ [(nid, v)]
+          early := { F.early with own := some (some v) } }, [encodeInputE v])
+    else ({ F with inSent := true }, [encodeInput v])
   | _, _ => (F, [])
 
 /-- The message supporting the valid inputs not supported yet. The node starts with two
@@ -1712,8 +1727,9 @@ inputs, or with those of a quorum, and then waits each time for its previous mes
 lets the other nodes handle this message before the votes arrive. -/
 def Fast.sendSupport (nid : ℕ) (votes : List ConsensusVal) (F : Fast) : Fast × List ByteString :=
   let new := F.inMsgs.filter fun m => !inNats m.1 F.supSent && isValid votes m.2
-  if !new.isEmpty && F.flushed nid && (!F.supSent.isEmpty || decide (2 ≤ new.length) || F.ready votes) then
-    if F.supSent.isEmpty then
+  if !new.isEmpty && F.flushed nid && (!F.supSent.isEmpty ||
+      (decide (2 ≤ new.length) && !decide (participants.head? = some nid)) || F.ready votes) then
+    if F.supSent.isEmpty && F.early.own.isNone then
       let o := if F.vote.isNone && F.lock.cand.isNone then
         (new.find? fun m => decide (participants.head? = some m.1)).map Prod.snd else none
       ({ F with supSent := new.map Prod.fst, early := { F.early with own := some o } }, [encodeEarly o new])
@@ -1779,7 +1795,7 @@ def Fast.fix (tro : Bool) (F : Fast) : Fast :=
 send the new messages. -/
 def Node.fastSend (nid : ℕ) (s : Node) : Node × List ByteString :=
   let tro := (s.troOutputs.lookup 0).isSome
-  let p1 := ((s.fast.fix tro).choose nid s.validVotes).sendInput s.proposal
+  let p1 := ((s.fast.fix tro).choose nid s.validVotes).sendInput nid s.validVotes s.proposal
   let p2 := p1.1.castVote nid s.validVotes tro
   let p3 := p2.1.sendSupport nid s.validVotes
   let p4 := p3.1.lock.send (Node.candOut nid { s with fast := p3.1 }) tro

@@ -74,7 +74,7 @@ theorem das_input_senders_nodup {st : (impl f).State} (hv : (impl f).sem.ValidSt
     · rw [e]
       exact ih
     · rw [e, (Node.fastSend_fast _ _).1]
-      exact ih
+      exact Fast.sendInput_unique _ _ _ _ (by rw [Fast.choose_fields]; exact ih)
     · rw [e]
       exact Node.handleMsg_nodup msg _ ih
 
@@ -84,11 +84,19 @@ theorem das_input_senders_part {st : (impl f).State} (hv : (impl f).sem.ValidSta
   induction hv with
   | init => simp [node_init, Node.init]
   | @step st st' hv hstep ih =>
-    rcases step_fast hstep n with e | ⟨-, e | ⟨msg, hm, e⟩⟩
+    rcases step_fast hstep n with e | ⟨hn, e | ⟨msg, hm, e⟩⟩
     · rw [e]
       exact ih
     · rw [e, (Node.fastSend_fast _ _).1]
-      exact ih
+      rcases (Node.sendInput_choose_vote n _).2.1 with hI | ⟨v, -, -, hI⟩ <;> rw [hI]
+      · exact ih
+      · intro k hk
+        rw [List.map_append, List.mem_append] at hk
+        rcases hk with hk | hk
+        · exact ih hk
+        · simp only [List.map_cons, List.map_nil, List.mem_singleton] at hk
+          subst hk
+          exact hn
     · rw [e]
       intro k hk
       obtain ⟨m, hm', rfl⟩ := List.mem_map.1 hk
@@ -116,6 +124,8 @@ theorem das_bootstrap_step {st st' : (impl f).State} (hstep : (impl f).sem.step 
   · rw [e]
     refine ⟨Node.fastSend_inSent_mono n _, ?_, ?_, Node.fastSend_supSent_mono n _⟩
     · rw [(Node.fastSend_fast _ _).1]
+      exact List.Subset.trans (by rw [Fast.choose_fields]; exact List.Subset.refl _)
+        (Fast.sendInput_inMsgs_sub _ _ _ _)
     · rw [(Node.fastSend_bootstrap_fields _ _).2.1]
   · rw [e]
     have hb := Node.handleMsg_bootstrap msg ((impl f).node st n)

@@ -54,17 +54,34 @@ theorem recvInput_nodup (src : ℕ) (v : ConsensusVal) (F : Fast)
     exact List.nodup_append.2 ⟨h, List.nodup_singleton _,
       by simpa using fun a ha (he : a = src) => hs ((inNats_iff _ _).2 (he ▸ ha))⟩
 
-/-- A send with a proposal records that its input has been sent. -/
-theorem sendInput_inSent (F : Fast) {o : Option ConsensusVal} (ho : o ≠ none) :
-    (F.sendInput o).1.inSent = true := by
-  obtain ⟨v, rfl⟩ := Option.ne_none_iff_exists'.1 ho
-  cases h : F.inSent <;> simp [sendInput, h]
-
-/-- A newly sent input is included in the outgoing messages. -/
-theorem sendInput_emits (F : Fast) {v : ConsensusVal} (hs : F.inSent = false) :
-    encodeInput v ∈ (F.sendInput (some v)).2 := by simp [sendInput, hs]
-
 variable [ConsensusParticipant] [ConsensusCommittee]
+
+/-- A send with a proposal records that its input has been sent. -/
+theorem sendInput_inSent (F : Fast) (nid : ℕ) (votes : List ConsensusVal) {o : Option ConsensusVal}
+    (ho : o ≠ none) : (F.sendInput nid votes o).1.inSent = true := by
+  obtain ⟨v, rfl⟩ := Option.ne_none_iff_exists'.1 ho
+  unfold sendInput
+  split
+  · split_ifs <;> rfl
+  · next h => simp_all
+
+/-- A newly sent input is included in the outgoing messages, in one of its two forms. -/
+theorem sendInput_emits (F : Fast) (nid : ℕ) (votes : List ConsensusVal) {v : ConsensusVal}
+    (hs : F.inSent = false) :
+    encodeInput v ∈ (F.sendInput nid votes (some v)).2 ∨
+      encodeInputE v ∈ (F.sendInput nid votes (some v)).2 := by
+  unfold sendInput
+  rw [hs]
+  dsimp only
+  split_ifs <;> simp
+
+/-- More recorded inputs keep a node ready. -/
+theorem ready_mono {F G : Fast} {votes : List ConsensusVal} (h : F.inMsgs ⊆ G.inMsgs)
+    (hr : F.ready votes = true) : G.ready votes = true := by
+  simp only [ready, isQuorumB_eq, decide_eq_true_eq] at hr ⊢
+  refine is_quorum_superset hr fun j hj => ?_
+  obtain ⟨m, hm, rfl⟩ := List.mem_map.1 hj
+  exact List.mem_map.2 ⟨m, List.mem_filter.2 ⟨h (List.mem_filter.1 hm).1, (List.mem_filter.1 hm).2⟩, rfl⟩
 
 /-- Valid inputs of a quorum and flushed support suffice to cast a vote. -/
 theorem castVote_ready {F : Fast} {nid : ℕ} {votes : List ConsensusVal} {tro : Bool}
@@ -90,8 +107,7 @@ theorem sendSupport_subset (F : Fast) (nid : ℕ) (votes : List ConsensusVal) :
   all_goals first
     | exact List.Subset.refl _
     | exact List.subset_append_right _ _
-    | (have hnil : F.supSent = [] := by
-         simpa using (show F.supSent.isEmpty = true from by assumption)
+    | (have hnil : F.supSent = [] := by simp_all
        simp [hnil])
 
 /-- An unflushed support message prevents the support set from changing. -/
@@ -121,7 +137,7 @@ theorem sendSupport_ready (F : Fast) (nid : ℕ) (votes : List ConsensusVal)
     simp only [hn]
     simp only [hf, hr, he, Bool.or_true, Bool.and_true, Bool.not_false, ite_true,
       hs, List.isEmpty_nil]
-    exact fun h => hne (List.map_eq_nil_iff.1 h)
+    split_ifs <;> intro h <;> simp only [List.map_eq_nil_iff, List.append_nil] at h <;> exact hne h
   · exact fun h => hs (List.subset_nil.1 (h ▸ sendSupport_subset F nid votes))
 
 /-- With the valid inputs of a quorum, a send that does not vote cannot extend the support. -/
@@ -151,9 +167,10 @@ theorem sendSupport_first (F : Fast) (nid : ℕ) (votes : List ConsensusVal)
   split_ifs at hn ⊢ with h hfirst hv
   all_goals first
     | exact False.elim (hn hs)
-    | (solve | simp [hs] at hfirst)
     | exact ⟨l, encodeEarly o l, Or.inr ⟨o, rfl⟩,
         by dsimp only [o, l]; simp [hv], rfl,
+        fun e he => (List.mem_filter.1 he).1⟩
+    | exact ⟨l, encodeSupport l, Or.inl rfl, by simp [l], by simp [l, hs],
         fun e he => (List.mem_filter.1 he).1⟩
 
 /-- Each newly supported sender occurs in the emitted support message, a filter of the inputs. -/
@@ -219,6 +236,12 @@ theorem handleMsg_bootstrap (msg : Message) (s : Node) :
       · exact ⟨rfl, rfl, List.Subset.refl _, List.Subset.refl _⟩
     · exact ⟨rfl, rfl, List.Subset.refl _, List.subset_append_right _ _⟩
     · split
+      · exact ⟨by unfold Fast.recvInput; split_ifs <;> rfl,
+          by unfold Fast.recvInput; split_ifs <;> rfl,
+          (Fast.recvInput_bootstrap _ _ _).1,
+          by unfold Fast.recvInput; split_ifs <;> exact List.Subset.refl _⟩
+      · exact ⟨rfl, rfl, List.Subset.refl _, List.Subset.refl _⟩
+    · split
       · split
         · exact ⟨rfl, rfl, List.Subset.refl _, List.subset_append_right _ _⟩
         · exact ⟨rfl, rfl, List.Subset.refl _, List.Subset.refl _⟩
@@ -253,6 +276,9 @@ theorem handleMsg_nodup (msg : Message) (s : Node)
       · exact h
     · exact h
     · split
+      · exact Fast.recvInput_nodup _ _ _ h
+      · exact h
+    · split
       · split <;> exact h
       · exact h
     · exact h
@@ -266,14 +292,22 @@ theorem handleMsg_input_part (msg : Message) (s : Node)
   intro e he
   rcases handleMsg_inMsgs he with he | ⟨q, hmsg, -⟩
   · exact h e he
-  · have hfst := congrArg Prod.fst hmsg
-    exact hfst ▸ hs
+  · rcases hmsg with hmsg | hmsg <;> exact (congrArg Prod.fst hmsg) ▸ hs
 
 /-- Handling an input ensures an input from its sender has been recorded. -/
 theorem handleMsg_input (s : Node) (src : ℕ) (v : ConsensusVal) :
     ∃ w, (src, w) ∈ (s.handleMsg (src, encodeInput v)).fast.inMsgs := by
   simp only [handleMsg, decodeActivated_encodeInput]
   simpa only [Fast.recv, encodeInput, ConsensusValSerial.decode_encode] using
+    (Fast.recvInput_bootstrap src v s.fast).2
+
+/-- Handling an input with an early vote ensures an input from its sender has been recorded. -/
+theorem handleMsg_inputE (s : Node) (src : ℕ) (v : ConsensusVal) :
+    ∃ w, (src, w) ∈ (s.handleMsg (src, encodeInputE v)).fast.inMsgs := by
+  have h1 : decodeActivated (encodeInputE v) = none := by
+    simp [encodeInputE, decodeActivated, Serialize.decodeNat]
+  simp only [handleMsg, h1]
+  simpa only [Fast.recv, encodeInputE, ConsensusValSerial.decode_encode] using
     (Fast.recvInput_bootstrap src v s.fast).2
 
 /-- A support message whose length is within the public decoder bound is recorded in full. -/
@@ -312,10 +346,10 @@ theorem handleMsg_supportPayload (s : Node) (src : ℕ) (l : List (ℕ × Consen
 
 /-- The extra bootstrap fields of a fast send. -/
 theorem fastSend_bootstrap_fields (nid : ℕ) (s : Node) :
-    (s.fastSend nid).1.fast.inSent = (((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput s.proposal).1.inSent ∧
+    (s.fastSend nid).1.fast.inSent = (((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput nid s.validVotes s.proposal).1.inSent ∧
     (s.fastSend nid).1.fast.supMsgs = s.fast.supMsgs ∧
     (s.fastSend nid).1.fast.supSent =
-      (((((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput s.proposal).1.castVote nid s.validVotes
+      (((((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput nid s.validVotes s.proposal).1.castVote nid s.validVotes
         (s.troOutputs.lookup 0).isSome).1.sendSupport nid s.validVotes).1.supSent := by
   unfold fastSend
   dsimp only
@@ -334,24 +368,27 @@ theorem fastSend_bootstrap_fields (nid : ℕ) (s : Node) :
 /-- A node with a proposal sends its input on its next fast send. -/
 theorem fastSend_inSent (nid : ℕ) (s : Node) (hp : s.proposal ≠ none) :
     (s.fastSend nid).1.fast.inSent = true :=
-  (fastSend_bootstrap_fields nid s).1.trans (Fast.sendInput_inSent _ hp)
+  (fastSend_bootstrap_fields nid s).1.trans (Fast.sendInput_inSent _ _ _ hp)
 
 /-- A newly sent input occurs among the messages of the full fast send. -/
 theorem fastSend_input (nid : ℕ) (s : Node) {v : ConsensusVal}
     (hp : s.proposal = some v) (hs : s.fast.inSent = false) :
-    encodeInput v ∈ (s.fastSend nid).2 := by
+    encodeInput v ∈ (s.fastSend nid).2 ∨ encodeInputE v ∈ (s.fastSend nid).2 := by
   have hc : ((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).inSent = false := by
     rw [Fast.choose_fields]
     exact hs
-  have hm := Fast.sendInput_emits ((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes) (v := v) hc
+  have hm := Fast.sendInput_emits ((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes)
+    nid s.validVotes (v := v) hc
   rw [← hp] at hm
-  exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
-    (List.mem_append_left _ hm)))
+  exact hm.imp (fun hm => List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+    (List.mem_append_left _ hm))))
+    (fun hm => List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+    (List.mem_append_left _ hm))))
 
 /-- Choosing and sending an input preserve the received support and the supported senders. -/
 theorem fastSend_preCast_fields (nid : ℕ) (s : Node) :
-    (((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput s.proposal).1.supSent = s.fast.supSent ∧
-    (((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput s.proposal).1.supMsgs = s.fast.supMsgs := by
+    (((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput nid s.validVotes s.proposal).1.supSent = s.fast.supSent ∧
+    (((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput nid s.validVotes s.proposal).1.supMsgs = s.fast.supMsgs := by
   rw [Fast.sendInput_fields]
   dsimp only
   rw [Fast.choose_fields]
@@ -361,17 +398,16 @@ theorem fastSend_preCast_fields (nid : ℕ) (s : Node) :
 theorem fastSend_support_first (nid : ℕ) (s : Node) (hs : s.fast.supSent = [])
     (hn : (s.fastSend nid).1.fast.supSent ≠ []) :
     ∃ l p, SupportPayload l p ∧ p ∈ (s.fastSend nid).2 ∧
-      (s.fastSend nid).1.fast.supSent = l.map Prod.fst ∧ l ⊆ s.fast.inMsgs := by
-  let F := (((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput s.proposal).1
+      (s.fastSend nid).1.fast.supSent = l.map Prod.fst ∧ l ⊆ (s.fastSend nid).1.fast.inMsgs := by
+  let F := (((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput nid s.validVotes s.proposal).1
   let G := (F.castVote nid s.validVotes (s.troOutputs.lookup 0).isSome).1
   have hgs : G.supSent = s.fast.supSent := by
     change (F.castVote nid s.validVotes (s.troOutputs.lookup 0).isSome).1.supSent = _
     rw [Fast.castVote_fields]
     exact (fastSend_preCast_fields nid s).1
-  have hgm : G.inMsgs = s.fast.inMsgs := by
+  have hgm : G.inMsgs = (s.fastSend nid).1.fast.inMsgs := by
     change (F.castVote nid s.validVotes (s.troOutputs.lookup 0).isSome).1.inMsgs = _
-    rw [Fast.castVote_fields]
-    exact (sendInput_choose_vote nid s).2.1
+    rw [Fast.castVote_fields, (fastSend_fast nid s).1]
   have hpost : (s.fastSend nid).1.fast.supSent =
       (G.sendSupport nid s.validVotes).1.supSent :=
     (fastSend_bootstrap_fields nid s).2.2
@@ -395,10 +431,10 @@ theorem fastSend_inSent_mono (nid : ℕ) (s : Node) (hs : s.fast.inSent = true) 
 theorem fastSend_supSent_mono (nid : ℕ) (s : Node) :
     s.fast.supSent ⊆ (s.fastSend nid).1.fast.supSent := by
   rw [(fastSend_bootstrap_fields nid s).2.2]
-  let G := ((((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput s.proposal).1.castVote nid s.validVotes
+  let G := ((((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput nid s.validVotes s.proposal).1.castVote nid s.validVotes
     (s.troOutputs.lookup 0).isSome).1
   have hp : G.supSent = s.fast.supSent := by
-    change ((((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput s.proposal).1.castVote nid s.validVotes
+    change ((((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput nid s.validVotes s.proposal).1.castVote nid s.validVotes
       (s.troOutputs.lookup 0).isSome).1.supSent = _
     rw [Fast.castVote_fields]
     exact (fastSend_preCast_fields nid s).1
@@ -410,17 +446,17 @@ theorem fastSend_supSent_mono (nid : ℕ) (s : Node) :
 theorem fastSend_support_new (nid : ℕ) (s : Node) (j : ℕ)
     (hj : j ∈ (s.fastSend nid).1.fast.supSent) (hnot : j ∉ s.fast.supSent) :
     ∃ l p, SupportPayload l p ∧ p ∈ (s.fastSend nid).2 ∧
-      (∃ v, (j, v) ∈ l) ∧ l ⊆ s.fast.inMsgs ∧ l.length ≤ s.fast.inMsgs.length := by
-  let F := (((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput s.proposal).1
+      (∃ v, (j, v) ∈ l) ∧ l ⊆ (s.fastSend nid).1.fast.inMsgs ∧
+        l.length ≤ (s.fastSend nid).1.fast.inMsgs.length := by
+  let F := (((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput nid s.validVotes s.proposal).1
   let G := (F.castVote nid s.validVotes (s.troOutputs.lookup 0).isSome).1
   have hgs : G.supSent = s.fast.supSent := by
     change (F.castVote nid s.validVotes (s.troOutputs.lookup 0).isSome).1.supSent = _
     rw [Fast.castVote_fields]
     exact (fastSend_preCast_fields nid s).1
-  have hgm : G.inMsgs = s.fast.inMsgs := by
+  have hgm : G.inMsgs = (s.fastSend nid).1.fast.inMsgs := by
     change (F.castVote nid s.validVotes (s.troOutputs.lookup 0).isSome).1.inMsgs = _
-    rw [Fast.castVote_fields]
-    exact (sendInput_choose_vote nid s).2.1
+    rw [Fast.castVote_fields, (fastSend_fast nid s).1]
   rw [(fastSend_bootstrap_fields nid s).2.2] at hj
   obtain ⟨l, p, hp, hl, hv, hsub, hlen⟩ := Fast.sendSupport_new G nid s.validVotes j hj
     (by simpa only [hgs] using hnot)
@@ -430,7 +466,7 @@ theorem fastSend_support_new (nid : ℕ) (s : Node) (j : ℕ)
 /-- An input flag that becomes true is justified by an emitted proposal input. -/
 theorem fastSend_input_new (nid : ℕ) (s : Node)
     (hnew : (s.fastSend nid).1.fast.inSent = true) (hold : s.fast.inSent = false) :
-    ∃ v, s.proposal = some v ∧ encodeInput v ∈ (s.fastSend nid).2 := by
+    ∃ v, s.proposal = some v ∧ (encodeInput v ∈ (s.fastSend nid).2 ∨ encodeInputE v ∈ (s.fastSend nid).2) := by
   cases hp : s.proposal with
   | none =>
     have hc : ((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).inSent = false := by
@@ -443,14 +479,16 @@ theorem fastSend_input_new (nid : ℕ) (s : Node)
 /-- With the valid inputs of a quorum, a node has supported an input after a fast send. -/
 theorem fastSend_support_ready (nid : ℕ) (s : Node) (hnil : ¬ IsQuorum [])
     (hr : s.fast.ready s.validVotes = true) : (s.fastSend nid).1.fast.supSent ≠ [] := by
-  let F := (((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput s.proposal).1
+  let F := (((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput nid s.validVotes s.proposal).1
   let G := (F.castVote nid s.validVotes (s.troOutputs.lookup 0).isSome).1
-  have hgm : G.inMsgs = s.fast.inMsgs := by
+  have hgm : G.inMsgs = (s.fastSend nid).1.fast.inMsgs := by
     change (F.castVote nid s.validVotes (s.troOutputs.lookup 0).isSome).1.inMsgs = _
-    rw [Fast.castVote_fields]
-    exact (sendInput_choose_vote nid s).2.1
+    rw [Fast.castVote_fields, (fastSend_fast nid s).1]
   rw [(fastSend_bootstrap_fields nid s).2.2]
-  exact Fast.sendSupport_ready G nid s.validVotes hnil (by simpa only [Fast.ready, hgm] using hr)
+  refine Fast.sendSupport_ready G nid s.validVotes hnil (Fast.ready_mono ?_ hr)
+  rw [hgm, (fastSend_fast nid s).1]
+  exact List.Subset.trans (by rw [Fast.choose_fields]; exact List.Subset.refl _)
+      (Fast.sendInput_inMsgs_sub _ _ _ _)
 
 /-- A fast send votes once the support is flushed and the valid inputs of a quorum are there. -/
 theorem fastSend_vote_ready (nid : ℕ) (s : Node) (hr : s.fast.ready s.validVotes = true)
@@ -458,10 +496,9 @@ theorem fastSend_vote_ready (nid : ℕ) (s : Node) (hr : s.fast.ready s.validVot
     (s.fastSend nid).1.fast.vote ≠ none := by
   rw [(fastSend_fast nid s).2.2.2.1]
   apply Fast.castVote_ready
-  · have h := (sendInput_choose_vote nid s).2.1
-    simp only [Fast.ready] at hr ⊢
-    exact (congrArg (fun l : List (ℕ × ConsensusVal) =>
-      isQuorumB ((l.filter fun m => isValid s.validVotes m.2).map Prod.fst)) h).trans hr
+  · refine Fast.ready_mono ?_ hr
+    exact List.Subset.trans (by rw [Fast.choose_fields]; exact List.Subset.refl _)
+      (Fast.sendInput_inMsgs_sub _ _ _ _)
   · simpa only [(fastSend_preCast_fields nid s).1] using hs
   · simpa only [Fast.flushed, (fastSend_preCast_fields nid s).1,
       (fastSend_preCast_fields nid s).2] using hf
@@ -471,15 +508,14 @@ is still absent. -/
 theorem fastSend_supSent_stable (nid : ℕ) (s : Node) (hr : s.fast.ready s.validVotes = true)
     (hs : s.fast.supSent ≠ []) (hv : (s.fastSend nid).1.fast.vote = none) :
     (s.fastSend nid).1.fast.supSent = s.fast.supSent := by
-  have h := (sendInput_choose_vote nid s).2.1
   rw [(fastSend_bootstrap_fields nid s).2.2]
   rw [(fastSend_fast nid s).2.2.2.1] at hv
   refine (Fast.castVote_sendSupport_stable _ _ _ _ ?_
     (by simpa only [(fastSend_preCast_fields nid s).1] using hs) hv).trans
       (fastSend_preCast_fields nid s).1
-  simp only [Fast.ready] at hr ⊢
-  exact (congrArg (fun l : List (ℕ × ConsensusVal) =>
-    isQuorumB ((l.filter fun m => isValid s.validVotes m.2).map Prod.fst)) h).trans hr
+  refine Fast.ready_mono ?_ hr
+  exact List.Subset.trans (by rw [Fast.choose_fields]; exact List.Subset.refl _)
+      (Fast.sendInput_inMsgs_sub _ _ _ _)
 
 /-- Handling a vote message records a vote from its sender. -/
 theorem handleMsg_vote (s : Node) (src : ℕ) (o : Option ConsensusVal) :
@@ -521,9 +557,9 @@ theorem fastSend_vote_new (nid : ℕ) (s : Node)
     (hnew : (s.fastSend nid).1.fast.vote ≠ none) (hold : s.fast.vote = none) :
     (∃ o, encodeVote o ∈ (s.fastSend nid).2) ∨
       (∃ b, b.1.length ≤ participants.length ∧ encodeCast b ∈ (s.fastSend nid).2) := by
-  let F := (((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput s.proposal).1
+  let F := (((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput nid s.validVotes s.proposal).1
   have hFv : F.vote = none := by
-    change (((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput s.proposal).1.vote = none
+    change (((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput nid s.validVotes s.proposal).1.vote = none
     rw [Fast.sendInput_fields]
     dsimp only
     rw [Fast.choose_fields]

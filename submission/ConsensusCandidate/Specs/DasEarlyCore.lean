@@ -12,6 +12,7 @@ namespace Early
 def decodeVote (p : ByteString) : Option (Option ConsensusVal) :=
   match p with
   | 0 :: 12 :: _ => some none
+  | 0 :: 13 :: q => (ConsensusValSerial.decode q).map some
   | 0 :: 11 :: q =>
     (Serialize.decodeNat q).bind fun m =>
       (ConsensusValSerial.decode (m.2.take m.1)).map some
@@ -28,6 +29,7 @@ theorem decodeVote_some_notActivated {p : ByteString} {o : Option ConsensusVal}
     (h : decodeVote p = some o) : decodeActivated p = none := by
   unfold decodeVote at h
   split at h
+  · simp [decodeActivated, Serialize.decodeNat]
   · simp [decodeActivated, Serialize.decodeNat]
   · simp [decodeActivated, Serialize.decodeNat]
   · cases h
