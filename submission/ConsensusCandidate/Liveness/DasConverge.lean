@@ -1138,7 +1138,7 @@ theorem das_netInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : N
     have htm := fun n => step_troMaxRound_mono hstep n
     refine ⟨fun msg hm hh ρ hρ => ?_, fun n ρ src h => ?_, fun n hn => ?_, fun n => ?_⟩
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, hr, he, hn'⟩ | ⟨v, -, he⟩ | ⟨l, he⟩ |
-          ⟨o, -, he⟩ | ⟨v, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩ | ⟨o, -, he⟩
+          ⟨o, -, he⟩ | ⟨v, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩ | ⟨o, -, he⟩ | hEarly
       · exact le_trans (ih.sent msg hm hh ρ hρ) (hact _)
       · rw [hh] at hb
         cases hb
@@ -1160,6 +1160,9 @@ theorem das_netInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : N
         simp [encodeCast, decodeActivated, Serialize.decodeNat] at hρ
       · rw [he] at hρ
         cases o <;> simp [encodeState, decodeActivated, Serialize.decodeNat] at hρ
+      · obtain ⟨o, l, -, he⟩ := hEarly
+        rw [he, decodeActivated_encodeEarly] at hρ
+        cases hρ
     · rcases step_actMsgs_cases hstep n with hs | ⟨msg, hm, hn'⟩
       · obtain ⟨p, hp, hd⟩ := ih.recv n ρ src (hs h)
         exact ⟨p, hsm hp, hd⟩
