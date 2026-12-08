@@ -1555,9 +1555,9 @@ theorem asksActivate_effect (nid : ℕ) (st : (J.troX f).icgM.State) {r : TroId}
     List.mem_map.2 ⟨k, hk, rfl⟩, rfl⟩⟩)
 
 omit [ConsensusNodeAssump] in
-/-- Dealing the secret of an activated round, once proposed. -/
+/-- Dealing the secret of an activated round. -/
 theorem asksDeal_effect (nid : ℕ) (st : (J.troX f).icgM.State) {r : TroId}
-    (hr : r ∈ (xnode f st nid).2.activated) (hp : (tnode f st nid r).proposal ≠ none)
+    (hr : r ∈ (xnode f st nid).2.activated)
     (ha : (nid, (nid, instFrame r [])) ∈ st.asks.activations) :
     (nid, instFrame r []) ∈ ((J.troX f).icgM.doAsksDeal nid st).asks.deals := by
   have h : ((J.troX f).icgM.doAsksDeal nid st).asks =
@@ -1568,8 +1568,6 @@ theorem asksDeal_effect (nid : ℕ) (st : (J.troX f).icgM.State) {r : TroId}
     ((DasRound.impl f).callAll (DasRound.impl f).asksDeal instFrame nid (xnode f st nid).2).2
   rw [List.mem_append, (TroImpl.callAll_id _ _ _ nid (fun _ => rfl) _).2.2]
   refine .inr (List.mem_flatMap.2 ⟨r, hr, List.mem_map.2 ⟨[], ?_, rfl⟩⟩)
-  change [] ∈ (if (tnode f st nid r).proposal.isSome then [[]] else [])
-  rw [ite_eq_left (Option.isSome_iff_ne_none.2 hp)]
   exact List.mem_singleton_self _
 
 omit [ConsensusNodeAssump] in
@@ -2110,12 +2108,10 @@ theorem phase_deal (hfair : FairNetworkTrace (J.troX f).icgM m bigStep smallStep
       ∀ n, n ∈ participants → nodeIsByz n = false → (n, instFrame r []) ∈ s'.asks.deals)
       smallStep := by
   refine bounded_eventual_imp hfair.sgt ?_ (eventually_asksDeal hfair)
-  intro s s' hv _ h hact ⟨haa, hp⟩ n hn1 hn2
+  intro s s' hv _ h hact ⟨haa, _⟩ n hn1 hn2
   obtain ⟨t, hst, hts⟩ := h n hn1 hn2
-  obtain ⟨v, hv'⟩ := Option.ne_none_iff_exists'.1 (hp n hn1 hn2)
-  have hpt := (reach_tgrows f RT hv hst n r).1.proposal v hv'
   exact asks_deal_mono (asks_reach f hts)
-    (asksDeal_effect f n t ((hact.reach f RT hv hst) n hn1 hn2) (by rw [hpt]; simp)
+    (asksDeal_effect f n t ((hact.reach f RT hv hst) n hn1 hn2)
       ((haa.reach f hst) n n hn1 hn2 hn1))
 
 include RT in

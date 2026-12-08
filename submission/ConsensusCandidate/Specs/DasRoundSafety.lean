@@ -566,107 +566,6 @@ theorem das_round_proposal_mono {st st' : (DasRound.impl f).State}
       simp only [stableView] at hs
       exact hs.symm
 
-theorem das_round_asks_deal_inv {st : (DasRound.impl f).State}
-    (hval : (DasRound.impl f).sem.ValidState st) :
-    ∀ nid, Byzantine.nodeAssump nid = .honest → dealId nid ∈ st.asks.deals →
-      (nodeAt f st nid).proposal ≠ none := by
-  induction hval with
-  | init =>
-    intro nid hh hd
-    change dealId nid ∈ AsksState.init.deals at hd
-    simpa [AsksState.init] using hd
-  | @step s0 s1 hv hstep ih =>
-    intro nid hh hd
-    have lift : (nodeAt f s0 nid).proposal ≠ none →
-        (nodeAt f s1 nid).proposal ≠ none := by
-      intro hp
-      have hm := das_round_proposal_mono f (.single hstep) nid hp
-      rw [← hm]
-      exact hp
-    cases hstep with
-    | addValidVote | propose | deliver =>
-      change dealId nid ∈ s0.asks.deals at hd
-      exact lift (ih nid hh hd)
-    | @ofLocal _ _ result h he =>
-      cases h with
-      | @asksDeal actor =>
-        simp only [List.mem_singleton] at he
-        subst result
-        cases hp : (nodeAt f s0 actor).proposal with
-        | none =>
-          change dealId nid ∈
-            (s0.asks.dealAll actor
-              (if (nodeAt f s0 actor).proposal.isSome then [[]] else [])).deals at hd
-          simp [hp, AsksState.dealAll] at hd
-          exact lift (ih nid hh hd)
-        | some v =>
-          change dealId nid ∈
-            (s0.asks.dealAll actor
-              (if (nodeAt f s0 actor).proposal.isSome then [[]] else [])).deals at hd
-          by_cases hc :
-              (actor, (actor, ([] : ByteString))) ∈ s0.asks.activations ∧
-                (actor, ([] : ByteString)) ∉ s0.asks.deals
-          · simp [hp, AsksState.dealAll, hc, AsksState.deal, dealId] at hd
-            rcases hd with hnew | hold
-            · have hn : nid = actor := by simpa [dealId] using hnew
-              subst nid
-              rw [nodeAt_doAsksDeal]
-              exact hp ▸ Option.some_ne_none _
-            · exact lift (ih nid hh hold)
-          · simp [hp, AsksState.dealAll, hc] at hd
-            exact lift (ih nid hh hd)
-      | @asksActivate actor =>
-        simp only [List.mem_singleton] at he
-        subst result
-        change dealId nid ∈
-          (s0.asks.activateAll actor (participants.map dealId)).deals at hd
-        rw [deals_activateAll] at hd
-        exact lift (ih nid hh hd)
-      | @asksReconstruct actor =>
-        simp only [List.mem_singleton] at he
-        subst result
-        change dealId nid ∈ (s0.asks.reconstructAll actor _).deals at hd
-        rw [deals_reconstructAll] at hd
-        exact lift (ih nid hh hd)
-      | @asksCallEval actor =>
-        simp only [List.mem_singleton] at he
-        subst result
-        change dealId nid ∈ (s0.asks.callEvalAll actor _).deals at hd
-        rw [deals_callEvalAll] at hd
-        exact lift (ih nid hh hd)
-      | localStep | asksDelivDeal | asksDelivEval | rbcActivate | rbcBroadcast | rbcDeliver |
-          icgVote | icgOutput =>
-        simp only [List.mem_singleton] at he
-        subst result
-        exact lift (ih nid hh hd)
-      | asksAdversary h =>
-        obtain ⟨e0, he0, rfl⟩ := List.mem_map.1 he
-        cases h with
-        | @dealByz dealer tag vmap _ hpart hbyz hnew hlim =>
-          rw [List.mem_singleton.1 he0] at hd
-          simp [AsksState.dealByz] at hd
-          rcases hd with hnewDeal | hold
-          · have hn : nid = dealer := by
-              simpa [dealId] using congrArg Prod.fst hnewDeal
-            subst nid
-            rw [Byzantine.node_is_byz_true, hh] at hbyz
-            cases hbyz
-          · exact ih nid hh hold
-        | reconsByz =>
-          rw [List.mem_singleton.1 he0] at hd
-          exact lift (ih nid hh hd)
-        | reveal =>
-          obtain ⟨value, hvalue, rfl⟩ := List.mem_map.1 he0
-          exact lift (ih nid hh hd)
-      | rbcAdversary h =>
-        obtain ⟨e0, he0, rfl⟩ := List.mem_map.1 he
-        cases h
-        rw [List.mem_singleton.1 he0] at hd
-        exact lift (ih nid hh hd)
-      | icgAdversary h =>
-        obtain ⟨e0, he0, rfl⟩ := List.mem_map.1 he
-        cases h <;> rw [List.mem_singleton.1 he0] at hd <;>
-          exact lift (ih nid hh hd)
 theorem das_round_node_asks_deal_set_correct {st : (DasRound.impl f).State}
     (hval : (DasRound.impl f).sem.ValidState st) :
     ∀ nid nid', nid' ∈ (nodeAt f st nid).dealSet ↔
@@ -758,7 +657,7 @@ theorem das_round_node_asks_deal_set_correct {st : (DasRound.impl f).State}
         change nid' ∈ (nodeAt f s0 nid).dealSet ↔
           (nid, dealId nid') ∈
             (s0.asks.dealAll actor
-              (if (nodeAt f s0 actor).proposal.isSome then [[]] else [])).delivDeals
+              [[]]).delivDeals
         rw [delivDeals_dealAll]
         exact ih nid nid'
       | @asksReconstruct actor =>

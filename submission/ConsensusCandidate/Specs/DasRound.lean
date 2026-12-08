@@ -280,7 +280,9 @@ that its steps read the committee from the instance argument instead of rebuildi
     propose := fun _ v s => s.propose v
     localStep := fun _ s => s
     asksActivate := fun _ s => (s, participants.map dealId)
-    asksDeal := fun _ s => (s, if s.proposal.isSome then [[]] else [])
+    -- the secret does not depend on the proposal: deal as soon as the round is activated, so that
+    -- the sharing overlaps with the reliable broadcast that produces the proposal
+    asksDeal := fun _ s => (s, [[]])
     asksReconstruct := fun _ s =>
       (s, if s.icgOutput.isSome then s.dealSet.map dealId else [])
     asksCallEval := fun _ s =>
