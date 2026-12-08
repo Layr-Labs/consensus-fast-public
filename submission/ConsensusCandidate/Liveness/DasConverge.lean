@@ -1095,8 +1095,7 @@ theorem Node.activate_mem_le {s : Node} {r : ℕ} (h : r ∈ s.activate.2) :
     omega
   · cases h
 
-omit [ConsensusAssump] [ConsensusParticipant] [ConsensusCommittee]
-  [ConsensusNodeAssump] [AsksConfig] [TroConfig] in
+omit [ConsensusAssump] [ConsensusCommittee] [ConsensusNodeAssump] [AsksConfig] [TroConfig] in
 theorem Node.handleMsg_actMsgs_mem {s : Node} {msg : Message} {ρ src : ℕ}
     (h : (ρ, src) ∈ (s.handleMsg msg).actMsgs) :
     (ρ, src) ∈ s.actMsgs ∨ (src = msg.1 ∧ decodeActivated msg.2 = some ρ) := by
@@ -1135,7 +1134,8 @@ theorem das_netInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : N
     have hact := fun n => step_actRound_mono hstep n
     have htm := fun n => step_troMaxRound_mono hstep n
     refine ⟨fun msg hm hh ρ hρ => ?_, fun n ρ src h => ?_, fun n hn => ?_, fun n => ?_⟩
-    · rcases step_sent hstep msg hm with hm | hb | ⟨r, hr, he, hn'⟩ | ⟨v, -, he⟩ | ⟨j, v, he⟩
+    · rcases step_sent hstep msg hm with hm | hb | ⟨r, hr, he, hn'⟩ | ⟨v, -, he⟩ | ⟨l, he⟩ |
+          ⟨o, -, he⟩
       · exact le_trans (ih.sent msg hm hh ρ hρ) (hact _)
       · rw [hh] at hb
         cases hb
@@ -1146,6 +1146,8 @@ theorem das_netInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : N
       · rw [he, decodeActivated_encodeInput] at hρ
         cases hρ
       · rw [he, decodeActivated_encodeSupport] at hρ
+        cases hρ
+      · rw [he, decodeActivated_encodeVote] at hρ
         cases hρ
     · rcases step_actMsgs_cases hstep n with hs | ⟨msg, hm, hn'⟩
       · obtain ⟨p, hp, hd⟩ := ih.recv n ρ src (hs h)

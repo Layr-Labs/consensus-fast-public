@@ -137,20 +137,21 @@ theorem sameCore_sendMid (n : ℕ) (st : (Net f).State) :
 
 theorem send_chain (n : ℕ) (y : ((impl f).troX f).NodeState) :
     ((((impl f).troX f).send n (((impl f).troX f).icgAddValidVote n
-      (((impl f).troX f).icgActivate n y).1).1).1).1 = (y.1 : Node).activate.1.fastSend.1 := rfl
+      (((impl f).troX f).icgActivate n y).1).1).1).1 = ((y.1 : Node).activate.1.fastSend n).1 := rfl
 
 theorem dnode_doSend (n : ℕ) (st : (Net f).State) :
-    dnode f ((Net f).doSend n st) n = (sendMid f n st).activate.1.fastSend.1 := by
+    dnode f ((Net f).doSend n st) n = ((sendMid f n st).activate.1.fastSend n).1 := by
   obtain ⟨hxn, -⟩ := node_doSend_tro (J := impl f) f n st
   rw [dnode, hxn]
   exact send_chain f n _
 
 omit [ConsensusNodeAssump] [AsksConfig] [StandardConfig f] in
-theorem Node.fastSend_actRound (s : Node) : s.fastSend.1.actRound = s.actRound := rfl
+theorem Node.fastSend_actRound (n : ℕ) (s : Node) :
+    (s.fastSend n).1.actRound = s.actRound := rfl
 
 theorem dnode_doSend_actRound (n : ℕ) (st : (Net f).State) :
     (dnode f ((Net f).doSend n st) n).actRound = (sendMid f n st).activate.1.actRound :=
-  (congrArg Node.actRound (dnode_doSend f n st)).trans (Node.fastSend_actRound _)
+  (congrArg Node.actRound (dnode_doSend f n st)).trans (Node.fastSend_actRound _ _)
 
 /-- The requests of `J` are part of the reliable broadcast requests of a node. -/
 theorem rbcActivate_J (n : ℕ) (y : ((impl f).troX f).NodeState) {i : RbcId}
@@ -908,7 +909,8 @@ theorem commit_facts {n0 ρ : ℕ} {x : ConsensusVal} (hc : (dnode f st n0).deci
       rcases das_rbc2_input_inv hvJ ρ k x (hhon k hk).2 hrv with
         ⟨out, hout, e, he, hev, -⟩ | ⟨rfl, hpick⟩
       swap
-      · exact ⟨Nat.zero_le _, ((das_fastInv hvJ).pick k x hpick).2.1⟩
+      · exact ⟨Nat.zero_le _, hpick.elim
+          (fun h => ((das_fastInv hvJ).pick k x h).2.1) fun h => ((das_fastInv hvJ).vote k x h).2.1⟩
       rw [das_node_tro_outputs_correct hvJ] at hout
       refine ⟨das_tro_act_round hvJ (tro_output_activated ((impl f).tro_valid_of_valid hvJ) ρ k
         (by rw [hout]; simp)), ?_⟩
@@ -1229,7 +1231,8 @@ theorem tro_prop_facts {h r : ℕ} {v : ConsensusVal} (hh : nodeIsByz h = false)
       · rcases das_rbc2_input_inv hvJ ρ nid' v hn' hn'v with
           ⟨out, hout, e, he, hev, -⟩ | ⟨-, hpick⟩
         swap
-        · obtain ⟨h1, h2, -⟩ := (das_fastInv hvJ).pick nid' v hpick
+        · obtain ⟨h1, h2, -⟩ := hpick.elim (fun h => (das_fastInv hvJ).pick nid' v h)
+            fun h => (das_fastInv hvJ).vote nid' v h
           exact ⟨nid', h1, (node_is_byz_false nid').2 hn', .inl h2⟩
         rw [das_node_tro_outputs_correct hvJ] at hout
         have hvi := tro_state_valid_inst ((impl f).tro_valid_of_valid hvJ) ρ
@@ -1645,17 +1648,21 @@ theorem rbc2Input_of_output (hcore : coreSize = 2 * f + 1) {n r : ℕ}
     simp at hsize
     omega
   obtain ⟨e, he, hmax⟩ := exists_max_of_ne_nil (fun e : ℕ × ConsensusVal × ℕ => e.2.2) out hne
+  have htro : ((impl f).node sJ n).troInput r ≠ none := by
+    unfold Node.troInput
+    rw [hout]
+    simp only [Option.bind_some, ne_eq, Option.map_eq_none_iff]
+    intro hn
+    have := List.find?_eq_none.1 hn e he
+    simp only [List.all_eq_true, decide_eq_true_eq, not_forall] at this
+    obtain ⟨e', he', hlt⟩ := this
+    exact hlt (hmax e' he')
   unfold Node.rbc2Input
   split
   · simp
-  unfold Node.troInput
-  rw [hout]
-  simp only [Option.bind_some, ne_eq, Option.map_eq_none_iff]
-  intro hn
-  have := List.find?_eq_none.1 hn e he
-  simp only [List.all_eq_true, decide_eq_true_eq, not_forall] at this
-  obtain ⟨e', he', hlt⟩ := this
-  exact hlt (hmax e' he')
+  · rw [ne_eq, Option.map_eq_none_iff]
+    exact htro
+  · exact htro
 
 end RoundFacts
 
