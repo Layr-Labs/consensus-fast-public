@@ -1047,10 +1047,12 @@ theorem step_actMsgs_cases {st st' : (impl f).State} (hstep : (impl f).sem.step 
   | @act m _ _ _ _ _ _ hn hn' _ _ _ hms =>
     by_cases e : n = m
     · subst e
-      rcases hms with ⟨hms, -⟩ | ⟨msg, hm, hmsg⟩
+      rcases hms with ⟨hms, -⟩ | ⟨msg, hm, hmsg⟩ | ⟨hms, -⟩
       · rw [hn, hms]
         exact .inl (List.Subset.refl _)
       · exact .inr ⟨msg, hm, hmsg⟩
+      · rw [hn, hms]
+        exact .inl (List.Subset.refl _)
     · rw [hn' _ e]
       exact .inl (List.Subset.refl _)
   | @addValidVote m _ _ _ hn hn' _ _ | @propose m _ _ _ hn hn' _ _ | @decide m _ _ hn hn' _ _
@@ -1135,7 +1137,7 @@ theorem das_netInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : N
     have htm := fun n => step_troMaxRound_mono hstep n
     refine ⟨fun msg hm hh ρ hρ => ?_, fun n ρ src h => ?_, fun n hn => ?_, fun n => ?_⟩
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, hr, he, hn'⟩ | ⟨v, -, he⟩ | ⟨l, he⟩ |
-          ⟨o, -, he⟩ | ⟨v, -, he⟩ | ⟨o, -, he⟩
+          ⟨o, -, he⟩ | ⟨v, he, -⟩
       · exact le_trans (ih.sent msg hm hh ρ hρ) (hact _)
       · rw [hh] at hb
         cases hb
@@ -1149,10 +1151,8 @@ theorem das_netInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : N
         cases hρ
       · rw [he, decodeActivated_encodeVote] at hρ
         cases hρ
-      · rw [he] at hρ
-        simp [encodeCand, decodeActivated, Serialize.decodeNat] at hρ
-      · rw [he] at hρ
-        cases o <;> simp [encodeMark, decodeActivated, Serialize.decodeNat] at hρ
+      · rw [he, decodeActivated_encodeChoice] at hρ
+        cases hρ
     · rcases step_actMsgs_cases hstep n with hs | ⟨msg, hm, hn'⟩
       · obtain ⟨p, hp, hd⟩ := ih.recv n ρ src (hs h)
         exact ⟨p, hsm hp, hd⟩
