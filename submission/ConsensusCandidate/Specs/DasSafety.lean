@@ -601,7 +601,7 @@ message. -/
 theorem handleMsg_inMsgs {msg : Message} {s : Node} {e : ℕ × ConsensusVal}
     (h : e ∈ (s.handleMsg msg).fast.inMsgs) :
     e ∈ s.fast.inMsgs ∨
-      ∃ q, msg = (e.1, 0 :: 1 :: q) ∧ ConsensusValSerial.decode q = some e.2 := by
+      ∃ q, msg = (e.1, 1 :: q) ∧ ConsensusValSerial.decode q = some e.2 := by
   obtain ⟨src, p⟩ := msg
   unfold Node.handleMsg at h
   split at h
@@ -644,9 +644,9 @@ variable [ConsensusValSerial] in
 message. -/
 theorem handleMsg_voteMsgs {msg : Message} {s : Node} {e : ℕ × Option ConsensusVal}
     (h : e ∈ (s.handleMsg msg).fast.voteMsgs) :
-    e ∈ s.fast.voteMsgs ∨ (msg = (e.1, [0, 3]) ∧ e.2 = none) ∨
-      (∃ q v, msg = (e.1, 0 :: 4 :: q) ∧ ConsensusValSerial.decode q = some v ∧ e.2 = some v) ∨
-      ∃ q, msg = (e.1, 0 :: 8 :: q) ∧ e.2 = none := by
+    e ∈ s.fast.voteMsgs ∨ (msg = (e.1, [3]) ∧ e.2 = none) ∨
+      (∃ q v, msg = (e.1, 4 :: q) ∧ ConsensusValSerial.decode q = some v ∧ e.2 = some v) ∨
+      ∃ q, msg = (e.1, 8 :: q) ∧ e.2 = none := by
   obtain ⟨src, p⟩ := msg
   unfold Node.handleMsg at h
   split at h
@@ -1150,7 +1150,7 @@ omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
 theorem _root_.Das.Lock.recv_candMsgs {src : ℕ} {p : ByteString} {L : Lock} {e : ℕ × ConsensusVal}
     (h : e ∈ (L.recv src p).candMsgs) :
-    e ∈ L.candMsgs ∨ ∃ q, src = e.1 ∧ p = 0 :: 5 :: q ∧ ConsensusValSerial.decode q = some e.2 := by
+    e ∈ L.candMsgs ∨ ∃ q, src = e.1 ∧ p = 5 :: q ∧ ConsensusValSerial.decode q = some e.2 := by
   have hM : ∀ o, (L.recvMark src o).candMsgs = L.candMsgs := fun o => by
     unfold Lock.recvMark
     split_ifs <;> rfl
@@ -1178,8 +1178,8 @@ omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
 theorem _root_.Das.Lock.recv_markMsgs {src : ℕ} {p : ByteString} {L : Lock}
     {e : ℕ × Option ConsensusVal} (h : e ∈ (L.recv src p).markMsgs) :
-    e ∈ L.markMsgs ∨ (src = e.1 ∧ p = [0, 6] ∧ e.2 = none) ∨
-      ∃ q v, src = e.1 ∧ p = 0 :: 7 :: q ∧ ConsensusValSerial.decode q = some v ∧ e.2 = some v := by
+    e ∈ L.markMsgs ∨ (src = e.1 ∧ p = [6] ∧ e.2 = none) ∨
+      ∃ q v, src = e.1 ∧ p = 7 :: q ∧ ConsensusValSerial.decode q = some v ∧ e.2 = some v := by
   have hC : ∀ v, (L.recvCand src v).markMsgs = L.markMsgs := fun v => by
     unfold Lock.recvCand
     split_ifs <;> rfl
@@ -1800,10 +1800,10 @@ variable [ConsensusValSerial] in
 /-- Handling a message changes the state of the group decision only by `recvBallot` and `recvState`. -/
 theorem handleMsg_grp (msg : Message) (s : Node) :
     (s.handleMsg msg).fast.grp = s.fast.grp ∨
-    (∃ q b, msg.2 = 0 :: 8 :: q ∧ decodeBallot participants.length q = some b ∧
+    (∃ q b, msg.2 = 8 :: q ∧ decodeBallot participants.length q = some b ∧
       (s.handleMsg msg).fast.grp = s.fast.grp.recvBallot msg.1 b) ∨
-    (msg.2 = [0, 9] ∧ (s.handleMsg msg).fast.grp = s.fast.grp.recvState msg.1 none) ∨
-    ∃ q b, msg.2 = 0 :: 10 :: q ∧ decodeBallot participants.length q = some b ∧
+    (msg.2 = [9] ∧ (s.handleMsg msg).fast.grp = s.fast.grp.recvState msg.1 none) ∨
+    ∃ q b, msg.2 = 10 :: q ∧ decodeBallot participants.length q = some b ∧
       (s.handleMsg msg).fast.grp = s.fast.grp.recvState msg.1 (some b) := by
   have hV : ∀ (src : ℕ) (o : Option ConsensusVal) (F : Fast),
       (F.recvVote src o).grp = F.grp := fun src o F => by
@@ -1841,9 +1841,9 @@ omit [ConsensusCommittee] in
 variable [ConsensusValSerial] in
 theorem handleMsg_early (msg : Message) (s : Node) :
     (s.handleMsg msg).fast.early = s.fast.early ∨
-    (∃ q, msg.2 = 0 :: 12 :: q ∧
+    (∃ q, msg.2 = 12 :: q ∧
       (s.handleMsg msg).fast.early = s.fast.early.recv msg.1 none) ∨
-    ∃ q len rest v, msg.2 = 0 :: 11 :: q ∧ Serialize.decodeNat q = some (len, rest) ∧
+    ∃ q len rest v, msg.2 = 11 :: q ∧ Serialize.decodeNat q = some (len, rest) ∧
       ConsensusValSerial.decode (rest.take len) = some v ∧
       (s.handleMsg msg).fast.early = s.fast.early.recv msg.1 (some v) := by
   have hV : ∀ (src : ℕ) (o : Option ConsensusVal) (F : Fast),
@@ -3469,7 +3469,7 @@ variable [ConsensusInputConfig] [ConsensusValSerial] [ConsensusParticipant] [Con
 
 omit [ConsensusInputConfig] [ConsensusValSerial] [ConsensusParticipant] [ConsensusCommittee]
   [ConsensusNodeAssump] [AsksConfig] [TroConfig] in
-theorem decodeActivated_input (q : ByteString) : decodeActivated (0 :: 1 :: q) = none := by
+theorem decodeActivated_input (q : ByteString) : decodeActivated (1 :: q) = none := by
   simp [decodeActivated, Serialize.decodeNat]
 
 omit [ConsensusParticipant] [ConsensusCommittee] [ConsensusNodeAssump] [AsksConfig] [TroConfig] in
@@ -4184,15 +4184,15 @@ theorem _root_.Das.Fast.choiceE_spec {votes : List ConsensusVal} {F : Fast}
         exact .inr rfl
 
 structure FastInv (st : (impl f).State) : Prop where
-  sent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → ∀ q, msg.2 = 0 :: 1 :: q →
+  sent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → ∀ q, msg.2 = 1 :: q →
     ∃ v, ((impl f).node st msg.1).proposal = some v ∧ q = ConsensusValSerial.encode v
   recv : ∀ n, ∀ e ∈ ((impl f).node st n).fast.inMsgs, nodeIsByz e.1 = false →
     ((impl f).node st e.1).proposal = some e.2
-  blankSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → msg.2 = [0, 3] →
+  blankSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → msg.2 = [3] →
     ((impl f).node st msg.1).fast.vote = some none
-  voteSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → ∀ q, msg.2 = 0 :: 4 :: q →
+  voteSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → ∀ q, msg.2 = 4 :: q →
     ∃ v, ((impl f).node st msg.1).fast.vote = some (some v) ∧ q = ConsensusValSerial.encode v
-  castSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → ∀ q, msg.2 = 0 :: 8 :: q →
+  castSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → ∀ q, msg.2 = 8 :: q →
     ((impl f).node st msg.1).fast.vote = some none
   voteRecv : ∀ n, ∀ e ∈ ((impl f).node st n).fast.voteMsgs, nodeIsByz e.1 = false →
     ((impl f).node st e.1).fast.vote = some e.2
@@ -4277,7 +4277,7 @@ theorem das_fastInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
       · rw [hh] at hb
         cases hb
       · have := decodeActivated_encodeActivated r
-        rw [← he, hq, show ([0, 3] : ByteString) = encodeVote none from rfl,
+        rw [← he, hq, show ([3] : ByteString) = encodeVote none from rfl,
           decodeActivated_encodeVote] at this
         cases this
       · rw [hq] at he
@@ -4430,13 +4430,13 @@ and has been proposed. A node commits only to its own ballot, which all members 
 no choice. A node makes its choice only if a quorum of nodes has voted for a value or cast a ballot of
 which it is a member. -/
 structure GroupInv (st : (impl f).State) : Prop where
-  castSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → ∀ q, msg.2 = 0 :: 8 :: q →
+  castSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → ∀ q, msg.2 = 8 :: q →
     ∃ b, ((impl f).node st msg.1).fast.grp.ballot = some b ∧ q = encodeBallot b
   castRecv : ∀ n, ∀ e ∈ ((impl f).node st n).fast.grp.ballotMsgs, nodeIsByz e.1 = false →
     ((impl f).node st e.1).fast.grp.ballot = some e.2
-  noneSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → msg.2 = [0, 9] →
+  noneSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → msg.2 = [9] →
     ((impl f).node st msg.1).fast.grp.state = some none
-  stateSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → ∀ q, msg.2 = 0 :: 10 :: q →
+  stateSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → ∀ q, msg.2 = 10 :: q →
     ∃ b, ((impl f).node st msg.1).fast.grp.state = some (some b) ∧ q = encodeBallot b
   stateRecv : ∀ n, ∀ e ∈ ((impl f).node st n).fast.grp.stateMsgs, nodeIsByz e.1 = false →
     ((impl f).node st e.1).fast.grp.state = some e.2

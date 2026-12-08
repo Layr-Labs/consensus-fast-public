@@ -11,8 +11,8 @@ namespace Early
 /-- Read the early vote from either first-support wire format. -/
 def decodeVote (p : ByteString) : Option (Option ConsensusVal) :=
   match p with
-  | 0 :: 12 :: _ => some none
-  | 0 :: 11 :: q =>
+  | 12 :: _ => some none
+  | 11 :: q =>
     (Serialize.decodeNat q).bind fun m =>
       (ConsensusValSerial.decode (m.2.take m.1)).map some
   | _ => none

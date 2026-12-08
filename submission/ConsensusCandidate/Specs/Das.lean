@@ -1275,38 +1275,45 @@ inputs and self-delivered support, independently of RBC and TRO. -/
 def Node.rounds (s : Node) : List ℕ :=
   if s.fast.vote.isSome then List.range (s.actRound + 1) else []
 
-/-- The payload of the message `<Activated, r>`. -/
-def encodeActivated (r : ℕ) : ByteString := encodeNat r
+/-- The activation tag is zero. Round zero has an empty body. -/
+def encodeActivated : ℕ → ByteString
+  | 0 => [0]
+  | r + 1 => 0 :: encodeNat r
 
-/-- Parse the payload of a message `<Activated, r>`. -/
-def decodeActivated (p : ByteString) : Option ℕ :=
-  match decodeNat p with
-  | some (r, []) => some r
+/-- Parse a zero-tagged activation and require the entire body to be consumed. -/
+def decodeActivated : ByteString → Option ℕ
+  | 0 :: body =>
+    match decodeNat body with
+    | some (r, []) => some (r + 1)
+    | _ => if body.isEmpty then some 0 else none
   | _ => none
 
 omit [ConsensusInputConfig] [ConsensusValSerial] in
 theorem decodeActivated_encodeActivated (r : ℕ) : decodeActivated (encodeActivated r) = some r := by
-  have := decodeNat_encodeNat r []
-  rw [List.append_nil] at this
-  simp [decodeActivated, encodeActivated, this]
+  cases r with
+  | zero => rfl
+  | succ r =>
+    have h := decodeNat_encodeNat r []
+    rw [List.append_nil] at h
+    simp [decodeActivated, encodeActivated, h]
 
 /-- The payload carrying the sender's input. -/
-def encodeInput (v : ConsensusVal) : ByteString := 0 :: 1 :: ConsensusValSerial.encode v
+def encodeInput (v : ConsensusVal) : ByteString := 1 :: ConsensusValSerial.encode v
 
 /-- The inputs `l`, as `(proposer, tag of the value)`, one after the other. -/
 def encodeInputs (l : List (ℕ × ConsensusVal)) : ByteString :=
   l.flatMap fun m => encodeNat m.1 ++ encodeNat (tag (ConsensusValSerial.encode m.2))
 
 /-- The payload supporting the inputs `l`. -/
-def encodeSupport (l : List (ℕ × ConsensusVal)) : ByteString := 0 :: 2 :: encodeInputs l
+def encodeSupport (l : List (ℕ × ConsensusVal)) : ByteString := 2 :: encodeInputs l
 
 /-- The payload of the first support, with the early vote `o`. -/
 def encodeEarly (o : Option ConsensusVal) (l : List (ℕ × ConsensusVal)) : ByteString :=
   match o with
-  | none => 0 :: 12 :: encodeInputs l
+  | none => 12 :: encodeInputs l
   | some v =>
     let e := ConsensusValSerial.encode v
-    0 :: 11 :: (encodeNat e.length ++ (e ++ encodeInputs l))
+    11 :: (encodeNat e.length ++ (e ++ encodeInputs l))
 
 /-- Parse at most `k` inputs. -/
 def decodeInputs : ℕ → ByteString → List (ℕ × ℕ)
@@ -1321,16 +1328,16 @@ def decodeInputs : ℕ → ByteString → List (ℕ × ℕ)
 
 /-- The payload carrying the vote `o`. -/
 def encodeVote : Option ConsensusVal → ByteString
-  | none => [0, 3]
-  | some v => 0 :: 4 :: ConsensusValSerial.encode v
+  | none => [3]
+  | some v => 4 :: ConsensusValSerial.encode v
 
 /-- The payload carrying the candidate `v`. -/
-def encodeCand (v : ConsensusVal) : ByteString := 0 :: 5 :: ConsensusValSerial.encode v
+def encodeCand (v : ConsensusVal) : ByteString := 5 :: ConsensusValSerial.encode v
 
 /-- The payload carrying the mark `o`. -/
 def encodeMark : Option ConsensusVal → ByteString
-  | none => [0, 6]
-  | some v => 0 :: 7 :: ConsensusValSerial.encode v
+  | none => [6]
+  | some v => 7 :: ConsensusValSerial.encode v
 
 /-- The numbers `l`, one after the other. -/
 def encodeNats (l : List ℕ) : ByteString := l.flatMap encodeNat
@@ -1353,12 +1360,12 @@ def decodeBallot (n : ℕ) (p : ByteString) : Option Ballot :=
     else none
 
 /-- The payload casting the ballot `b`. -/
-def encodeCast (b : Ballot) : ByteString := 0 :: 8 :: encodeBallot b
+def encodeCast (b : Ballot) : ByteString := 8 :: encodeBallot b
 
 /-- The payload carrying the state `o`. -/
 def encodeState : Option Ballot → ByteString
-  | none => [0, 9]
-  | some b => 0 :: 10 :: encodeBallot b
+  | none => [9]
+  | some b => 10 :: encodeBallot b
 
 /-- Record the ballot of `src`, unless one is recorded already. -/
 def Group.recvBallot (src : ℕ) (b : Ballot) (G : Group) : Group :=
@@ -1379,12 +1386,12 @@ def Lock.recvMark (src : ℕ) (o : Option ConsensusVal) (L : Lock) : Lock :=
 /-- Handle the messages of the lock. -/
 def Lock.recv (src : ℕ) (p : ByteString) (L : Lock) : Lock :=
   match p with
-  | 0 :: 5 :: q =>
+  | 5 :: q =>
     match ConsensusValSerial.decode q with
     | some v => L.recvCand src v
     | none => L
-  | [0, 6] => L.recvMark src none
-  | 0 :: 7 :: q =>
+  | [6] => L.recvMark src none
+  | 7 :: q =>
     match ConsensusValSerial.decode q with
     | some v => L.recvMark src (some v)
     | none => L
@@ -1409,22 +1416,22 @@ def Early.recv (src : ℕ) (o : Option ConsensusVal) (E : Early) : Early :=
 /-- Handle the messages of the fast choice, among `n` nodes. -/
 def Fast.recv (n src : ℕ) (p : ByteString) (F : Fast) : Fast :=
   match p with
-  | 0 :: 1 :: q =>
+  | 1 :: q =>
     match ConsensusValSerial.decode q with
     | some v => F.recvInput src v
     | none => F
-  | 0 :: 2 :: q => F.recvSupport src (decodeInputs n q)
-  | [0, 3] => F.recvVote src none
-  | 0 :: 4 :: q =>
+  | 2 :: q => F.recvSupport src (decodeInputs n q)
+  | [3] => F.recvVote src none
+  | 4 :: q =>
     match ConsensusValSerial.decode q with
     | some v => F.recvVote src (some v)
     | none => F
-  | 0 :: 8 :: q =>
+  | 8 :: q =>
     match decodeBallot n q with
     | some b => { F.recvVote src none with grp := F.grp.recvBallot src b }
     | none => F
-  | 0 :: 12 :: q => { F.recvSupport src (decodeInputs n q) with early := F.early.recv src none }
-  | 0 :: 11 :: q =>
+  | 12 :: q => { F.recvSupport src (decodeInputs n q) with early := F.early.recv src none }
+  | 11 :: q =>
     match decodeNat q with
     | some (len, q') =>
       match ConsensusValSerial.decode (q'.take len) with
@@ -1432,8 +1439,8 @@ def Fast.recv (n src : ℕ) (p : ByteString) (F : Fast) : Fast :=
         { F.recvSupport src (decodeInputs n (q'.drop len)) with early := F.early.recv src (some v) }
       | none => F
     | none => F
-  | [0, 9] => { F with grp := F.grp.recvState src none }
-  | 0 :: 10 :: q =>
+  | [9] => { F with grp := F.grp.recvState src none }
+  | 10 :: q =>
     match decodeBallot n q with
     | some b => { F with grp := F.grp.recvState src (some b) }
     | none => F
