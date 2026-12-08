@@ -1139,7 +1139,8 @@ theorem das_netInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : N
     refine ⟨fun msg hm hh ρ hρ => ?_, fun n ρ src h => ?_, fun n hn => ?_, fun n => ?_⟩
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, hr, he, hn'⟩ | ⟨v, -, he⟩ | he |
           ⟨o, -, he⟩ | ⟨v, -, he⟩ | ⟨v, -, -, he⟩ | ⟨v, -, he⟩ | ⟨o, -, he⟩ | ⟨v, -, -, he⟩ |
-          ⟨b, -, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩ | ⟨b, -, -, he⟩
+          ⟨v, -, -, he⟩ | ⟨b, -, -, he⟩ | ⟨b, -, -, he⟩ | ⟨b, m, -, -, -, -, -, he⟩ |
+          ⟨b, m, -, -, -, -, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩
       · exact le_trans (ih.sent msg hm hh ρ hρ) (hact _)
       · rw [hh] at hb; cases hb
       · rw [he, decodeActivated_encodeActivated, Option.some.injEq] at hρ
@@ -1154,10 +1155,13 @@ theorem das_netInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : N
       · rw [he] at hρ; simp [encodeCand, decodeActivated] at hρ
       · rw [he] at hρ; cases o <;> simp [encodeMark, decodeActivated] at hρ
       · rw [he] at hρ; simp [encodeMarkSelf, decodeActivated] at hρ
+      · rw [he] at hρ; simp [encodeCandEarly, decodeActivated] at hρ
+      · rw [he] at hρ; simp [encodeCandBallot, decodeActivated] at hρ
       · rw [he] at hρ; simp [encodeCast, decodeActivated] at hρ
+      · rw [he] at hρ; simp [encodeCastEarly, decodeActivated] at hρ
+      · rw [he] at hρ; simp [encodeCastSelf, decodeActivated] at hρ
       · rw [he] at hρ; cases o <;> simp [encodeState, decodeActivated] at hρ
       · rw [he] at hρ; simp [encodeStateConfirm, decodeActivated] at hρ
-      · rw [he] at hρ; simp [encodeCandBallot, decodeActivated] at hρ
     · rcases step_actMsgs_cases hstep n with hs | ⟨msg, hm, hn'⟩
       · obtain ⟨p, hp, hd⟩ := ih.recv n ρ src (hs h)
         exact ⟨p, hsm hp, hd⟩

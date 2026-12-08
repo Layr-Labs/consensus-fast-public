@@ -482,7 +482,7 @@ theorem bnode_doDeliver (nid : ℕ) (msg : Message) (st : J.withBracha.State) (n
   simp only [bnode, MvaImpl.node_doDeliver]
   split_ifs
   · simp only [withBracha, brachaHandleMsg]
-    rcases rbcPayload msg.2 with _ | m <;> rcases outerPayload msg.2 with _ | q <;> rfl
+    rcases rbcPayload msg.2 with _ | m <;> rcases protoPayload msg.2 with _ | q <;> rfl
   · rfl
 
 omit [ConsensusNodeAssump] [AsksConfig] in
