@@ -1805,14 +1805,8 @@ variable [ConsensusValSerial] in
 theorem fastSend_pick {nid : ℕ} {s : Node} {v : ConsensusVal}
     (h : (s.fastSend nid).1.fast.pick = some v) :
     s.fast.pick = some v ∨ (s.fixed.clear nid = true ∧
-      ∃ o, s.fast.vote = some o ∧ s.fast.choice s.validVotes o = some v) := by
-  rcases Fast.choose_pick ((fastSend_fast nid s).2.2.1.symm.trans h) with hp | ⟨hc, o, ho, hv⟩
-  · exact .inl hp
-  · refine .inr ⟨hc, o, ho, ?_⟩
-    -- Fixing the group state preserves the received ballots used to rank proposers.
-    unfold fixed Fast.fix at hv
-    rw [Group.fix_fields] at hv
-    exact hv
+      ∃ o, s.fast.vote = some o ∧ s.fast.choice s.validVotes o = some v) :=
+  Fast.choose_pick ((fastSend_fast nid s).2.2.1.symm.trans h)
 
 variable [ConsensusValSerial] in
 theorem fastSend_pick_mono {nid : ℕ} {s : Node} {v : ConsensusVal} (h : s.fast.pick = some v) :

@@ -1899,22 +1899,25 @@ theorem dnode_bootstrap_mono {st st' : (Net f).State} (hv : (Net f).sem.ValidSta
   exact das_bootstrap_mono hvJ hrJ n
 
 include RT in
-/-- A supported quorum cannot expand while its sender is still waiting to vote. -/
-theorem dnode_supSent_stable {st st' : (Net f).State} (hv : (Net f).sem.ValidState st)
+/-- Once a node has the valid inputs of a quorum, it keeps them. -/
+theorem dnode_ready_mono {st st' : (Net f).State} (hv : (Net f).sem.ValidState st)
     (hr : (Net f).sem.Reachable st st') (n : ℕ)
-    (hq : IsQuorum (dnode f st n).fast.supSent) (hn : (dnode f st' n).fast.vote = none) :
-    (dnode f st' n).fast.supSent = (dnode f st n).fast.supSent := by
+    (h : (dnode f st n).fast.ready (dnode f st n).validVotes = true) :
+    (dnode f st' n).fast.ready (dnode f st' n).validVotes = true := by
   obtain ⟨sJ, sJ', hvJ, hrJ, e, e'⟩ := dnode_reach RT hv hr
-  simp only [e, e'] at hq hn ⊢
-  exact das_supSent_stable hvJ hrJ n hq hn
+  simp only [e, e'] at h ⊢
+  exact das_ready_mono hvJ hrJ n h
 
 include RT in
-/-- Before and after voting, the supported set is empty or contains a quorum. -/
-theorem dnode_supSent_shape {st : (Net f).State} (hv : (Net f).sem.ValidState st) (n : ℕ) :
-    (dnode f st n).fast.supSent = [] ∨ IsQuorum (dnode f st n).fast.supSent := by
-  obtain ⟨sX, sJ, σ, hc⟩ := exists_chain f RT hv
-  rw [chain_dnode hc]
-  exact das_supSent_shape hc.2.2.1 n
+/-- With the valid inputs of a quorum, the support cannot expand while its sender waits to vote. -/
+theorem dnode_supSent_stable {st st' : (Net f).State} (hv : (Net f).sem.ValidState st)
+    (hr : (Net f).sem.Reachable st st') (n : ℕ)
+    (hq : (dnode f st n).fast.ready (dnode f st n).validVotes = true)
+    (hs : (dnode f st n).fast.supSent ≠ []) (hn : (dnode f st' n).fast.vote = none) :
+    (dnode f st' n).fast.supSent = (dnode f st n).fast.supSent := by
+  obtain ⟨sJ, sJ', hvJ, hrJ, e, e'⟩ := dnode_reach RT hv hr
+  simp only [e, e'] at hq hs hn ⊢
+  exact das_supSent_stable hvJ hrJ n hq hs hn
 
 /-- A network send is a fast send of a node with the same bootstrap fields and proposal. -/
 theorem sendMid_bootstrap (n : ℕ) (st : (Net f).State) :
@@ -1937,7 +1940,7 @@ structure BootstrapNet (st : (Net f).State) : Prop where
     ∃ w, (src, w) ∈ (dnode f st n).fast.inMsgs
   supportRecv : ∀ n src l, l.length ≤ participants.length →
     (n, (src, dasPayload (encodeSupport l))) ∈ st.delivered →
-      ∀ e ∈ l, (src, e.1) ∈ (dnode f st n).fast.supMsgs
+      ∀ e ∈ l, (src, supEntry e) ∈ (dnode f st n).fast.supMsgs
 
 include RT in
 /-- Authenticated network delivery and the fast send handler maintain the bootstrap ledger. -/
@@ -2009,7 +2012,7 @@ theorem bootstrapNet_of_valid {st : (Net f).State} (hv : (Net f).sem.ValidState 
         · exact hold hd
       · exact hold hd
     · have hold : (n, (src, dasPayload (encodeSupport l))) ∈ st.delivered →
-          (src, e.1) ∈ (dnode f st' n).fast.supMsgs := fun h =>
+          (src, supEntry e) ∈ (dnode f st' n).fast.supMsgs := fun h =>
         (M n).2.2.1 (ih.supportRecv n src l hl h e he)
       rcases MvaImplWithRBC.step_cases hs with ⟨-, -, hdl⟩ | ⟨nid, msg, rfl⟩ | ⟨nid, -, rfl⟩
       · rw [hdl] at hd
@@ -2029,8 +2032,8 @@ def bootstrapDelay (bigStep smallStep voteDelay : ℕ) : ℕ :=
 
 include RT in
 /-- Honest proposals and their validation bootstrap all local votes without RBC or TRO.
-The send handler checks the vote before sending support; consequently a supported quorum remains
-fixed until it votes, and one fair self-delivery period suffices to flush it. -/
+The send handler checks the vote before sending support; consequently, with the valid inputs of a
+quorum, the support remains fixed until the node votes, and one fair self-delivery period suffices to flush it. -/
 theorem phase_bootstrap (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
     {voteDelay : ℕ} (hmva : BoundedEventual m (MvaSpread f) voteDelay) :
     BoundedEventual m (fun s s' => AllProp f s → AllVoted f s')
@@ -2057,7 +2060,7 @@ theorem phase_bootstrap (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
     hmva (eventually_send hfair)
   have cQ := bounded_eventual_bounded_eventual hfair.sgt
     (C := fun s s3 => AllProp f s → ∀ n, n ∈ participants → nodeIsByz n = false →
-      (dnode f s3 n).fast.vote ≠ none ∨ IsQuorum (dnode f s3 n).fast.supSent)
+      (dnode f s3 n).fast.ready (dnode f s3 n).validVotes = true ∧ (dnode f s3 n).fast.supSent ≠ [])
     (fun s s2 s3 hv hr1 hr2 hA hB hp n hn1 hn2 => by
       have hv2 := valid_reach_valid hv hr1
       obtain ⟨t, hst, hts, hdel⟩ := hB n hn1 hn2
@@ -2084,12 +2087,15 @@ theorem phase_bootstrap (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
           simp only [isValid, List.any_eq_true]
           exact ⟨v, hvv, by simp [bytesEqual_eq]⟩⟩, rfl⟩
       have hm := sendMid_bootstrap n t
+      have hrt : (dnode f t n).fast.ready (dnode f t n).validVotes = true := by
+        simpa only [Fast.ready, isQuorumB_eq, decide_eq_true_eq] using hin
       have hq := Node.fastSend_support_ready n (sendMid f n t).activate.1
-        (by simpa only [hm.1, hm.2.2] using hin)
-        (by simpa only [hm.1] using dnode_supSent_shape RT hvt n)
+        (fun h => by obtain ⟨k, hk, -⟩ := quorum_exists_honest h; cases hk)
+        (by simpa only [hm.1, hm.2.2] using hrt)
       rw [← dnode_doSend] at hq
-      exact hq.imp (dnode_vote_mono RT hvs hts) fun h =>
-        is_quorum_superset h (dnode_bootstrap_mono RT hvs hts n).2.2.2)
+      refine ⟨dnode_ready_mono RT hvt (hts.head
+        (.ofLocal (MvaImpl.LocalProbStep.send hn1 hn2) List.mem_cons_self)) n hrt, fun h => hq ?_⟩
+      exact List.subset_nil.1 (h ▸ (dnode_bootstrap_mono RT hvs hts n).2.2.2))
     cI (round_send hfair)
   have cV := bounded_eventual_bounded_eventual hfair.sgt
     (C := fun s s4 => AllProp f s → AllVoted f s4)
@@ -2098,12 +2104,11 @@ theorem phase_bootstrap (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
       obtain ⟨t, hst, hts, hdel⟩ := hB n hn1 hn2
       have hvt := valid_reach_valid hv3 hst
       have hvs := MvaImplWithRbcIcg.valid_doSend (J := (impl f).troX f) hvt hn1 hn2
-      rcases hA hp n hn1 hn2 with hvote | hq
-      · exact dnode_vote_mono RT hv3 hr2 hvote
+      obtain ⟨hrd, hne⟩ := hA hp n hn1 hn2
       by_cases hnv : (dnode f t n).fast.vote ≠ none
       · exact dnode_vote_mono RT hvt
           (hts.head (.ofLocal (MvaImpl.LocalProbStep.send hn1 hn2) List.mem_cons_self)) hnv
-      have heq := dnode_supSent_stable RT hv3 hst n hq (not_not.1 hnv)
+      have heq := dnode_supSent_stable RT hv3 hst n hrd hne (not_not.1 hnv)
       have hf : (dnode f t n).fast.flushed n = true := by
         simp only [Fast.flushed, List.all_eq_true]
         intro j hj
@@ -2111,11 +2116,13 @@ theorem phase_bootstrap (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
         obtain ⟨l, hl, hs, v, hv⟩ := (bootstrapNet_of_valid RT hv3).supportSent n j hj
         have hm := (bootstrapNet_of_valid RT hvt).supportRecv n n l hl
           (hdel _ hs hn1 hn2) (j, v) hv
-        exact decide_eq_true hm
+        exact List.any_eq_true.2 ⟨(n, supEntry (j, v)), hm, by simp [supEntry]⟩
       have hs : (dnode f ((Net f).doSend n t) n).fast.vote ≠ none := by
         rw [dnode_doSend]
-        apply Node.fastSend_vote_quorum
-        · simpa only [(sendMid_bootstrap n t).1, heq] using hq
+        apply Node.fastSend_vote_ready
+        · simpa only [(sendMid_bootstrap n t).1, (sendMid_bootstrap n t).2.2] using
+            dnode_ready_mono RT hv3 hst n hrd
+        · simpa only [(sendMid_bootstrap n t).1, heq] using hne
         · simpa only [Fast.flushed, (sendMid_bootstrap n t).1] using hf
       exact dnode_vote_mono RT hvs hts hs)
     cQ (round_send hfair)
