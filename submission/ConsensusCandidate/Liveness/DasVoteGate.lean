@@ -18,7 +18,7 @@ variable [ConsensusInputConfig] [ConsensusValSerial] [ConsensusParticipant] [Con
   [ConsensusNodeAssump] [ConsensusAssump] [AsksConfig] [TroConfig] {f : ℕ} [StandardConfig f]
 
 /-- The round-service gate: the node has cast its round-zero vote, received a quorum of votes,
-and waited `fallbackTicks` sends. -/
+and completed the optimistic window by waiting or by observing incompatible votes. -/
 def Node.RoundsGate (s : Node) : Prop :=
   s.fast.vote ≠ none ∧ IsQuorum (s.fast.voters fun _ => true) ∧ fallbackTicks ≤ s.fast.wait
 

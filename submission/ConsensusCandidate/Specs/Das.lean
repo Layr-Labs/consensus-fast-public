@@ -334,7 +334,7 @@ structure Fast where
   voteMsgs : List (ℕ × Option ConsensusVal)
   grp : Group
   lock : Lock
-  /-- Number of sends after passing vote-quorum before activating fallback rounds. -/
+  /-- Progress through the fallback window after passing the vote quorum. -/
   wait : ℕ
 
 /-- Number of post-vote-quorum sends to give the optimistic fast path before starting fallback rounds. -/
@@ -1910,6 +1910,18 @@ def Node.candInput (s : Node) : Option ConsensusVal :=
 def Fast.fix (tro : Bool) (F : Fast) : Fast :=
   { F with grp := (F.grp.fix F.pick.isNone tro).1 }
 
+/-- Credit the unused optimistic window when a weak quorum has already voted blank and
+a positive voter rules out waiting for the local ballot. The caller checks the vote quorum
+and supplies the candidate status after this send's lock step. -/
+def Fast.fallbackCredit (pending : Bool) (F : Fast) : ℕ :=
+  if pending && F.pick.isNone && isWeakQuorumB (F.voters Option.isNone) then
+    let positive := F.voters Option.isSome
+    let blocked := match F.grp.ballot with
+      | none => !positive.isEmpty
+      | some b => positive.any fun n => inNats n b.1
+    if blocked then fallbackTicks - (F.wait + 1) else 0
+  else 0
+
 /-- The step of the fast choice at a send: fix the state of the group decision, choose if possible, and
 send the new messages. Coalesces a newly committed ballot with the node's first candidate into the
 1-byte `StateConfirm` (`[11]`). -/
@@ -1922,7 +1934,7 @@ def Node.fastSend (nid : ℕ) (s : Node) : Node × List ByteString :=
   let p3 := p2.1.sendFlush s.validVotes
   let p4 := p3.1.lock.send (Node.candInput { s with fast := p3.1 }) tro
   let w := if p3.1.vote.isSome && isQuorumB (p3.1.voters fun _ => true) && p3.1.wait < fallbackTicks
-    then p3.1.wait + 1 else p3.1.wait
+    then p3.1.wait + 1 + p3.1.fallbackCredit p4.1.cand.isNone else p3.1.wait
   let candMsg (v : ConsensusVal) : ByteString :=
     if p3.1.early.any (fun e => bytesEqual (ConsensusValSerial.encode e) (ConsensusValSerial.encode v)) then
       encodeCandEarly
@@ -1942,7 +1954,7 @@ def Node.fastSend (nid : ℕ) (s : Node) : Node × List ByteString :=
     p1.2 ++ pe.2 ++ p2.2 ++ p3.2 ++ tail)
 
 /-- The round-service gate: the node has cast its round-zero vote, received votes from a quorum,
-and completed the optimistic fast-path window (`fallbackTicks`). All hold independently of RBC and TRO. -/
+and completed the optimistic window, including any credit for incompatible votes. -/
 def Node.roundsReady (s : Node) : Bool :=
   s.fast.vote.isSome && isQuorumB (s.fast.voters fun _ => true) && decide (fallbackTicks ≤ s.fast.wait)
 

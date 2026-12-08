@@ -2462,7 +2462,7 @@ theorem Node.fastSend_wait_step (nid : ℕ) (s : Node)
       (((s.preCast nid).castVote nid s.validVotes
         (s.troOutputs.lookup 0).isSome).1.sendFlush s.validVotes).1.wait < fallbackTicks
     then (((s.preCast nid).castVote nid s.validVotes
-        (s.troOutputs.lookup 0).isSome).1.sendFlush s.validVotes).1.wait + 1
+        (s.troOutputs.lookup 0).isSome).1.sendFlush s.validVotes).1.wait + 1 + _
     else (((s.preCast nid).castVote nid s.validVotes
         (s.troOutputs.lookup 0).isSome).1.sendFlush s.validVotes).1.wait
   have hqv : isQuorumB ((((s.preCast nid).castVote nid s.validVotes
