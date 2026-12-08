@@ -62,9 +62,8 @@ theorem castVote_ready {F : Fast} {nid : ℕ} {votes : List ConsensusVal} {tro :
           (decide (6 ≤ participants.length) && decide ((F.validInputs votes).length + 1 = participants.length))) = true
       · rw [if_pos h2]; simp
       · rw [if_neg h2]
-        have h3 : (F.ready votes &&
-            (decide (F.inMsgs.length = participants.length) || (F.flushSent && (F.flushed nid || F.headless)))) = true := by
-          simp [hr, hs, hf]
+        have h3 : (F.ready votes && F.ballotWindow nid (F.validInputs votes)) = true := by
+          simp [Fast.ballotWindow, hr, hs, hf]
         rw [if_pos h3]
         cases (F.validInputs votes).head? <;> simp
 
@@ -685,8 +684,7 @@ theorem fastSend_vote_new (nid : ℕ) (s : Node)
             refine ⟨some v, hmem _ ?_⟩
             simp [Fast.castVote, hFv, h1, h2, he, ho, hbe]
     · rw [if_neg h2] at hnew
-      by_cases h3 : (F.ready s.validVotes &&
-          (decide (F.inMsgs.length = participants.length) || (F.flushSent && (F.flushed nid || F.headless)))) = true
+      by_cases h3 : (F.ready s.validVotes && F.ballotWindow nid (F.validInputs s.validVotes)) = true
       · cases hc : (F.validInputs s.validVotes).head? with
         | none =>
           left

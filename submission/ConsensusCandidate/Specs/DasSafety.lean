@@ -1429,8 +1429,7 @@ theorem _root_.Das.Fast.castVote_fields (nid : ℕ) (votes : List ConsensusVal) 
           (decide (6 ≤ participants.length) && decide ((F.validInputs votes).length + 1 = participants.length))) = true
       · rw [if_pos h2]
       · rw [if_neg h2]
-        by_cases h3 : (F.ready votes &&
-            (decide (F.inMsgs.length = participants.length) || (F.flushSent && (F.flushed nid || F.headless)))) = true
+        by_cases h3 : (F.ready votes && F.ballotWindow nid (F.validInputs votes)) = true
         · rw [if_pos h3]
           cases (F.validInputs votes).head? <;> rfl
         · rw [if_neg h3]
@@ -1456,8 +1455,7 @@ theorem _root_.Das.Fast.castVote_ballot {nid : ℕ} {votes : List ConsensusVal} 
           (decide (6 ≤ participants.length) && decide ((F.validInputs votes).length + 1 = participants.length))) = true
       · rw [if_pos h2] at h; exact .inl h
       · rw [if_neg h2] at h ⊢
-        by_cases h3 : (F.ready votes &&
-            (decide (F.inMsgs.length = participants.length) || (F.flushSent && (F.flushed nid || F.headless)))) = true
+        by_cases h3 : (F.ready votes && F.ballotWindow nid (F.validInputs votes)) = true
         · rw [if_pos h3] at h ⊢
           cases hm : (F.validInputs votes).head? with
           | none => rw [hm] at h; exact .inl h
@@ -1504,8 +1502,7 @@ theorem _root_.Das.Fast.castVote_ballot_head {nid : ℕ} {votes : List Consensus
           (decide (6 ≤ participants.length) && decide ((F.validInputs votes).length + 1 = participants.length))) = true
       · rw [if_pos h2] at h; exact .inl h
       · rw [if_neg h2] at h
-        by_cases h3 : (F.ready votes &&
-            (decide (F.inMsgs.length = participants.length) || (F.flushSent && (F.flushed nid || F.headless)))) = true
+        by_cases h3 : (F.ready votes && F.ballotWindow nid (F.validInputs votes)) = true
         · rw [if_pos h3] at h
           cases hm : (F.validInputs votes).head? with
           | none => rw [hm] at h; exact .inl h
@@ -1528,8 +1525,7 @@ theorem _root_.Das.Fast.castVote_vote_head {nid : ℕ} {votes : List ConsensusVa
           (decide (6 ≤ participants.length) && decide ((F.validInputs votes).length + 1 = participants.length))) = true
       · rw [if_pos h2] at h; exact .inr (Option.some.inj h)
       · rw [if_neg h2] at h
-        by_cases h3 : (F.ready votes &&
-            (decide (F.inMsgs.length = participants.length) || (F.flushSent && (F.flushed nid || F.headless)))) = true
+        by_cases h3 : (F.ready votes && F.ballotWindow nid (F.validInputs votes)) = true
         · rw [if_pos h3] at h
           cases hm : (F.validInputs votes).head? <;> (rw [hm] at h; cases h)
         · rw [if_neg h3] at h; rw [h0] at h; cases h
@@ -1600,8 +1596,7 @@ theorem _root_.Das.Fast.castVote_vote {nid : ℕ} {votes : List ConsensusVal} {t
         rw [← h4]
         exact List.mem_of_find?_eq_some hm1
       · rw [if_neg h2] at h
-        by_cases h3 : (F.ready votes &&
-            (decide (F.inMsgs.length = participants.length) || (F.flushSent && (F.flushed nid || F.headless)))) = true
+        by_cases h3 : (F.ready votes && F.ballotWindow nid (F.validInputs votes)) = true
         · rw [if_pos h3] at h
           cases hm : (F.validInputs votes).head? <;> (rw [hm] at h; cases h)
         · rw [if_neg h3] at h; rw [h0] at h; cases h
@@ -1686,8 +1681,7 @@ theorem _root_.Das.Fast.mem_castVote {nid : ℕ} {votes : List ConsensusVal} {tr
               exact .inr (.inl ⟨v, by rw [heq], by simp [ho], hp⟩)
             · exact .inl ⟨some v, by simp [ho], hp⟩
       · rw [if_neg h2] at h ⊢
-        by_cases h3 : (F.ready votes &&
-            (decide (F.inMsgs.length = participants.length) || (F.flushSent && (F.flushed nid || F.headless)))) = true
+        by_cases h3 : (F.ready votes && F.ballotWindow nid (F.validInputs votes)) = true
         · rw [if_pos h3] at h ⊢
           cases hm : (F.validInputs votes).head? with
           | some m =>
@@ -1754,8 +1748,7 @@ theorem _root_.Das.Fast.castVote_new {nid : ℕ} {votes : List ConsensusVal} {tr
           (decide (6 ≤ participants.length) && decide ((F.validInputs votes).length + 1 = participants.length))) = true
       · rw [if_pos h2] at h; exact .inl h
       · rw [if_neg h2] at h ⊢
-        by_cases h3 : (F.ready votes &&
-            (decide (F.inMsgs.length = participants.length) || (F.flushSent && (F.flushed nid || F.headless)))) = true
+        by_cases h3 : (F.ready votes && F.ballotWindow nid (F.validInputs votes)) = true
         · rw [if_pos h3] at h ⊢
           cases hm : (F.validInputs votes).head? with
           | none => rw [hm] at h; exact .inl h

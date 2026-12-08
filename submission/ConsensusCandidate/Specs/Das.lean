@@ -1577,16 +1577,20 @@ def Fast.flushed (nid : ℕ) (F : Fast) : Bool :=
 def Fast.ready (votes : List ConsensusVal) (F : Fast) : Bool :=
   isQuorumB ((F.inMsgs.filter fun m => isValid votes m.2).map Prod.fst)
 
-/-- No input of the first participant has been received. -/
-def Fast.headless (F : Fast) : Bool :=
-  match participants.head? with
-  | some leader => !inNats leader (F.inMsgs.map Prod.fst)
-  | none => true
+/-- The ballot may proceed after a complete receipt table or a returned marker.
+After sending the marker it may also proceed if the leading participant has no
+locally validated input. `c` is already in participant order. -/
+def Fast.ballotWindow (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : Bool :=
+  decide (F.inMsgs.length = participants.length) ||
+    (F.flushSent && (F.flushed nid ||
+      match participants, c with
+      | leader :: _, first :: _ => decide (leader ≠ first.1)
+      | _, _ => true))
 
 /-- Cast the vote: for the first input once `n` (or `n - 1` for `n ≥ 6`) valid inputs are there
 (using 1-byte `VoteEarly` if it matches the node's early vote); a blank ballot cast once a quorum
 of valid inputs is present and the FIFO flush has returned (or every participant's input has
-arrived, or none of the first participant has: `Fast.headless`); or a blank vote if TRO round `0`
+arrived, or a marker has been sent and the first participant has no validated input); or a blank vote if TRO round `0`
 has output. -/
 def Fast.castVote (nid : ℕ) (votes : List ConsensusVal) (tro : Bool) (F : Fast) : Fast × List ByteString :=
   match F.vote with
@@ -1604,9 +1608,7 @@ def Fast.castVote (nid : ℕ) (votes : List ConsensusVal) (tro : Bool) (F : Fast
           then encodeVoteEarly else encodeVote (some v)
         | _, _ => encodeVote o
       ({ F with vote := some o }, [msg])
-    else if F.ready votes &&
-        (decide (F.inMsgs.length = participants.length) ||
-          (F.flushSent && (F.flushed nid || F.headless))) then
+    else if F.ready votes && F.ballotWindow nid c then
       match c.head? with
       | some m =>
         let S := c.map Prod.fst
