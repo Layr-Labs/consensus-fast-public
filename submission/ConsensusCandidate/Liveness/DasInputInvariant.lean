@@ -135,39 +135,22 @@ theorem das_bootstrap_mono {st st' : (impl f).State} (hv : (impl f).sem.ValidSta
     exact ⟨fun h => hs.1 (ih.1 h), List.Subset.trans ih.2.1 hs.2.1,
       List.Subset.trans ih.2.2.1 hs.2.2.1, List.Subset.trans ih.2.2.2 hs.2.2.2⟩
 
-/-- Once a node has the valid inputs of a quorum, it keeps them. -/
-theorem das_ready_mono {st st' : (impl f).State} (hv : (impl f).sem.ValidState st)
-    (hr : (impl f).sem.Reachable st st') (n : ℕ)
-    (h : ((impl f).node st n).fast.ready ((impl f).node st n).validVotes = true) :
-    ((impl f).node st' n).fast.ready ((impl f).node st' n).validVotes = true := by
-  simp only [Fast.ready, isQuorumB_eq, decide_eq_true_eq] at h ⊢
-  apply is_quorum_superset h
-  intro j hj
-  obtain ⟨m, hm, rfl⟩ := List.mem_map.1 hj
-  obtain ⟨hm, hval⟩ := List.mem_filter.1 hm
-  refine List.mem_map.2 ⟨m, List.mem_filter.2 ⟨(das_bootstrap_mono hv hr n).2.1 hm, ?_⟩, rfl⟩
-  simp only [isValid, List.any_eq_true] at hval ⊢
-  obtain ⟨w, hw, he⟩ := hval
-  exact ⟨w, das_valid_vote_mono hr n hw, he⟩
-
-/-- With the valid inputs of a quorum, a step that leaves the vote absent keeps the support fixed. -/
+/-- A step that leaves the vote absent keeps an already supported quorum fixed. -/
 theorem das_supSent_step_stable {st st' : (impl f).State} (hstep : (impl f).sem.step st st')
-    (n : ℕ) (hr : ((impl f).node st n).fast.ready ((impl f).node st n).validVotes = true)
-    (hs : ((impl f).node st n).fast.supSent ≠ [])
+    (n : ℕ) (hq : IsQuorum ((impl f).node st n).fast.supSent)
     (hvn : ((impl f).node st' n).fast.vote = none) :
     ((impl f).node st' n).fast.supSent = ((impl f).node st n).fast.supSent := by
   rcases step_fast hstep n with e | ⟨-, e | ⟨msg, -, e⟩⟩
   · rw [e]
   · rw [e] at hvn ⊢
-    exact Node.fastSend_supSent_stable n _ hr hs hvn
+    exact Node.fastSend_supSent_stable n _ hq hvn
   · rw [e]
     exact (Node.handleMsg_bootstrap msg _).2.1
 
-/-- With the valid inputs of a quorum, the support of a node remains unchanged until it votes. -/
+/-- Until a node votes, its first supported quorum remains unchanged. -/
 theorem das_supSent_stable {st st' : (impl f).State} (hv : (impl f).sem.ValidState st)
     (hr : (impl f).sem.Reachable st st') (n : ℕ)
-    (hq : ((impl f).node st n).fast.ready ((impl f).node st n).validVotes = true)
-    (hs : ((impl f).node st n).fast.supSent ≠ [])
+    (hq : IsQuorum ((impl f).node st n).fast.supSent)
     (hvn : ((impl f).node st' n).fast.vote = none) :
     ((impl f).node st' n).fast.supSent = ((impl f).node st n).fast.supSent := by
   revert hvn
@@ -179,6 +162,36 @@ theorem das_supSent_stable {st st' : (impl f).State} (hv : (impl f).sem.ValidSta
       by_contra hm
       exact step_vote_ne_none hstep hm hvn
     have he := ih hmidnone
-    exact (das_supSent_step_stable hstep n (das_ready_mono hv hmid n hq) (by rwa [he]) hvn).trans he
+    have hqmid : IsQuorum ((impl f).node mid n).fast.supSent := by rwa [he]
+    exact (das_supSent_step_stable hstep n hqmid hvn).trans he
+
+/-- The support set is empty until a quorum is supported, and remains a quorum afterwards. -/
+theorem das_supSent_shape {st : (impl f).State} (hv : (impl f).sem.ValidState st)
+    (n : ℕ) : ((impl f).node st n).fast.supSent = [] ∨
+      IsQuorum ((impl f).node st n).fast.supSent := by
+  induction hv with
+  | init => exact .inl rfl
+  | @step st st' _ hstep ih =>
+    rcases step_fast hstep n with e | ⟨-, e | ⟨msg, -, e⟩⟩
+    · rw [e]
+      exact ih
+    · rw [e]
+      let s := (impl f).node st n
+      let G := ((((s.fast.fix (s.troOutputs.lookup 0).isSome).choose n s.validVotes).sendInput
+        s.proposal).1.castVote n
+        s.validVotes (s.troOutputs.lookup 0).isSome).1
+      have hg : G.supSent = s.fast.supSent := by
+        dsimp only [G]
+        rw [Fast.castVote_fields]
+        exact (Node.fastSend_preCast_fields n s).1
+      have hp : (s.fastSend n).1.fast.supSent = (G.sendSupport n s.validVotes).1.supSent :=
+        (Node.fastSend_bootstrap_fields n s).2.2
+      rcases (Fast.sendSupport_bootstrap G n s.validVotes).2 with he | hq
+      · rw [hp, he, hg]
+        exact ih
+      · rw [hp]
+        exact .inr hq
+    · rw [e, (Node.handleMsg_bootstrap msg _).2.1]
+      exact ih
 
 end Das

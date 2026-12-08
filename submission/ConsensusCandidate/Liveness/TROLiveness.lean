@@ -129,6 +129,74 @@ theorem callAll_id {α β : Type} (call : ℕ → T.NodeState → T.NodeState ×
     rw [List.foldl_cons, h3]
     simp only [List.flatMap_cons, List.append_assoc, hp j]
 
+theorem callAll_fold_acc_sub {α β : Type} (call : ℕ → T.NodeState → T.NodeState × List α)
+    (frame : TroId → α → β) (nid : ℕ) (l : List ℕ) (p : Instances T.NodeState × List β) :
+    p.2 ⊆ (l.foldl (fun p r =>
+      let x := call nid (T.instOf nid p.1 r)
+      (p.1.setInst r x.1, p.2 ++ x.2.map (frame r))) p).2 := by
+  induction l generalizing p with
+  | nil => exact List.Subset.refl _
+  | cons j l ih =>
+    simp only [List.foldl_cons]
+    exact List.Subset.trans (List.subset_append_left p.2 _)
+      (ih (p.1.setInst j (call nid (T.instOf nid p.1 j)).1,
+        p.2 ++ (call nid (T.instOf nid p.1 j)).2.map (frame j)))
+
+theorem callAll_mem_first {α β : Type} (call : ℕ → T.NodeState → T.NodeState × List α)
+    (frame : TroId → α → β) (nid : ℕ) (w : Instances T.NodeState) {r : TroId}
+    (hr : r ∈ w.activated) {a : α} (ha : a ∈ (call nid (T.instOf nid w r)).2) :
+    frame r a ∈ (T.callAll call frame nid w).2 := by
+  suffices ∀ (l : List ℕ) (p : Instances T.NodeState × List β),
+      T.instOf nid p.1 r = T.instOf nid w r → r ∈ l →
+      frame r a ∈ (l.foldl (fun p j =>
+        let x := call nid (T.instOf nid p.1 j)
+        (p.1.setInst j x.1, p.2 ++ x.2.map (frame j))) p).2 from
+    this w.activated (w, []) rfl hr
+  intro l
+  induction l with
+  | nil => intro _ _ h; cases h
+  | cons j l ih =>
+    intro p hp hmem
+    simp only [List.foldl_cons]
+    by_cases hj : r = j
+    · subst hj
+      refine T.callAll_fold_acc_sub call frame nid l _ ?_
+      rw [List.mem_append]
+      exact .inr (List.mem_map.2 ⟨a, hp ▸ ha, rfl⟩)
+    · rcases List.mem_cons.1 hmem with rfl | hmem
+      · exact absurd rfl hj
+      · apply ih _ _ hmem
+        rw [T.instOf_setInst, ite_eq_right hj, hp]
+
+theorem callAll_rel {α β : Type} (R : T.NodeState → T.NodeState → Prop)
+    (hrefl : ∀ s, R s s) (htrans : ∀ a b c, R a b → R b c → R a c)
+    (call : ℕ → T.NodeState → T.NodeState × List α) (frame : TroId → α → β) (nid : ℕ)
+    (hcall : ∀ s, R s (call nid s).1) (w : Instances T.NodeState) :
+    (∀ k, R (T.instOf nid w k) (T.instOf nid (T.callAll call frame nid w).1 k)) ∧
+      (T.callAll call frame nid w).1.activated = w.activated := by
+  suffices ∀ (l : List ℕ) (p : Instances T.NodeState × List β),
+      (∀ k, R (T.instOf nid p.1 k) (T.instOf nid (l.foldl (fun p j =>
+        let x := call nid (T.instOf nid p.1 j)
+        (p.1.setInst j x.1, p.2 ++ x.2.map (frame j))) p).1 k)) ∧
+      (l.foldl (fun p j =>
+        let x := call nid (T.instOf nid p.1 j)
+        (p.1.setInst j x.1, p.2 ++ x.2.map (frame j))) p).1.activated = p.1.activated from
+    this w.activated (w, [])
+  intro l
+  induction l with
+  | nil => intro p; exact ⟨fun _ => hrefl _, rfl⟩
+  | cons j l ih =>
+    intro p
+    obtain ⟨h1, h2⟩ := ih (p.1.setInst j (call nid (T.instOf nid p.1 j)).1,
+      p.2 ++ (call nid (T.instOf nid p.1 j)).2.map (frame j))
+    refine ⟨fun k => ?_, by rw [List.foldl_cons, h2]; rfl⟩
+    rw [List.foldl_cons]
+    refine htrans _ _ _ ?_ (h1 k)
+    rw [T.instOf_setInst]
+    split_ifs with hk
+    · subst hk; exact hcall _
+    · exact hrefl _
+
 end TroImpl
 
 /-! ### The TRO instances in the fair network trace -/
@@ -1542,7 +1610,8 @@ theorem xnode_doDeliver (nid : ℕ) (msg : Message) (st : (J.troX f).icgM.State)
 omit [ConsensusNodeAssump] in
 /-- Activating the deals of an activated round. -/
 theorem asksActivate_effect (nid : ℕ) (st : (J.troX f).icgM.State) {r : TroId}
-    (hr : r ∈ (xnode f st nid).2.activated) {k : ℕ} (hk : k ∈ participants) :
+    (hr : r ∈ (xnode f st nid).2.activated) (hna : (tnode f st nid r).asksActSent = false)
+    {k : ℕ} (hk : k ∈ participants) :
     (nid, (k, instFrame r [])) ∈ ((J.troX f).icgM.doAsksActivate nid st).asks.activations := by
   have h : ((J.troX f).icgM.doAsksActivate nid st).asks =
       st.asks.activateAll nid ((J.troX f).asksActivate nid (xnode f st nid)).2 := rfl
@@ -1550,15 +1619,19 @@ theorem asksActivate_effect (nid : ℕ) (st : (J.troX f).icgM.State) {r : TroId}
   refine .inl ⟨rfl, ?_⟩
   change _ ∈ (J.asksActivate nid (xnode f st nid).1).2.map protoId ++
     ((DasRound.impl f).callAll (DasRound.impl f).asksActivate troInstId nid (xnode f st nid).2).2
-  rw [List.mem_append, (TroImpl.callAll_id _ _ _ nid (fun _ => rfl) _).2.2]
-  exact .inr (List.mem_flatMap.2 ⟨r, hr, List.mem_map.2 ⟨dealId k,
-    List.mem_map.2 ⟨k, hk, rfl⟩, rfl⟩⟩)
+  rw [List.mem_append]
+  refine .inr ((DasRound.impl f).callAll_mem_first (DasRound.impl f).asksActivate troInstId nid
+    (xnode f st nid).2 hr (a := dealId k) ?_)
+  change dealId k ∈ (if (tnode f st nid r).asksActSent then (_, [])
+    else (_, participants.map dealId)).2
+  rw [hna]
+  exact List.mem_map.2 ⟨k, hk, rfl⟩
 
 omit [ConsensusNodeAssump] in
-/-- Dealing the secret of an activated round, once proposed. -/
+/-- Dealing the secret of an activated round, once proposed and activated. -/
 theorem asksDeal_effect (nid : ℕ) (st : (J.troX f).icgM.State) {r : TroId}
     (hr : r ∈ (xnode f st nid).2.activated) (hp : (tnode f st nid r).proposal ≠ none)
-    (hnd : nid ∉ (tnode f st nid r).dealSet)
+    (has : (tnode f st nid r).asksActSent = true) (hnd : (tnode f st nid r).dealSent = false)
     (ha : (nid, (nid, instFrame r [])) ∈ st.asks.activations) :
     (nid, instFrame r []) ∈ ((J.troX f).icgM.doAsksDeal nid st).asks.deals := by
   have h : ((J.troX f).icgM.doAsksDeal nid st).asks =
@@ -1567,12 +1640,12 @@ theorem asksDeal_effect (nid : ℕ) (st : (J.troX f).icgM.State) {r : TroId}
   refine AsksState.mem_dealAll nid _ _ ?_ ha
   change _ ∈ (J.asksDeal nid (xnode f st nid).1).2.map protoFrame ++
     ((DasRound.impl f).callAll (DasRound.impl f).asksDeal instFrame nid (xnode f st nid).2).2
-  rw [List.mem_append, (TroImpl.callAll_id _ _ _ nid (fun _ => rfl) _).2.2]
-  refine .inr (List.mem_flatMap.2 ⟨r, hr, List.mem_map.2 ⟨[], ?_, rfl⟩⟩)
-  change [] ∈ (if (tnode f st nid r).proposal.isNone || Das.inNats nid (tnode f st nid r).dealSet
-    then [] else [[]])
-  rw [if_neg (by rw [Bool.or_eq_true, Das.inNats_iff, Option.isNone_iff_eq_none]
-                 exact fun h => h.elim hp hnd)]
+  rw [List.mem_append]
+  refine .inr ((DasRound.impl f).callAll_mem_first (DasRound.impl f).asksDeal instFrame nid
+    (xnode f st nid).2 hr (a := []) ?_)
+  change [] ∈ (if (tnode f st nid r).proposal.isSome && (tnode f st nid r).asksActSent &&
+      !(tnode f st nid r).dealSent then (_, [[]]) else (_, [])).2
+  rw [Option.isSome_iff_ne_none.2 hp, has, hnd]
   exact List.mem_singleton_self _
 
 omit [ConsensusNodeAssump] in
@@ -1783,20 +1856,35 @@ theorem step_tgrows {st st' : (J.troX f).icgM.State} (hv : (J.troX f).icgM.sem.V
       rw [List.mem_singleton.1 he]
       by_cases hn : n = nid
       · subst hn
-        refine tgrows_of_sameT f ?_ r
-        simp only [xnode, MvaImpl.node_doAsksActivate, ↓reduceIte]
-        exact sameT_liftTroCall f J.asksActivate protoId (DasRound.impl f).asksActivate troInstId
-            n (fun _ => rfl) _
+        have hcall := (DasRound.impl f).callAll_rel TGrows TGrows.refl (fun _ _ _ => TGrows.trans)
+          (DasRound.impl f).asksActivate troInstId n
+          (fun s => by
+            change TGrows s (if s.asksActSent then (s, []) else ({ s with asksActSent := true }, _)).1
+            split_ifs
+            · exact TGrows.refl s
+            · exact ⟨List.Subset.refl _, fun _ h => h, List.Subset.refl _, fun _ h => h,
+                fun _ _ h => h, fun _ h => h, id⟩)
+          (xnode f st n).2
+        simp only [tnode, xnode, MvaImpl.node_doAsksActivate, ↓reduceIte]
+        exact ⟨hcall.1 r, hcall.2 ▸ List.Subset.refl _⟩
       · refine tgrows_of_eq f ?_ r
         simp only [xnode, MvaImpl.node_doAsksActivate, hn, ↓reduceIte]
     | @asksDeal nid =>
       rw [List.mem_singleton.1 he]
       by_cases hn : n = nid
       · subst hn
-        refine tgrows_of_sameT f ?_ r
-        simp only [xnode, MvaImpl.node_doAsksDeal, ↓reduceIte]
-        exact sameT_liftTroCall f J.asksDeal protoFrame (DasRound.impl f).asksDeal instFrame n
-            (fun _ => rfl) _
+        have hcall := (DasRound.impl f).callAll_rel TGrows TGrows.refl (fun _ _ _ => TGrows.trans)
+          (DasRound.impl f).asksDeal instFrame n
+          (fun s => by
+            change TGrows s (if s.proposal.isSome && s.asksActSent && !s.dealSent then
+              ({ s with dealSent := true }, [[]]) else (s, [])).1
+            split_ifs
+            · exact ⟨List.Subset.refl _, fun _ h => h, List.Subset.refl _, fun _ h => h,
+                fun _ _ h => h, fun _ h => h, id⟩
+            · exact TGrows.refl s)
+          (xnode f st n).2
+        simp only [tnode, xnode, MvaImpl.node_doAsksDeal, ↓reduceIte]
+        exact ⟨hcall.1 r, hcall.2 ▸ List.Subset.refl _⟩
       · refine tgrows_of_eq f ?_ r
         simp only [xnode, MvaImpl.node_doAsksDeal, hn, ↓reduceIte]
     | @asksReconstruct nid =>
@@ -1916,6 +2004,32 @@ theorem tf_dealSet (n k : ℕ) (r : TroId) :
     k ∈ (tnode f st n r).dealSet ↔ (n, (k, instFrame r [])) ∈ st.asks.delivDeals := by
   obtain ⟨sX, sJ, σ, hc⟩ := exists_chain f RT hv
   exact hc.dealSet n k r
+
+theorem tf_asksActSent (n : ℕ) (r : TroId) (h : (tnode f st n r).asksActSent = true)
+    {k : ℕ} (hk : k ∈ participants) :
+    (n, (k, instFrame r [])) ∈ st.asks.activations := by
+  obtain ⟨sX, sJ, σ, hc⟩ := exists_chain f RT hv
+  rw [hc.tnode_eq] at h
+  rw [hc.asks]
+  exact ((hc.2.2.2.iasks r).act n (dealId k)).1
+    (das_round_asksActSent_inv f (hc.2.2.2.valid r) n h k hk)
+
+theorem tf_asksActSent_of_act (n : ℕ) (r : TroId) {k : ℕ}
+    (h : (n, (k, instFrame r [])) ∈ st.asks.activations) :
+    (tnode f st n r).asksActSent = true := by
+  obtain ⟨sX, sJ, σ, hc⟩ := exists_chain f RT hv
+  rw [hc.tnode_eq]
+  rw [hc.asks] at h
+  exact das_round_asksActSent_of_act f (hc.2.2.2.valid r) n (dealId k)
+    (((hc.2.2.2.iasks r).act n (dealId k)).2 h)
+
+theorem tf_dealSent (n : ℕ) (r : TroId) (h : (tnode f st n r).dealSent = true) :
+    (n, instFrame r []) ∈ st.asks.deals := by
+  obtain ⟨sX, sJ, σ, hc⟩ := exists_chain f RT hv
+  rw [hc.tnode_eq] at h
+  rw [hc.asks]
+  exact ((hc.2.2.2.iasks r).deals (dealId n)).1
+    (das_round_dealSent_inv f (hc.2.2.2.valid r) n h)
 
 theorem tf_evalSet (n d j : ℕ) (r : TroId) :
     (tnode f st n r).evalSet.lookup (d, j) ≠ none ↔
@@ -2112,8 +2226,15 @@ theorem phase_aa (hfair : FairNetworkTrace (J.troX f).icgM m bigStep smallStep) 
   refine bounded_eventual_imp hfair.sgt ?_ (eventually_asksActivate hfair)
   intro s s' hv _ h hact n k hn1 hn2 hk
   obtain ⟨t, hst, hts⟩ := h n hn1 hn2
-  exact asks_activation_mono (asks_reach f hts)
-    (asksActivate_effect f n t ((hact.reach f RT hv hst) n hn1 hn2) hk)
+  cases hna : (tnode f t n r).asksActSent with
+  | true =>
+    have hvt := valid_reach_valid hv hst
+    exact asks_activation_mono
+      ((AsksState.activateAll_reachable hn1 hn2 _ t.asks).trans (asks_reach f hts))
+      (tf_asksActSent f RT hvt n r hna hk)
+  | false =>
+    exact asks_activation_mono (asks_reach f hts)
+      (asksActivate_effect f n t ((hact.reach f RT hv hst) n hn1 hn2) hna hk)
 
 include RT in
 /-- Dealing the secrets of round `r`. -/
@@ -2127,15 +2248,18 @@ theorem phase_deal (hfair : FairNetworkTrace (J.troX f).icgM m bigStep smallStep
   obtain ⟨t, hst, hts⟩ := h n hn1 hn2
   obtain ⟨v, hv'⟩ := Option.ne_none_iff_exists'.1 (hp n hn1 hn2)
   have hpt := (reach_tgrows f RT hv hst n r).1.proposal v hv'
-  by_cases hnd : n ∈ (tnode f t n r).dealSet
-  · have hvt := valid_reach_valid hv hst
-    have hdd := (tf_dealSet f RT hvt n n r).1 hnd
-    have hdeal := (asks_deliv_deal_valid ((J.troX f).icgM.asks_valid_of_valid hvt) _ _ hdd).2.2
+  have hvt := valid_reach_valid hv hst
+  cases hnd : (tnode f t n r).dealSent with
+  | true =>
     exact asks_deal_mono
-      ((AsksState.dealAll_reachable hn1 hn2 _ t.asks).trans (asks_reach f hts)) hdeal
-  exact asks_deal_mono (asks_reach f hts)
-    (asksDeal_effect f n t ((hact.reach f RT hv hst) n hn1 hn2) (by rw [hpt]; simp) hnd
-      ((haa.reach f hst) n n hn1 hn2 hn1))
+      ((AsksState.dealAll_reachable hn1 hn2 _ t.asks).trans (asks_reach f hts))
+      (tf_dealSent f RT hvt n r hnd)
+  | false =>
+    have haa_t := (haa.reach f hst) n n hn1 hn2 hn1
+    have has := tf_asksActSent_of_act f RT hvt n r haa_t
+    exact asks_deal_mono (asks_reach f hts)
+      (asksDeal_effect f n t ((hact.reach f RT hv hst) n hn1 hn2) (by rw [hpt]; simp) has hnd
+        haa_t)
 
 include RT in
 /-- The deals of honest dealers are learned of by every honest node. -/

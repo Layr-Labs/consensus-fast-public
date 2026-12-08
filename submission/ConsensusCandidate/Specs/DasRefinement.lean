@@ -473,7 +473,7 @@ theorem das_final_proposed {st : (Das.impl f).State} (hval : (Das.impl f).sem.Va
   · obtain ⟨j, hj, hjh⟩ := quorum_exists_honest h.1
     have G := das_groupInv hval
     exact das_fast_proposed
-      (G.ballot j b (G.commit j b (das_decided_commit hval h hj hjh)).2.1).2.2.2.2
+      (G.commit j b (das_decided_commit hval h hj hjh)).2.2.2.2.2.1
   · obtain ⟨k', hk', hc⟩ := das_sure_cand hval h
     obtain ⟨k, -, ho | ⟨-, -, hp⟩⟩ := das_cand_origin hval hk' hc
     · exact das_output_proposed hval 0
