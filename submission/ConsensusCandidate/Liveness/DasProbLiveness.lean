@@ -823,11 +823,11 @@ theorem DoneJ.reach {r : ℕ} {st st' : (impl f).State} (hv : (impl f).sem.Valid
 
 /-- Once the rounds of a window are done, some honest node has committed or the hope of the window
 is `0`. The honest RBC2 inputs of a done round come from TRO outputs, which contain the core with
-its ranks; if the hope of the round is positive, a core proposer has the unique maximal rank among
+its ranks (the window starts after round `0`, where the fast choice may be used instead); if the hope of the round is positive, a core proposer has the unique maximal rank among
 the revealed ranks of the cover, so every honest node broadcasts its value in RBC2, and some honest
 node commits. -/
 theorem hope_final {st : (impl f).State} (hval : (impl f).sem.ValidState st) (N k : ℕ)
-    (h : ∀ x, N ≤ x → x < N + k → DoneJ f x st) :
+    (hN : 1 ≤ N) (h : ∀ x, N ≤ x → x < N + k → DoneJ f x st) :
     CommJ f st ∨ dasHope f N k st = 0 := by
   by_cases hc : CommJ f st
   · exact .inl hc
@@ -835,13 +835,14 @@ theorem hope_final {st : (impl f).State} (hval : (impl f).sem.ValidState st) (N 
   obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hq
   obtain ⟨hx1, hx2⟩ := List.mem_range'_1.1 hx
   have hdone := h x hx1 hx2
+  have hx0 : x ≠ 0 := Nat.ne_of_gt (Nat.lt_of_lt_of_le hN hx1)
   have hvt := tro_state_valid_inst ((impl f).tro_valid_of_valid hval) x
   -- an honest node has a TRO output in round `x`, so the core and cover are set, and the ranks of
   -- the core are revealed
   obtain ⟨j0, hj0⟩ := honest_set_nonempty
   obtain ⟨hj1, hj2⟩ := MvaImplWithRbcIcg.mem_honestSet hj0
   obtain ⟨y, hy⟩ := Option.ne_none_iff_exists'.1 (hdone.1 j0 hj1 hj2)
-  obtain ⟨out, hout, -⟩ := das_tro_rbc2_input_inv hval x j0 y ((node_is_byz_false j0).1 hj2) hy
+  obtain ⟨out, hout, -⟩ := das_tro_rbc2_input_inv hval x j0 y hx0 ((node_is_byz_false j0).1 hj2) hy
   rw [das_node_tro_outputs_correct hval] at hout
   obtain ⟨hcore', hcover'⟩ := tro_output_has_core_cover hvt j0 (by rw [hout]; simp)
   obtain ⟨core, hcore⟩ := Option.ne_none_iff_exists'.1 hcore'
@@ -860,7 +861,7 @@ theorem hope_final {st : (impl f).State} (hval : (impl f).sem.ValidState st) (N 
     tro_hope_pos_revealed _ hvt core cover hcore hcov hrev hpos
   obtain ⟨⟨nid', v⟩, hin, rfl⟩ := List.mem_map.1 hnid
   refine hdone.2 v fun j hj1 hj2 => ?_
-  rcases das_tro_converge_revealed hval x core cover nid' rank v hcore hcov hin hrank hmax j
+  rcases das_tro_converge_revealed hval x hx0 core cover nid' rank v hcore hcov hin hrank hmax j
     ((node_is_byz_false j).1 hj2) with h | h
   · exact absurd h (hdone.1 j hj1 hj2)
   · exact h
@@ -985,7 +986,7 @@ theorem das_prob_commit (hcore : coreSize = 2 * f + 1)
     (fun s s' hv hr hA hp => by
       rcases hA hp with hc | hall
       · exact .inl hc
-      · exact hope_final (valid_reach_valid hv hr) _ k hall)
+      · exact hope_final (valid_reach_valid hv hr) _ k (Nat.le_add_left 1 _) hall)
     (das_window RT hRT hfair sgtW hrefW sgtX hrefX sgtJ hrefJ hmva hcore hrecons k)
   refine prob_of_hope sgtJ (fun s st => dasHope f (curRound f s) k st)
     (fun s st D hv h => dasHope_submartingale _ k hv h)

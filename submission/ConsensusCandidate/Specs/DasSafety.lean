@@ -503,19 +503,139 @@ theorem decideAll_fields (s : Node) :
   exact key _ s
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
-/-- Handling a message only records `Activated` messages. -/
+variable [ConsensusValSerial] in
+/-- Handling a message only records `Activated` messages and messages of the fast choice. -/
 theorem handleMsg_eq (msg : Message) (s : Node) :
-    s.handleMsg msg = { s with actRound := s.actRound, actMsgs := (s.handleMsg msg).actMsgs } := by
+    s.handleMsg msg = { s with
+      actRound := s.actRound, actMsgs := (s.handleMsg msg).actMsgs,
+      fast := (s.handleMsg msg).fast } := by
   unfold Node.handleMsg
   split <;> rfl
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
 /-- Handling a message only adds `Activated` messages. -/
 theorem handleMsg_actMsgs (msg : Message) (s : Node) : s.actMsgs ⊆ (s.handleMsg msg).actMsgs := by
   unfold Node.handleMsg
   split
   · exact List.subset_cons_self _ _
   · exact List.Subset.refl _
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+/-- An input recorded when handling a message was recorded before, or is the content of the
+message. -/
+theorem handleMsg_inMsgs {msg : Message} {s : Node} {e : ℕ × ConsensusVal}
+    (h : e ∈ (s.handleMsg msg).fast.inMsgs) :
+    e ∈ s.fast.inMsgs ∨
+      ∃ q, msg = (e.1, 0 :: 1 :: q) ∧ ConsensusValSerial.decode q = some e.2 := by
+  obtain ⟨src, p⟩ := msg
+  unfold Node.handleMsg at h
+  split at h
+  · exact .inl h
+  · simp only [Fast.recv] at h
+    split at h
+    · split at h
+      · next v hv =>
+        unfold Fast.recvInput at h
+        split_ifs at h
+        · exact .inl h
+        · rcases List.mem_append.1 h with h | h
+          · exact .inl h
+          · rw [List.mem_singleton.1 h]
+            exact .inr ⟨_, rfl, hv⟩
+      · exact .inl h
+    · split at h
+      · split at h
+        · exact .inl h
+        · exact .inl h
+      · exact .inl h
+    · exact .inl h
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+theorem handleMsg_pick (msg : Message) (s : Node) :
+    (s.handleMsg msg).fast.pick = s.fast.pick := by
+  unfold Node.handleMsg
+  split
+  · rfl
+  · simp only [Fast.recv]
+    split
+    · split
+      · unfold Fast.recvInput
+        split_ifs <;> rfl
+      · rfl
+    · split
+      · split <;> rfl
+      · rfl
+    · rfl
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+theorem _root_.Das.Fast.sendInput_fields (o : Option ConsensusVal) [ConsensusValSerial] (F : Fast) :
+    (F.sendInput o).1.inMsgs = F.inMsgs ∧ (F.sendInput o).1.pick = F.pick := by
+  unfold Fast.sendInput
+  split <;> exact ⟨rfl, rfl⟩
+
+variable [ConsensusValSerial] in
+theorem _root_.Das.Fast.choose_inMsgs (votes : List ConsensusVal) (F : Fast) :
+    (F.choose votes).inMsgs = F.inMsgs := by
+  unfold Fast.choose
+  split
+  · rfl
+  · dsimp only
+    split_ifs <;> rfl
+
+variable [ConsensusValSerial] in
+/-- A choice is a valid vote, and the recorded input of a participant. -/
+theorem _root_.Das.Fast.choose_pick {votes : List ConsensusVal} {F : Fast} {v : ConsensusVal}
+    (h : (F.choose votes).pick = some v) :
+    F.pick = some v ∨ (v ∈ votes ∧ ∃ j ∈ participants, (j, v) ∈ F.inMsgs) := by
+  unfold Fast.choose at h
+  split at h
+  · exact .inl h
+  · dsimp only at h
+    split_ifs at h
+    · obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.1 h
+      have hm := List.mem_of_find?_eq_some he
+      obtain ⟨j, hj, hb⟩ := List.mem_filterMap.1 hm
+      obtain ⟨m, hm1, hm2⟩ := Option.bind_eq_some_iff.1 hb
+      have h1 := List.mem_of_find?_eq_some hm1
+      have h2 := List.find?_some hm1
+      simp only [decide_eq_true_eq] at h2
+      dsimp only at hm2
+      split_ifs at hm2 with hc
+      · cases hm2
+        rw [Bool.and_eq_true] at hc
+        have h3 := hc.2
+        simp only [isValid, List.any_eq_true, bytesEqual_eq, decide_eq_true_eq] at h3
+        obtain ⟨w, hw, hwe⟩ := h3
+        refine .inr ⟨encode_inj_iff.1 hwe ▸ hw, j, hj, ?_⟩
+        rw [← h2]
+        exact h1
+    · exact .inl h
+
+variable [ConsensusValSerial] in
+theorem fastSend_inMsgs (s : Node) : s.fastSend.1.fast.inMsgs = s.fast.inMsgs :=
+  (Fast.sendInput_fields _ _).1.trans (Fast.choose_inMsgs _ _)
+
+variable [ConsensusValSerial] in
+theorem fastSend_pick {s : Node} {v : ConsensusVal} (h : s.fastSend.1.fast.pick = some v) :
+    s.fast.pick = some v ∨
+      (v ∈ s.validVotes ∧ ∃ j ∈ participants, (j, v) ∈ s.fast.inMsgs) :=
+  Fast.choose_pick ((Fast.sendInput_fields _ _).2.symm.trans h)
+
+variable [ConsensusValSerial] in
+/-- The messages of the fast choice. -/
+theorem mem_fastSend {s : Node} {p : ByteString} (h : p ∈ s.fastSend.2) :
+    (∃ v, s.proposal = some v ∧ p = encodeInput v) ∨ ∃ j v, p = encodeSupport j v := by
+  rcases List.mem_append.1 h with h | h
+  · unfold Fast.sendInput at h
+    split at h
+    · next v _ hv =>
+      exact .inl ⟨v, hv, List.mem_singleton.1 h⟩
+    · simp at h
+  · obtain ⟨m, -, rfl⟩ := List.mem_map.1 h
+    exact .inr ⟨m.1, m.2, rfl⟩
 
 /-- Activating rounds only increases `actRound`. -/
 theorem activate_eq (s : Node) :
@@ -525,6 +645,14 @@ theorem activate_eq (s : Node) :
   split_ifs with h
   · exact ⟨rfl, h.le⟩
   · exact ⟨rfl, le_rfl⟩
+
+variable [ConsensusValSerial] in
+/-- A send only changes the activated rounds and the state of the fast choice. -/
+theorem activate_fastSend_eq (s : Node) :
+    s.activate.1.fastSend.1 = { s with
+      actRound := s.activate.1.actRound, actMsgs := s.actMsgs, fast := s.fastSend.1.fast } := by
+  unfold activate
+  split_ifs <;> rfl
 
 /-- Activating rounds sets `actRound` to `targetRound`, if larger. -/
 theorem activate_cases (s : Node) :
@@ -670,12 +798,12 @@ theorem rbcValue_encode {R : RbcState} {i : RbcId} {w : ConsensusVal}
 inductive StepCases (st st' : (impl f).State) : Prop
   | stutter : (∀ n, (impl f).node st' n = (impl f).node st n) → st'.1.2 = st.1.2 →
       st'.2 = st.2 → StepCases st st'
-  | act {nid : ℕ} (a : ℕ) (ms : List (ℕ × ℕ)) : nid ∈ participants → nodeIsByz nid = false →
+  | act {nid : ℕ} (a : ℕ) (ms : List (ℕ × ℕ)) (F : Fast) : nid ∈ participants → nodeIsByz nid = false →
       ((impl f).node st nid).actRound ≤ a →
-      (impl f).node st' nid = { (impl f).node st nid with actRound := a, actMsgs := ms } →
+      (impl f).node st' nid = { (impl f).node st nid with actRound := a, actMsgs := ms, fast := F } →
       (∀ n, n ≠ nid → (impl f).node st' n = (impl f).node st n) →
       st'.1.2 = st.1.2 → st'.2 = st.2 → ((impl f).node st nid).actMsgs ⊆ ms →
-      (ms = ((impl f).node st nid).actMsgs ∨
+      ((ms = ((impl f).node st nid).actMsgs ∧ F = ((impl f).node st nid).fastSend.1.fast) ∨
         ∃ msg ∈ st.1.1.sent, (impl f).node st' nid = ((impl f).node st nid).handleMsg msg) →
       (a = ((impl f).node st nid).actRound ∨ a = ((impl f).node st nid).targetRound) →
       StepCases st st'
@@ -785,13 +913,14 @@ theorem step_cases {st st' : (impl f).State} (h : (impl f).sem.step st st') : St
           exact .stutter (hsame' _ rfl) rfl rfl
         | deliver h1 h2 h3 =>
           rw [List.mem_singleton.1 he1]
-          exact .act _ _ h1 h2 le_rfl ((hset' _ _ _).trans (Node.handleMsg_eq _ _))
+          exact .act _ _ _ h1 h2 le_rfl ((hset' _ _ _).trans (Node.handleMsg_eq _ _))
             (fun n h => hset _ _ _ n h) rfl rfl (Node.handleMsg_actMsgs _ _)
             (.inr ⟨_, h3, hset' _ _ _⟩) (.inl rfl)
         | send h1 h2 =>
           rw [List.mem_singleton.1 he1]
-          exact .act _ _ h1 h2 (Node.activate_eq _).2 ((hset' _ _ _).trans (Node.activate_eq _).1)
-            (fun n h => hset _ _ _ n h) rfl rfl (List.Subset.refl _) (.inl rfl)
+          exact .act _ _ _ h1 h2 (Node.activate_eq _).2
+            ((hset' _ _ _).trans (Node.activate_fastSend_eq _))
+            (fun n h => hset _ _ _ n h) rfl rfl (List.Subset.refl _) (.inl ⟨rfl, rfl⟩)
             (Node.activate_cases _)
         | asksActivate => rw [List.mem_singleton.1 he1]; exact .stutter (hsame _ _ rfl) rfl rfl
         | asksDeal => rw [List.mem_singleton.1 he1]; exact .stutter (hsame _ _ rfl) rfl rfl
@@ -933,7 +1062,7 @@ theorem das_valid_vote_mono {st st' : (impl f).State} (hreach : (impl f).sem.Rea
         rw [hn]
         exact List.Subset.refl _
       · rw [hn' _ h]
-    | @decide m _ _ hn hn' | @rbcDeliver m _ _ _ _ _ _ hn hn' | @act m _ _ _ _ _ hn hn'
+    | @decide m _ _ hn hn' | @rbcDeliver m _ _ _ _ _ _ hn hn' | @act m _ _ _ _ _ _ hn hn'
     | @troDeliver m _ _ _ _ _ _ _ _ _ hn hn' =>
       by_cases h : nid = m
       · subst h
@@ -966,7 +1095,7 @@ theorem das_propose_mono {st st' : (impl f).State} (hreach : (impl f).sem.Reacha
         rfl
       · rw [hn' _ h']
     | @addValidVote m _ _ _ hn hn' | @decide m _ _ hn hn' | @rbcDeliver m _ _ _ _ _ _ hn hn'
-    | @act m _ _ _ _ _ hn hn'
+    | @act m _ _ _ _ _ _ hn hn'
     | @troDeliver m _ _ _ _ _ _ _ _ _ hn hn' =>
       by_cases h' : nid = m
       · subst h'
@@ -985,7 +1114,7 @@ theorem das_node_tro_outputs_correct {st : (impl f).State} (hval : (impl f).sem.
     | stutter hn _ ht | rbcActivate _ _ hn _ ht | rbcBroadcast _ _ hn _ ht
     | rbcByz _ _ _ hn _ ht => rw [hn, ht]; exact ih
     | @addValidVote m v _ _ hn hn' _ ht | @propose m v _ _ hn hn' _ ht | @decide m _ _ hn hn' _ ht
-    | @act m _ _ _ _ _ hn hn' _ ht
+    | @act m _ _ _ _ _ _ hn hn' _ ht
     | @«return» m _ _ _ _ hn hn' _ ht | @rbcDeliver m _ _ _ _ _ _ hn hn' _ ht =>
       rw [ht, ← ih]
       by_cases h : nid = m
@@ -1031,7 +1160,7 @@ theorem das_rbc_activation_das_id {st : (impl f).State} (hval : (impl f).sem.Val
   | step _ hstep ih =>
     cases step_cases hstep with
     | stutter _ hr | addValidVote _ _ _ _ _ hr | propose _ _ _ _ _ hr | decide _ _ _ _ hr
-    | act _ _ _ _ _ _ _ hr | troActivate _ _ _ hr
+    | act _ _ _ _ _ _ _ _ hr | troActivate _ _ _ hr
     | troVote _ _ _ hr | troPropose _ _ _ hr | troDeliver _ _ _ _ _ _ _ hr | troAdversary _ _ hr =>
       rw [hr] at h
       exact ih h
@@ -1065,7 +1194,7 @@ theorem das_node_rbc1_outputs_correct {st : (impl f).State} (hval : (impl f).sem
       rw [hn] at h
       exact step_rbcValue hstep (ih h)
     | @addValidVote m _ _ _ hn hn' | @propose m _ _ _ hn hn' | @decide m _ _ hn hn'
-    | @act m _ _ _ _ _ hn hn'
+    | @act m _ _ _ _ _ _ hn hn'
     | @«return» m _ _ _ _ hn hn' _ _ | @troDeliver m _ _ _ _ _ _ _ _ _ hn hn' =>
       by_cases e : nid = m
       · subst e
@@ -1107,7 +1236,7 @@ theorem das_node_rbc2_outputs_correct {st : (impl f).State} (hval : (impl f).sem
       rw [hn] at h
       exact step_rbcValue hstep (ih h)
     | @addValidVote m _ _ _ hn hn' | @propose m _ _ _ hn hn' | @decide m _ _ hn hn'
-    | @act m _ _ _ _ _ hn hn'
+    | @act m _ _ _ _ _ _ hn hn'
     | @«return» m _ _ _ _ hn hn' _ _ | @troDeliver m _ _ _ _ _ _ _ _ _ hn hn' =>
       by_cases e : nid = m
       · subst e
@@ -1173,7 +1302,7 @@ theorem das_node_rbc1_received {st : (impl f).State} (hval : (impl f).sem.ValidS
       rw [hn, delivs_value_iff hv hstep (by rw [hr]; rfl)]
       exact ih
     | @addValidVote m _ _ _ hn hn' hr | @propose m _ _ _ hn hn' hr | @decide m _ _ hn hn' hr
-    | @act m _ _ _ _ _ hn hn' hr
+    | @act m _ _ _ _ _ _ hn hn' hr
     | @«return» m _ _ _ _ hn hn' hr _ | @troDeliver m _ _ _ _ _ _ _ _ _ hn hn' hr =>
       rw [delivs_value_iff hv hstep (by rw [hr]), ← ih]
       by_cases e : nid = m
@@ -1238,7 +1367,7 @@ theorem das_node_rbc2_received {st : (impl f).State} (hval : (impl f).sem.ValidS
       rw [hn, delivs_value_iff hv hstep (by rw [hr]; rfl)]
       exact ih
     | @addValidVote m _ _ _ hn hn' hr | @propose m _ _ _ hn hn' hr | @decide m _ _ hn hn' hr
-    | @act m _ _ _ _ _ hn hn' hr
+    | @act m _ _ _ _ _ _ hn hn' hr
     | @«return» m _ _ _ _ hn hn' hr _ | @troDeliver m _ _ _ _ _ _ _ _ _ hn hn' hr =>
       rw [delivs_value_iff hv hstep (by rw [hr]), ← ih]
       by_cases e : nid = m
@@ -1332,7 +1461,7 @@ theorem step_decision {st st' : (impl f).State} (hstep : (impl f).sem.step st st
       exact .inr hn
     · exact .inl fun r => by rw [hn' _ e]
   | @addValidVote m _ _ _ hn hn' | @propose m _ _ _ hn hn' | @rbcDeliver m _ _ _ _ _ _ hn hn'
-  | @act m _ _ _ _ _ hn hn'
+  | @act m _ _ _ _ _ _ hn hn'
   | @«return» m _ _ _ _ hn hn' _ _ | @troDeliver m _ _ _ _ _ _ _ _ _ hn hn' =>
     refine .inl fun r => ?_
     by_cases e : n = m
@@ -1354,7 +1483,7 @@ theorem step_rbc2_grow {st st' : (impl f).State} (hval : (impl f).sem.ValidState
   | troActivate _ _ hn | troVote _ _ hn
   | troPropose _ _ hn | troAdversary _ hn => rw [hn]; exact h
   | @addValidVote m _ _ _ hn hn' | @propose m _ _ _ hn hn' | @decide m _ _ hn hn'
-  | @act m _ _ _ _ _ hn hn'
+  | @act m _ _ _ _ _ _ hn hn'
   | @«return» m _ _ _ _ hn hn' _ _ | @troDeliver m _ _ _ _ _ _ _ _ _ hn hn' =>
     by_cases e : n = m
     · subst e
@@ -1760,5 +1889,263 @@ theorem das_committed_maybecommitted {st : (impl f).State} (hval : (impl f).sem.
 end Global
 
 end DasProps
+
+/-! ### The fast choice -/
+
+section FastInv
+
+variable [ConsensusInputConfig] [ConsensusValSerial] [ConsensusParticipant] [ConsensusCommittee]
+  [ConsensusNodeAssump] [AsksConfig] [TroConfig] {f : ℕ} [StandardConfig f]
+
+omit [ConsensusInputConfig] [ConsensusValSerial] [ConsensusParticipant] [ConsensusCommittee]
+  [ConsensusNodeAssump] [AsksConfig] [TroConfig] in
+theorem decodeActivated_input (q : ByteString) : decodeActivated (0 :: 1 :: q) = none := by
+  simp [decodeActivated, Serialize.decodeNat]
+
+omit [ConsensusParticipant] [ConsensusCommittee] [ConsensusNodeAssump] [AsksConfig] [TroConfig] in
+theorem decodeActivated_encodeInput (v : ConsensusVal) :
+    decodeActivated (encodeInput v) = none := decodeActivated_input _
+
+omit [ConsensusParticipant] [ConsensusCommittee] [ConsensusNodeAssump] [AsksConfig] [TroConfig] in
+theorem decodeActivated_encodeSupport (j : ℕ) (v : ConsensusVal) :
+    decodeActivated (encodeSupport j v) = none := by
+  simp [encodeSupport, decodeActivated, Serialize.decodeNat]
+
+/-- The messages of `J`: a send by an honest node broadcasts `<Activated, r>` for the newly
+activated rounds, its input and its support for received inputs, and byzantine nodes send anything. -/
+theorem step_sent {st st' : (impl f).State} (h : (impl f).sem.step st st') :
+    ∀ msg ∈ st'.1.1.sent, msg ∈ st.1.1.sent ∨ nodeIsByz msg.1 = true ∨
+      (∃ r ∈ ((impl f).node st msg.1).activate.2, msg.2 = encodeActivated r ∧
+        (impl f).node st' msg.1 = ((impl f).node st msg.1).activate.1.fastSend.1) ∨
+      (∃ v, ((impl f).node st msg.1).proposal = some v ∧ msg.2 = encodeInput v) ∨
+      ∃ j v, msg.2 = encodeSupport j v := by
+  intro msg hm
+  cases h with
+  | addValidVote | propose | «return» => exact .inl hm
+  | ofLocal h he =>
+    cases h with
+    | base h =>
+      obtain ⟨e0, he0, rfl⟩ := List.mem_map.1 he
+      cases h with
+      | base h =>
+        obtain ⟨e1, he1, rfl⟩ := List.mem_map.1 he0
+        cases h with
+        | localStep =>
+          obtain ⟨e2, -, rfl⟩ := List.mem_map.1 he1
+          exact .inl hm
+        | asksAdversary =>
+          obtain ⟨e2, -, rfl⟩ := List.mem_map.1 he1
+          exact .inl hm
+        | @send nid _ h1 h2 =>
+          rw [List.mem_singleton.1 he1] at hm
+          change msg ∈ ((impl f).send nid ((impl f).node st nid)).2.map (nid, ·) ++ st.1.1.sent
+            at hm
+          rcases List.mem_append.1 hm with hm | hm
+          · obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hm
+            rcases List.mem_append.1 hp with hp | hp
+            · obtain ⟨r, hr, rfl⟩ := List.mem_map.1 hp
+              refine .inr (.inr (.inl ⟨r, hr, rfl, ?_⟩))
+              rw [List.mem_singleton.1 he1]
+              change (impl f).base.node ((impl f).base.doSend nid st.1.1) nid = _
+              rw [MvaImpl.node_doSend, ite_eq_left rfl]
+              rfl
+            · rcases Node.mem_fastSend hp with ⟨v, hv, rfl⟩ | ⟨j, v, rfl⟩
+              · rw [(Node.activate_eq _).1] at hv
+                exact .inr (.inr (.inr (.inl ⟨v, hv, rfl⟩)))
+              · exact .inr (.inr (.inr (.inr ⟨j, v, rfl⟩)))
+          · exact .inl hm
+        | @byzSend nid _ _ h1 h2 =>
+          rw [List.mem_singleton.1 he1] at hm
+          rcases List.mem_cons.1 hm with rfl | hm
+          · exact .inr (.inl h2)
+          · exact .inl hm
+        | _ => rw [List.mem_singleton.1 he1] at hm; exact .inl hm
+      | rbcAdversary h =>
+        cases h with
+        | broadcastByz =>
+          obtain ⟨e1, he1, rfl⟩ := List.mem_map.1 he0
+          rw [List.mem_singleton.1 he1] at hm
+          exact .inl hm
+      | _ => rw [List.mem_singleton.1 he0] at hm; exact .inl hm
+    | troAdversary h =>
+      cases h with
+      | inst h =>
+        obtain ⟨e1, he1, rfl⟩ := List.mem_map.1 he
+        obtain ⟨e2, -, rfl⟩ := List.mem_map.1 he1
+        exact .inl hm
+    | _ => rw [List.mem_singleton.1 he] at hm; exact .inl hm
+
+theorem step_sent_mono {st st' : (impl f).State} (h : (impl f).sem.step st st') :
+    st.1.1.sent ⊆ st'.1.1.sent := by
+  intro msg hm
+  cases h with
+  | addValidVote | propose | «return» => exact hm
+  | ofLocal h he =>
+    cases h with
+    | base h =>
+      obtain ⟨e0, he0, rfl⟩ := List.mem_map.1 he
+      cases h with
+      | base h =>
+        obtain ⟨e1, he1, rfl⟩ := List.mem_map.1 he0
+        cases h with
+        | localStep =>
+          obtain ⟨e2, -, rfl⟩ := List.mem_map.1 he1
+          exact hm
+        | asksAdversary =>
+          obtain ⟨e2, -, rfl⟩ := List.mem_map.1 he1
+          exact hm
+        | @send nid _ h1 h2 =>
+          rw [List.mem_singleton.1 he1]
+          exact List.mem_append_right _ hm
+        | @byzSend nid _ _ h1 h2 =>
+          rw [List.mem_singleton.1 he1]
+          exact List.mem_cons_of_mem _ hm
+        | _ => rw [List.mem_singleton.1 he1]; exact hm
+      | rbcAdversary h =>
+        cases h with
+        | broadcastByz =>
+          obtain ⟨e1, he1, rfl⟩ := List.mem_map.1 he0
+          rw [List.mem_singleton.1 he1]
+          exact hm
+      | _ => rw [List.mem_singleton.1 he0]; exact hm
+    | troAdversary h =>
+      cases h with
+      | inst h =>
+        obtain ⟨e1, he1, rfl⟩ := List.mem_map.1 he
+        obtain ⟨e2, -, rfl⟩ := List.mem_map.1 he1
+        exact hm
+    | _ => rw [List.mem_singleton.1 he]; exact hm
+
+/-- The state of the fast choice of a node changes only by deliveries and sends. -/
+theorem step_fast {st st' : (impl f).State} (hstep : (impl f).sem.step st st') (n : ℕ) :
+    ((impl f).node st' n).fast = ((impl f).node st n).fast ∨ (n ∈ participants ∧
+      (((impl f).node st' n).fast = ((impl f).node st n).fastSend.1.fast ∨
+        ∃ msg ∈ st.1.1.sent, (impl f).node st' n = ((impl f).node st n).handleMsg msg)) := by
+  cases step_cases hstep with
+  | stutter hn | rbcActivate _ _ hn | rbcBroadcast _ _ hn | rbcByz _ _ _ hn
+  | troActivate _ _ hn | troVote _ _ hn | troPropose _ _ hn | troAdversary _ hn =>
+    rw [hn]
+    exact .inl rfl
+  | @act m _ _ _ h1 _ _ hn hn' _ _ _ hms =>
+    by_cases e : n = m
+    · subst e
+      rcases hms with ⟨-, hF⟩ | h
+      · refine .inr ⟨h1, .inl ?_⟩
+        rw [hn]
+        exact hF
+      · exact .inr ⟨h1, .inr h⟩
+    · rw [hn' _ e]
+      exact .inl rfl
+  | @addValidVote m _ _ _ hn hn' _ _ | @propose m _ _ _ hn hn' _ _ | @decide m _ _ hn hn' _ _
+  | @«return» m _ _ _ _ hn hn' _ _ | @rbcDeliver m _ _ _ _ _ _ hn hn' _ _
+  | @troDeliver m _ _ _ _ _ _ _ _ _ hn hn' _ _ =>
+    refine .inl ?_
+    by_cases e : n = m
+    · subst e
+      rw [hn]
+      first
+      | rfl
+      | (split_ifs <;> rfl)
+      | (obtain ⟨ds, e'⟩ := Node.decideAll_eq ((impl f).node st n)
+         rw [e'])
+      | (unfold Node.recvRbcOutput; split <;> (try split_ifs) <;> rfl)
+    · rw [hn' _ e]
+
+/-- A choice, once made, is kept. -/
+theorem step_pick_mono {st st' : (impl f).State} (hstep : (impl f).sem.step st st') {n : ℕ}
+    {v : ConsensusVal} (h : ((impl f).node st n).fast.pick = some v) :
+    ((impl f).node st' n).fast.pick = some v := by
+  rcases step_fast hstep n with e1 | ⟨-, e1 | ⟨msg, -, e1⟩⟩
+  · rw [e1]
+    exact h
+  · rw [e1]
+    refine (Fast.sendInput_fields _ _).2.trans ?_
+    unfold Fast.choose
+    split
+    · exact h
+    · next h0 =>
+      rw [h0] at h
+      cases h
+  · rw [e1, Node.handleMsg_pick]
+    exact h
+
+variable (f) in
+/-- The value `v` is the proposal of an honest node, or there is a byzantine participant, which may
+have proposed it. -/
+def FastProposed (st : (impl f).State) (v : ConsensusVal) : Prop :=
+  (∃ j, nodeIsByz j = false ∧ ((impl f).node st j).proposal = some v) ∨
+    ∃ j ∈ participants, nodeIsByz j = true
+
+/-- Invariants of the fast choice: honest nodes send their proposal as input, the recorded inputs of
+honest nodes are their proposals, and a chosen value is a valid vote and has been proposed. -/
+structure FastInv (st : (impl f).State) : Prop where
+  sent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → ∀ q, msg.2 = 0 :: 1 :: q →
+    ∃ v, ((impl f).node st msg.1).proposal = some v ∧ q = ConsensusValSerial.encode v
+  recv : ∀ n, ∀ e ∈ ((impl f).node st n).fast.inMsgs, nodeIsByz e.1 = false →
+    ((impl f).node st e.1).proposal = some e.2
+  pick : ∀ n v, ((impl f).node st n).fast.pick = some v →
+    n ∈ participants ∧ v ∈ ((impl f).node st n).validVotes ∧ FastProposed f st v
+
+theorem das_fastInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : FastInv st := by
+  induction hval with
+  | init =>
+    refine ⟨fun msg hm => ?_, fun n e h => ?_, fun n v h => ?_⟩
+    · simp [MvaImplWithRbcTro.sem, MvaImplWithRbcTro.init, MvaImplWithRBC.init,
+        MvaImpl.init] at hm
+    · simp [node_init, Node.init] at h
+    · simp [node_init, Node.init] at h
+  | @step st st' hv0 hstep ih =>
+    have hpm : ∀ j v, ((impl f).node st j).proposal = some v →
+        ((impl f).node st' j).proposal = some v := fun j v h => by
+      rw [← das_propose_mono (.single hstep) j (by simp [h])]
+      exact h
+    have hfp : ∀ v, FastProposed f st v → FastProposed f st' v := fun v h =>
+      h.imp (fun ⟨j, h1, h2⟩ => ⟨j, h1, hpm j v h2⟩) id
+    have hvm := fun n => das_valid_vote_mono (.single hstep) n
+    refine ⟨fun msg hm hh q hq => ?_, fun n e h hh => ?_, fun n v h => ?_⟩
+    · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, hv, he⟩ | ⟨j, v, he⟩
+      · obtain ⟨v, h1, h2⟩ := ih.sent msg hm hh q hq
+        exact ⟨v, hpm _ _ h1, h2⟩
+      · rw [hh] at hb
+        cases hb
+      · have := decodeActivated_encodeActivated r
+        rw [← he, hq, decodeActivated_input] at this
+        cases this
+      · rw [hq] at he
+        simp only [encodeInput, List.cons.injEq, true_and] at he
+        exact ⟨v, hpm _ _ hv, he⟩
+      · rw [hq] at he
+        simp [encodeSupport] at he
+    · have hold : e ∈ ((impl f).node st n).fast.inMsgs →
+          ((impl f).node st' e.1).proposal = some e.2 := fun h => hpm _ _ (ih.recv n e h hh)
+      rcases step_fast hstep n with e1 | ⟨-, e1 | ⟨msg, hm, e1⟩⟩
+      · rw [e1] at h
+        exact hold h
+      · rw [e1, Node.fastSend_inMsgs] at h
+        exact hold h
+      · rw [e1] at h
+        rcases Node.handleMsg_inMsgs h with h | ⟨q, rfl, hd⟩
+        · exact hold h
+        · obtain ⟨v, h1, rfl⟩ := ih.sent _ hm hh q rfl
+          rw [ConsensusValSerial.decode_encode] at hd
+          rw [← hd]
+          exact hpm _ _ h1
+    · have hold : ((impl f).node st n).fast.pick = some v → n ∈ participants ∧
+          v ∈ ((impl f).node st' n).validVotes ∧ FastProposed f st' v := fun h =>
+        ⟨(ih.pick n v h).1, hvm n (ih.pick n v h).2.1, hfp v (ih.pick n v h).2.2⟩
+      rcases step_fast hstep n with e1 | ⟨hn, e1 | ⟨msg, hm, e1⟩⟩
+      · rw [e1] at h
+        exact hold h
+      · rw [e1] at h
+        rcases Node.fastSend_pick h with h | ⟨h1, j, hj, h2⟩
+        · exact hold h
+        · refine ⟨hn, hvm n h1, hfp v ?_⟩
+          cases hb : nodeIsByz j with
+          | true => exact .inr ⟨j, hj, hb⟩
+          | false => exact .inl ⟨j, hb, ih.recv n _ h2 hb⟩
+      · rw [e1, Node.handleMsg_pick] at h
+        exact hold h
+
+end FastInv
 
 end Das

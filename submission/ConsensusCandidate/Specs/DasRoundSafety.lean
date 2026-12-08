@@ -657,7 +657,7 @@ theorem das_round_node_asks_deal_set_correct {st : (DasRound.impl f).State}
         change nid' ∈ (nodeAt f s0 nid).dealSet ↔
           (nid, dealId nid') ∈
             (s0.asks.dealAll actor
-              (if Das.inNats actor (nodeAt f s0 actor).dealSet then [] else [[]])).delivDeals
+              [[]]).delivDeals
         rw [delivDeals_dealAll]
         exact ih nid nid'
       | @asksReconstruct actor =>
@@ -668,9 +668,7 @@ theorem das_round_node_asks_deal_set_correct {st : (DasRound.impl f).State}
           (nid, dealId nid') ∈
             (s0.asks.reconstructAll actor
               (if (nodeAt f s0 actor).icgOutput.isSome then
-                ((nodeAt f s0 actor).dealSet.filter fun k => !(participants.any fun j =>
-                  ((nodeAt f s0 actor).evalSet.lookup (k, j)).isSome)).map dealId
-              else [])).delivDeals
+                (nodeAt f s0 actor).dealSet.map dealId else [])).delivDeals
         rw [delivDeals_reconstructAll]
         exact ih nid nid'
       | @asksCallEval actor =>
@@ -1005,9 +1003,7 @@ private theorem recons_has_icgOutput {st : (DasRound.impl f).State}
         change (nid, d) ∈
           (s0.asks.reconstructAll actor
             (if (nodeAt f s0 actor).icgOutput.isSome then
-              ((nodeAt f s0 actor).dealSet.filter fun k => !(participants.any fun j =>
-                ((nodeAt f s0 actor).evalSet.lookup (k, j)).isSome)).map dealId
-            else [])).recons at hr
+              (nodeAt f s0 actor).dealSet.map dealId else [])).recons at hr
         rcases mem_reconstructAll _ _ _ _ hr with hold | hnew
         · exact lift (ih nid d hh hold)
         · have hn : nid = actor := hnew.1
@@ -1139,9 +1135,8 @@ private theorem asksCallEval_request_canonical (actor : ℕ) (s : Node) (e : Eva
     | some out => out.flatMap fun proposer =>
         match s.rbcOutputs.lookup proposer with
         | none => []
-        | some (_, deals) => (deals.filter fun dealer =>
-            (s.evalSet.lookup (dealer, proposer)).isNone).map fun dealer =>
-              (dealId dealer, Serialize.encodeNat proposer)) → _
+        | some (_, deals) => deals.map fun dealer =>
+            (dealId dealer, Serialize.encodeNat proposer)) → _
   cases hout : s.icgOutput with
   | none => simp
   | some out =>
@@ -1151,11 +1146,8 @@ private theorem asksCallEval_request_canonical (actor : ℕ) (s : Node) (e : Eva
     | none => simp [hrbc] at he
     | some p =>
       obtain ⟨v, deals⟩ := p
-      have he' : e ∈ (deals.filter fun dealer =>
-          (s.evalSet.lookup (dealer, proposer)).isNone).map (fun dealer =>
-          (dealId dealer, Serialize.encodeNat proposer)) := by
-        rw [hrbc] at he
-        exact he
+      have he' : e ∈ deals.map (fun dealer =>
+          (dealId dealer, Serialize.encodeNat proposer)) := by simpa [hrbc] using he
       obtain ⟨dealer, hdealer, rfl⟩ := List.mem_map.1 he'
       exact ⟨dealer, proposer, rfl⟩
 
