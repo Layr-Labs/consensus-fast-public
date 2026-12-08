@@ -604,6 +604,7 @@ with `I`. -/
   rbcActivate := J.liftIcgCall I J.rbcActivate
   rbcBroadcast := J.liftIcgCall I J.rbcBroadcast
   rbcHandleDeliver nid i v s := (J.rbcHandleDeliver nid i v s.1, s.2)
+  rbcHandlePeek nid i v s := (J.rbcHandlePeek nid i v s.1, s.2)
 
 end MvaImplWithRbcIcg
 
@@ -1735,6 +1736,19 @@ theorem sim_local {st : (J.withIcg I).State} {stJ : J.State} {σ : IcgId → I.S
     · change st.2.deliver nid i = _
       rw [h.rbc]
       rfl
+  | @rbcPeek nid i v _ h1 h2 h4 =>
+    rw [h.rbc] at h4
+    refine sim_det h (Y := J.lift stJ (J.rbcBase.doRbcPeek nid i v stJ.1))
+      (by simpa using LocalProbStep.base (MvaImplWithRBC.LocalProbStep.rbcPeek h1 h2 h4))
+      (fun n => ?_) rfl h.asks h.crh ?_ (List.Subset.refl _) rfl
+    · change (J.withIcg I).node ((J.withIcg I).doRbcPeek nid i v st) n =
+        (J.rbcBase.node (J.rbcBase.doRbcPeek nid i v stJ.1) n, _)
+      rw [MvaImplWithRBC.node_doRbcPeek, MvaImplWithRBC.node_doRbcPeek]
+      split_ifs with hn
+      · subst hn
+        exact Prod.ext (congrArg (J.rbcHandlePeek n i v) (hnode n)) rfl
+      · exact Prod.ext (hnode n) rfl
+    · exact h.rbc
   | @rbcAdversary D _ hD =>
     rw [h.rbc] at hD
     refine ⟨_, reach_step (LocalProbStep.base (MvaImplWithRBC.LocalProbStep.rbcAdversary hD)), ?_⟩

@@ -85,6 +85,15 @@ theorem Node.sameCore_recvRbcOutput (a : Node) (i : RbcId) (p : ByteString) :
     · exact Node.SameCore.refl _
   · exact Node.SameCore.refl _
 
+theorem Node.sameCore_recvLock (a : Node) (i : RbcId) (p : ByteString) :
+    a.SameCore (a.recvLock i p) := by
+  unfold Node.recvLock
+  split_ifs
+  · split
+    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    · exact Node.SameCore.refl _
+  · exact Node.SameCore.refl _
+
 end NodeFields
 
 section Send
@@ -125,11 +134,31 @@ theorem sameCore_foldl_rbcHandleDeliver (n : ℕ) : ∀ (outs : List (RbcId × B
   | cons o outs ih =>
     exact fun y => (sameCore_rbcHandleDeliver f n o.1 o.2 y).trans (ih _)
 
+theorem sameCore_rbcHandlePeek (n : ℕ) (i : RbcId) (p : ByteString)
+    (y : ((impl f).troX f).NodeState) :
+    y.1.SameCore (((impl f).troX f).rbcHandlePeek n i p y).1 := by
+  change y.1.SameCore ((match i.2 with
+    | 1 :: tag => ((impl f).rbcHandlePeek n (i.1, tag) p y.1, y.2)
+    | _ => y) : ((impl f).troX f).NodeState).1
+  split
+  · exact Node.sameCore_recvLock _ _ _
+  · exact Node.SameCore.refl _
+
+theorem sameCore_foldl_rbcHandlePeek (n : ℕ) : ∀ (outs : List (RbcId × ByteString)) (y :
+    ((impl f).troX f).NodeState),
+      Node.SameCore y.1
+        (outs.foldl (fun x o => ((impl f).troX f).rbcHandlePeek n o.1 o.2 x) y).1 := by
+  intro outs
+  induction outs with
+  | nil => exact fun y => Node.SameCore.refl _
+  | cons o outs ih =>
+    exact fun y => (sameCore_rbcHandlePeek f n o.1 o.2 y).trans (ih _)
+
 theorem sameCore_sendRbcX (n : ℕ) (s : (Net f).NodeState) :
     Node.SameCore s.1.1.1 (sendRbcX (J := impl f) f n s).1 := by
   unfold sendRbcX
-  exact sameCore_foldl_rbcHandleDeliver f n _ ((((impl f).troX f).rbcBroadcast n (((impl f).troX
-      f).rbcActivate n s.1.1).1).1)
+  exact (sameCore_foldl_rbcHandlePeek f n _ ((((impl f).troX f).rbcBroadcast n (((impl f).troX
+      f).rbcActivate n s.1.1).1).1)).trans (sameCore_foldl_rbcHandleDeliver f n _ _)
 
 theorem sameCore_sendMid (n : ℕ) (st : (Net f).State) :
     (dnode f st n).SameCore (sendMid f n st) :=
@@ -137,21 +166,20 @@ theorem sameCore_sendMid (n : ℕ) (st : (Net f).State) :
 
 theorem send_chain (n : ℕ) (y : ((impl f).troX f).NodeState) :
     ((((impl f).troX f).send n (((impl f).troX f).icgAddValidVote n
-      (((impl f).troX f).icgActivate n y).1).1).1).1 = ((y.1 : Node).activate.1.fastSend n).1 := rfl
+      (((impl f).troX f).icgActivate n y).1).1).1).1 = (y.1 : Node).activate.1.fastSend.1 := rfl
 
 theorem dnode_doSend (n : ℕ) (st : (Net f).State) :
-    dnode f ((Net f).doSend n st) n = ((sendMid f n st).activate.1.fastSend n).1 := by
+    dnode f ((Net f).doSend n st) n = (sendMid f n st).activate.1.fastSend.1 := by
   obtain ⟨hxn, -⟩ := node_doSend_tro (J := impl f) f n st
   rw [dnode, hxn]
   exact send_chain f n _
 
 omit [ConsensusNodeAssump] [AsksConfig] [StandardConfig f] in
-theorem Node.fastSend_actRound (n : ℕ) (s : Node) :
-    (s.fastSend n).1.actRound = s.actRound := rfl
+theorem Node.fastSend_actRound (s : Node) : s.fastSend.1.actRound = s.actRound := rfl
 
 theorem dnode_doSend_actRound (n : ℕ) (st : (Net f).State) :
     (dnode f ((Net f).doSend n st) n).actRound = (sendMid f n st).activate.1.actRound :=
-  (congrArg Node.actRound (dnode_doSend f n st)).trans (Node.fastSend_actRound _ _)
+  (congrArg Node.actRound (dnode_doSend f n st)).trans (Node.fastSend_actRound _)
 
 /-- The requests of `J` are part of the reliable broadcast requests of a node. -/
 theorem rbcActivate_J (n : ℕ) (y : ((impl f).troX f).NodeState) {i : RbcId}
@@ -219,8 +247,10 @@ theorem bnode_doSend_inputs {n r : ℕ} (st : (Net f).State) (hn : n ∈ partici
 omit [ConsensusValSerial] [ConsensusNodeAssump] [StandardConfig f] [AsksConfig] in
 theorem bracha_send_mem {J' : MvaImplWithRBC} (n : ℕ) (s : J'.withBracha.NodeState) {q : ByteString}
     (h : q ∈ (J'.send n (((J'.sendPrep n s).1.collectOutputs.2).foldl
-      (fun x o => J'.rbcHandleDeliver n o.1 o.2 x) (J'.rbcBroadcast n (J'.rbcActivate n
-          s.1).1).1)).2) :
+      (fun x o => J'.rbcHandleDeliver n o.1 o.2 x)
+      ((MvaImplWithRBC.readyPairs (J'.sendPrep n s).2).foldl
+        (fun x o => J'.rbcHandlePeek n o.1 o.2 x) (J'.rbcBroadcast n (J'.rbcActivate n
+          s.1).1).1))).2) :
     protoFrame q ∈ (J'.withBracha.send n s).2 :=
   List.mem_append_left _ (List.mem_map.2 ⟨q, h, rfl⟩)
 
@@ -235,7 +265,7 @@ theorem send_actPayload (n r : ℕ) (s : (Net f).NodeState)
     (h : r ∈ ((sendRbcX (J := impl f) f n s).1 : Node).activate.2) :
     actPayload r ∈ ((Net f).send n s).2 := by
   apply bracha_send_mem
-  rw [foldl_rbcHandleDeliver f n]
+  rw [foldl_rbcHandlePeek f n, foldl_rbcHandleDeliver f n]
   exact icg_send_mem f n r _ h
 
 omit [ConsensusValSerial] [ConsensusNodeAssump] [AsksConfig] [StandardConfig f] in
@@ -909,8 +939,7 @@ theorem commit_facts {n0 ρ : ℕ} {x : ConsensusVal} (hc : (dnode f st n0).deci
       rcases das_rbc2_input_inv hvJ ρ k x (hhon k hk).2 hrv with
         ⟨out, hout, e, he, hev, -⟩ | ⟨rfl, hpick⟩
       swap
-      · exact ⟨Nat.zero_le _, hpick.elim
-          (fun h => ((das_fastInv hvJ).pick k x h).2.1) fun h => ((das_fastInv hvJ).vote k x h).2.1⟩
+      · exact ⟨Nat.zero_le _, ((das_fastInv hvJ).pick k x hpick).2.1⟩
       rw [das_node_tro_outputs_correct hvJ] at hout
       refine ⟨das_tro_act_round hvJ (tro_output_activated ((impl f).tro_valid_of_valid hvJ) ρ k
         (by rw [hout]; simp)), ?_⟩
@@ -1231,8 +1260,7 @@ theorem tro_prop_facts {h r : ℕ} {v : ConsensusVal} (hh : nodeIsByz h = false)
       · rcases das_rbc2_input_inv hvJ ρ nid' v hn' hn'v with
           ⟨out, hout, e, he, hev, -⟩ | ⟨-, hpick⟩
         swap
-        · obtain ⟨h1, h2, -⟩ := hpick.elim (fun h => (das_fastInv hvJ).pick nid' v h)
-            fun h => (das_fastInv hvJ).vote nid' v h
+        · obtain ⟨h1, h2, -⟩ := (das_fastInv hvJ).pick nid' v hpick
           exact ⟨nid', h1, (node_is_byz_false nid').2 hn', .inl h2⟩
         rw [das_node_tro_outputs_correct hvJ] at hout
         have hvi := tro_state_valid_inst ((impl f).tro_valid_of_valid hvJ) ρ
@@ -1648,21 +1676,17 @@ theorem rbc2Input_of_output (hcore : coreSize = 2 * f + 1) {n r : ℕ}
     simp at hsize
     omega
   obtain ⟨e, he, hmax⟩ := exists_max_of_ne_nil (fun e : ℕ × ConsensusVal × ℕ => e.2.2) out hne
-  have htro : ((impl f).node sJ n).troInput r ≠ none := by
-    unfold Node.troInput
-    rw [hout]
-    simp only [Option.bind_some, ne_eq, Option.map_eq_none_iff]
-    intro hn
-    have := List.find?_eq_none.1 hn e he
-    simp only [List.all_eq_true, decide_eq_true_eq, not_forall] at this
-    obtain ⟨e', he', hlt⟩ := this
-    exact hlt (hmax e' he')
   unfold Node.rbc2Input
   split
   · simp
-  · rw [ne_eq, Option.map_eq_none_iff]
-    exact htro
-  · exact htro
+  unfold Node.troInput
+  rw [hout]
+  simp only [Option.bind_some, ne_eq, Option.map_eq_none_iff]
+  intro hn
+  have := List.find?_eq_none.1 hn e he
+  simp only [List.all_eq_true, decide_eq_true_eq, not_forall] at this
+  obtain ⟨e', he', hlt⟩ := this
+  exact hlt (hmax e' he')
 
 end RoundFacts
 
