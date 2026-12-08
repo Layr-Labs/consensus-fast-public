@@ -50,6 +50,16 @@ theorem Node.handleMsg_wait (msg : Message) (s : Node) :
     (s.handleMsg msg).fast.wait = s.fast.wait := by
   have hV : ∀ (src : ℕ) (o : Option ConsensusVal) (F : Fast), (F.recvVote src o).wait = F.wait := by
     intro src o F; unfold Fast.recvVote; split_ifs <;> rfl
+  have hRC : ∀ (src : ℕ) (F : Fast), (F.resolveConfirm src).wait = F.wait := by
+    intro src F; unfold Fast.resolveConfirm; split_ifs
+    · split <;> rfl
+    · rfl
+  have hRVE : ∀ (src : ℕ) (F : Fast), (F.resolveVoteEarly src).wait = F.wait := by
+    intro src F; unfold Fast.resolveVoteEarly; split_ifs
+    · split
+      · exact hV _ _ _
+      · rfl
+    · rfl
   unfold Node.handleMsg
   split
   · rfl
@@ -58,33 +68,30 @@ theorem Node.handleMsg_wait (msg : Message) (s : Node) :
     · split
       · unfold Fast.recvInput; split_ifs <;> rfl
       · rfl
-    · rfl
+    · unfold Fast.recvFlush; split_ifs <;> rfl
     · exact hV _ _ _
     · split
       · exact hV _ _ _
       · rfl
     · split
-      · exact hV _ _ _
-      · rfl
-    · rfl
-    · split
-      · show (Fast.recvInput _ _ _).wait = _
-        unfold Fast.recvInput; split_ifs <;> rfl
-      · rfl
-    · split
-      · split <;> rfl
+      · exact (hRC _ _).trans (hV _ _ _)
       · rfl
     · rfl
     · split <;> rfl
+    · exact hRC _ _
+    · split
+      · unfold Fast.recvEarly; dsimp only
+        rw [hRVE]; split_ifs <;> (unfold Fast.recvFlush; split_ifs <;> rfl)
+      · rfl
+    · unfold Fast.recvVoteEarly; dsimp only
+      rw [hRVE]; split_ifs <;> rfl
     · rfl
 
-omit [ConsensusCommittee] [ConsensusNodeAssump]
+omit [ConsensusParticipant] [ConsensusCommittee] [ConsensusNodeAssump]
   [ConsensusAssump] [AsksConfig] [TroConfig] [StandardConfig f] in
-theorem Fast.sendInput_wait (nid : ℕ) (votes : List ConsensusVal) (p : Option ConsensusVal) (F : Fast) :
-    (F.sendInput nid votes p).1.wait = F.wait := by
-  unfold Fast.sendInput; split
-  · split_ifs <;> rfl
-  · rfl
+theorem Fast.sendInput_wait (p : Option ConsensusVal) (F : Fast) :
+    (F.sendInput p).1.wait = F.wait := by
+  unfold Fast.sendInput; split <;> rfl
 
 omit [ConsensusNodeAssump] [ConsensusAssump] [AsksConfig] [TroConfig] [StandardConfig f] in
 theorem Fast.choose_wait (nid : ℕ) (votes : List ConsensusVal) (F : Fast) :
@@ -105,23 +112,37 @@ theorem Fast.castVote_wait (nid : ℕ) (votes : List ConsensusVal) (tro : Bool) 
     · rfl
 
 omit [ConsensusNodeAssump] [ConsensusAssump] [AsksConfig] [TroConfig] [StandardConfig f] in
-theorem Fast.sendSupport_wait (nid : ℕ) (votes : List ConsensusVal) (F : Fast) :
-    (F.sendSupport nid votes).1.wait = F.wait := by
-  unfold Fast.sendSupport; dsimp only; split_ifs <;> rfl
+theorem Fast.sendEarly_wait (votes : List ConsensusVal) (F : Fast) :
+    (F.sendEarly votes).1.wait = F.wait := by
+  unfold Fast.sendEarly; split_ifs
+  · split
+    · split <;> rfl
+    · rfl
+  · rfl
+
+omit [ConsensusNodeAssump] [ConsensusAssump] [AsksConfig] [TroConfig] [StandardConfig f] in
+theorem Fast.sendFlush_wait (votes : List ConsensusVal) (F : Fast) :
+    (F.sendFlush votes).1.wait = F.wait := by
+  unfold Fast.sendFlush; split_ifs <;> rfl
 
 omit [ConsensusNodeAssump] [ConsensusAssump] [AsksConfig] [TroConfig] [StandardConfig f] in
 theorem Node.fastSend_preWait (nid : ℕ) (s : Node) :
-    (((((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput nid s.validVotes s.proposal).1.castVote
-      nid s.validVotes (s.troOutputs.lookup 0).isSome).1.sendSupport nid s.validVotes).1.wait = s.fast.wait := by
-  rw [Fast.sendSupport_wait, Fast.castVote_wait, Fast.sendInput_wait, Fast.choose_wait]
+    (((s.preCast nid).castVote nid s.validVotes
+      (s.troOutputs.lookup 0).isSome).1.sendFlush s.validVotes).1.wait = s.fast.wait := by
+  unfold Node.preCast
+  rw [Fast.sendFlush_wait, Fast.castVote_wait, Fast.sendEarly_wait, Fast.sendInput_wait, Fast.choose_wait]
   rfl
 
 omit [ConsensusNodeAssump] [ConsensusAssump] [AsksConfig] [TroConfig] [StandardConfig f] in
 theorem Node.fastSend_wait_ge (nid : ℕ) (s : Node) :
     s.fast.wait ≤ (s.fastSend nid).1.fast.wait := by
+  have hfix : { s.fast with
+      grp := (s.fast.grp.fix s.fast.pick.isNone (s.troOutputs.lookup 0).isSome).1 } = s.fixed := rfl
+  have hpre : (((s.fixed.choose nid s.validVotes).sendInput s.proposal).1.sendEarly s.validVotes).1 =
+      s.preCast nid := rfl
   unfold Node.fastSend
   dsimp only
-  rw [Node.fastSend_preWait]
+  rw [hfix, hpre, Node.fastSend_preWait]
   split_ifs <;> omega
 
 /-- The fallback wait counter grows monotonically across implementation steps. -/
