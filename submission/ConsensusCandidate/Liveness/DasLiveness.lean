@@ -2111,7 +2111,7 @@ theorem phase_bootstrap (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
         obtain ⟨l, hl, hs, v, hv⟩ := (bootstrapNet_of_valid RT hv3).supportSent n j hj
         have hm := (bootstrapNet_of_valid RT hvt).supportRecv n n l hl
           (hdel _ hs hn1 hn2) (j, v) hv
-        exact List.any_eq_true.2 ⟨(n, j), hm, by simp⟩
+        exact decide_eq_true hm
       have hs : (dnode f ((Net f).doSend n t) n).fast.vote ≠ none := by
         rw [dnode_doSend]
         apply Node.fastSend_vote_quorum

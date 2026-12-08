@@ -302,8 +302,7 @@ structure Group where
 structure Fast where
   /-- The first input received from each node, as `(sender, value)`. -/
   inMsgs : List (ℕ × ConsensusVal)
-  /-- The support messages received, as `(sender, proposer)`: the sender has a valid input of the
-  proposer. -/
+  /-- Support is a ranking hint for a proposer. Values come from the local input log. -/
   supMsgs : List (ℕ × ℕ)
   /-- Whether the node has sent its input. -/
   inSent : Bool
@@ -1282,18 +1281,29 @@ theorem decodeActivated_encodeActivated (r : ℕ) : decodeActivated (encodeActiv
 /-- The payload carrying the sender's input. -/
 def encodeInput (v : ConsensusVal) : ByteString := 0 :: 1 :: ConsensusValSerial.encode v
 
-/-- The payload supporting the inputs `l`: the proposers only, one after the other. A support only
-tells which inputs the sender has and finds valid, so the values are not sent. -/
+/-- Support names proposers only. A receiver still checks its own copy of each value. -/
 def encodeSupport (l : List (ℕ × ConsensusVal)) : ByteString :=
   0 :: 2 :: (l.map Prod.fst).flatMap encodeNat
 
-/-- Parse at most `k` proposers. -/
-def decodeIdx : ℕ → ByteString → List ℕ
+/-- Read at most one committee's worth of identifiers from a support message. -/
+def decodeSupportIds : ℕ → ByteString → List ℕ
   | 0, _ => []
   | k + 1, p =>
     match decodeNat p with
-    | some (j, p') => j :: decodeIdx k p'
+    | some (j, rest) => j :: decodeSupportIds k rest
     | none => []
+
+omit [ConsensusInputConfig] [ConsensusValSerial] in
+theorem decodeSupportIds_encode (ids : List ℕ) (limit : ℕ) (h : ids.length ≤ limit) :
+    decodeSupportIds limit (ids.flatMap encodeNat) = ids := by
+  induction ids generalizing limit with
+  | nil => cases limit <;> rfl
+  | cons j ids ih =>
+    cases limit with
+    | zero => simp at h
+    | succ k =>
+      rw [List.flatMap_cons, decodeSupportIds, decodeNat_encodeNat]
+      exact congrArg (List.cons j) (ih k (by simpa using h))
 
 /-- The payload carrying the vote `o`. -/
 def encodeVote : Option ConsensusVal → ByteString
@@ -1370,9 +1380,9 @@ def Lock.recv (src : ℕ) (p : ByteString) (L : Lock) : Lock :=
 def Fast.recvInput (src : ℕ) (v : ConsensusVal) (F : Fast) : Fast :=
   if inNats src (F.inMsgs.map Prod.fst) then F else { F with inMsgs := F.inMsgs ++ [(src, v)] }
 
-/-- Record the support of `src` for the inputs `l`. -/
-def Fast.recvSupport (src : ℕ) (l : List ℕ) (F : Fast) : Fast :=
-  { F with supMsgs := l.map (fun j => (src, j)) ++ F.supMsgs }
+/-- Record the proposers supported by `src`. -/
+def Fast.recvSupport (src : ℕ) (ids : List ℕ) (F : Fast) : Fast :=
+  { F with supMsgs := ids.map (fun j => (src, j)) ++ F.supMsgs }
 
 /-- Record the vote of `src`, unless one is recorded already. -/
 def Fast.recvVote (src : ℕ) (o : Option ConsensusVal) (F : Fast) : Fast :=
@@ -1385,7 +1395,7 @@ def Fast.recv (n src : ℕ) (p : ByteString) (F : Fast) : Fast :=
     match ConsensusValSerial.decode q with
     | some v => F.recvInput src v
     | none => F
-  | 0 :: 2 :: q => F.recvSupport src (decodeIdx n q)
+  | 0 :: 2 :: q => F.recvSupport src (decodeSupportIds n q)
   | [0, 3] => F.recvVote src none
   | 0 :: 4 :: q =>
     match ConsensusValSerial.decode q with
@@ -1409,11 +1419,16 @@ def isValid (votes : List ConsensusVal) (v : ConsensusVal) : Bool :=
   let e := ConsensusValSerial.encode v
   votes.any fun w => bytesEqual (ConsensusValSerial.encode w) e
 
-/-- The participants supporting the input of `j`. -/
+/-- A positive vote implies a full view. A ballot names its view explicitly. Count a sender
+once even when the initial support and a later vote both cover the same proposer. -/
 def Fast.supporters (j : ℕ) (F : Fast) : List ℕ :=
-  participants.filter fun n => F.supMsgs.any fun m => decide (m.1 = n) && decide (m.2 = j)
+  participants.filter fun n =>
+    (F.voteMsgs.any fun m => decide (m.1 = n) && m.2.isSome) ||
+    (F.grp.ballotMsgs.any fun m => decide (m.1 = n) && inNats j m.2.1) ||
+    decide ((n, j) ∈ F.supMsgs)
 
-/-- The inputs supported by a quorum and valid at the node, with the number of supporters. -/
+/-- Rank locally received, validated inputs by support for their proposers. Equivocation may
+affect this preference, so support never counts as a vote or a lock on a value. -/
 def Fast.cands (votes : List ConsensusVal) (F : Fast) : List (ℕ × ConsensusVal × ℕ) :=
   participants.filterMap fun j =>
     (F.inMsgs.find? fun m => decide (m.1 = j)).bind fun m =>
@@ -1446,7 +1461,7 @@ def Fast.voters (p : Option ConsensusVal → Bool) (F : Fast) : List ℕ :=
 /-- The node `nid` has received its own support for all the inputs it has supported: it has handled
 everything that had arrived when it supported the last one. -/
 def Fast.flushed (nid : ℕ) (F : Fast) : Bool :=
-  F.supSent.all fun j => F.supMsgs.any fun m => decide (m.1 = nid) && decide (m.2 = j)
+  F.supSent.all fun j => decide ((nid, j) ∈ F.supMsgs)
 
 /-- Cast the vote: for the first input once the inputs of all participants are there and valid; a
 blank vote if the node has the valid inputs of a quorum and no other at hand, or if it has the TRO
@@ -1643,12 +1658,12 @@ def Fast.sendInput (proposal : Option ConsensusVal) (F : Fast) : Fast × List By
   | false, some v => ({ F with inSent := true }, [encodeInput v])
   | _, _ => (F, [])
 
-/-- The message supporting the valid inputs not supported yet. The node waits for the inputs of a
-quorum first, and then each time for its previous message. -/
-def Fast.sendSupport (nid : ℕ) (votes : List ConsensusVal) (F : Fast) : Fast × List ByteString :=
-  let new := F.inMsgs.filter fun m => !inNats m.1 F.supSent && isValid votes m.2
-  if !new.isEmpty && F.flushed nid && isQuorumB (new.map Prod.fst ++ F.supSent) then
-    ({ F with supSent := new.map Prod.fst ++ F.supSent }, [encodeSupport new])
+/-- Announce just the first valid quorum. Its self-delivery lets pending inputs arrive
+before the node casts a ballot. The vote or ballot itself communicates the final view. -/
+def Fast.sendSupport (_nid : ℕ) (votes : List ConsensusVal) (F : Fast) : Fast × List ByteString :=
+  let valid := F.inMsgs.filter fun m => isValid votes m.2
+  if F.supSent.isEmpty && isQuorumB (valid.map Prod.fst) then
+    ({ F with supSent := valid.map Prod.fst }, [encodeSupport valid])
   else (F, [])
 
 /-- The value that the node takes from the TRO output of round `0`: the value it has voted for, if there

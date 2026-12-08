@@ -8,19 +8,6 @@ namespace Das
 
 variable [ConsensusInputConfig] [ConsensusValSerial]
 
-/-- Encoding a bounded list of proposers is decoded without truncation. -/
-theorem decodeIdx_encode (k : ℕ) (l : List ℕ) (hl : l.length ≤ k) :
-    decodeIdx k (l.flatMap Serialize.encodeNat) = l := by
-  induction l generalizing k with
-  | nil => cases k <;> simp [decodeIdx, Serialize.decodeNat]
-  | cons m l ih =>
-    cases k with
-    | zero => simp at hl
-    | succ k =>
-      have hlen : l.length ≤ k := by simpa using hl
-      simpa only [List.flatMap_cons, decodeIdx, Serialize.decodeNat_encodeNat] using
-        congrArg (List.cons m) (ih k hlen)
-
 namespace Fast
 
 /-- Receiving a first input keeps old inputs and supplies an input from its sender. -/
@@ -83,48 +70,27 @@ theorem sendSupport_bootstrap (F : Fast) (nid : ℕ) (votes : List ConsensusVal)
   dsimp only
   split_ifs with h
   · simp only [Bool.and_eq_true, isQuorumB_eq, decide_eq_true_eq] at h
-    exact ⟨List.subset_append_right _ _, .inr h.2⟩
+    refine ⟨?_, .inr h.2⟩
+    cases hs : F.supSent with
+    | nil => simp
+    | cons j l => simp [hs] at h
   · exact ⟨List.Subset.refl _, .inl rfl⟩
 
 /-- An unflushed support message prevents the support set from changing. -/
 theorem sendSupport_unflushed (F : Fast) (nid : ℕ) (votes : List ConsensusVal)
     (hf : F.flushed nid = false) : (F.sendSupport nid votes).1 = F := by
-  simp [sendSupport, hf]
+  have hne : F.supSent.isEmpty = false := by
+    cases hs : F.supSent with
+    | nil => simp [flushed, hs] at hf
+    | cons j l => rfl
+  simp [sendSupport, hne]
 
-/-- A flushed node supporting a quorum of valid received inputs has supported a quorum afterwards. -/
+/-- The first quorum of valid inputs is announced in one message. -/
 theorem sendSupport_quorum (F : Fast) (nid : ℕ) (votes : List ConsensusVal)
-    (hf : F.flushed nid = true)
+    (hs : F.supSent = [])
     (hq : IsQuorum ((F.inMsgs.filter fun m => isValid votes m.2).map Prod.fst)) :
     IsQuorum (F.sendSupport nid votes).1.supSent := by
-  let new := F.inMsgs.filter fun m => !inNats m.1 F.supSent && isValid votes m.2
-  have htarget : IsQuorum (new.map Prod.fst ++ F.supSent) := by
-    apply is_quorum_superset hq
-    intro j hj
-    obtain ⟨m, hm, rfl⟩ := List.mem_map.1 hj
-    obtain ⟨hm, hv⟩ := List.mem_filter.1 hm
-    by_cases hs : m.1 ∈ F.supSent
-    · exact List.mem_append_right _ hs
-    · apply List.mem_append_left
-      apply List.mem_map.2
-      refine ⟨m, List.mem_filter.2 ⟨hm, ?_⟩, rfl⟩
-      have hb : inNats m.1 F.supSent = false :=
-        Bool.eq_false_iff.2 fun h => hs ((inNats_iff _ _).1 h)
-      simp only [hb, Bool.not_false, Bool.true_and, hv]
-  have hqb : isQuorumB (new.map Prod.fst ++ F.supSent) = true := by
-    simpa only [isQuorumB_eq, decide_eq_true_eq] using htarget
-  unfold sendSupport
-  change IsQuorum ((if !new.isEmpty && F.flushed nid &&
-    isQuorumB (new.map Prod.fst ++ F.supSent) then
-      ({ F with supSent := new.map Prod.fst ++ F.supSent }, [encodeSupport new])
-    else (F, [])).1.supSent)
-  simp only [hf, hqb, Bool.and_true]
-  split_ifs with hn
-  · exact htarget
-  · have hn' : new = [] := by
-      cases he : new with
-      | nil => rfl
-      | cons a l => simp [he] at hn
-    simpa only [hn', List.map_nil, List.nil_append] using htarget
+  simp [sendSupport, hs, isQuorumB_eq, hq]
 
 /-- Once a quorum has been supported, a send that does not vote cannot extend that support. -/
 theorem castVote_sendSupport_stable (F : Fast) (nid : ℕ) (votes : List ConsensusVal)
@@ -148,8 +114,7 @@ theorem sendSupport_first (F : Fast) (nid : ℕ) (votes : List ConsensusVal)
   unfold sendSupport at hn ⊢
   dsimp only at hn ⊢
   split_ifs at hn ⊢ with h
-  · refine ⟨F.inMsgs.filter (fun m => !inNats m.1 F.supSent && isValid votes m.2),
-      by simp, by simp [hs], ?_⟩
+  · refine ⟨_, List.mem_singleton_self _, rfl, ?_⟩
     intro e he
     exact (List.mem_filter.1 he).1
   · exact False.elim (hn hs)
@@ -162,15 +127,12 @@ theorem sendSupport_new (F : Fast) (nid : ℕ) (votes : List ConsensusVal) (j : 
   unfold sendSupport at hj ⊢
   dsimp only at hj ⊢
   split_ifs at hj ⊢ with h
-  · obtain hj | hj := List.mem_append.1 hj
-    · obtain ⟨⟨k, v⟩, hm, he⟩ := List.mem_map.1 hj
-      dsimp only at he
-      subst k
-      refine ⟨F.inMsgs.filter (fun m => !inNats m.1 F.supSent && isValid votes m.2),
-        by simp, ⟨v, hm⟩, ?_, List.length_filter_le _ _⟩
-      intro e he
-      exact (List.mem_filter.1 he).1
-    · exact False.elim (hnot hj)
+  · obtain ⟨⟨k, v⟩, hm, he⟩ := List.mem_map.1 hj
+    dsimp only at he
+    subst k
+    refine ⟨_, List.mem_singleton_self _, ⟨v, hm⟩, ?_, List.length_filter_le _ _⟩
+    intro e he
+    exact (List.mem_filter.1 he).1
   · exact False.elim (hnot hj)
 
 end Fast
@@ -256,15 +218,14 @@ theorem handleMsg_input (s : Node) (src : ℕ) (v : ConsensusVal) :
   simpa only [Fast.recv, encodeInput, ConsensusValSerial.decode_encode] using
     (Fast.recvInput_bootstrap src v s.fast).2
 
-/-- A support message whose length is within the public decoder bound is recorded in full. -/
+/-- Every proposer identifier in a bounded support message is recorded. -/
 theorem handleMsg_support (s : Node) (src : ℕ) (l : List (ℕ × ConsensusVal))
     (hl : l.length ≤ participants.length) :
     ∀ e ∈ l, (src, e.1) ∈ (s.handleMsg (src, encodeSupport l)).fast.supMsgs := by
   intro e he
   simp only [handleMsg, decodeActivated_encodeSupport]
-  have hd : decodeIdx participants.length ((l.map Prod.fst).flatMap Serialize.encodeNat) =
-      l.map Prod.fst := decodeIdx_encode _ _ (by rw [List.length_map]; exact hl)
-  simp only [Fast.recv, encodeSupport, hd, Fast.recvSupport]
+  have hlen : (l.map Prod.fst).length ≤ participants.length := by simpa using hl
+  simp only [Fast.recv, encodeSupport, decodeSupportIds_encode _ _ hlen, Fast.recvSupport]
   exact List.mem_append_left _ (List.mem_map.2 ⟨e.1, List.mem_map.2 ⟨e, he, rfl⟩, rfl⟩)
 
 /-- The extra bootstrap fields of a fast send. -/
@@ -415,7 +376,7 @@ theorem fastSend_support_ready (nid : ℕ) (s : Node)
       rw [Fast.castVote_fields]
       exact (sendInput_choose_vote nid s).2.1
     rw [(fastSend_bootstrap_fields nid s).2.2]
-    exact Fast.sendSupport_quorum G nid s.validVotes (by simp [Fast.flushed, hgs])
+    exact Fast.sendSupport_quorum G nid s.validVotes hgs
       (by simpa only [hgm] using hqInputs)
   · exact is_quorum_superset hs (fastSend_supSent_mono nid s)
 
