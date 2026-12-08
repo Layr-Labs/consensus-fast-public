@@ -445,22 +445,48 @@ end MvaImplWithRbcIcg
 
 /-! ### Implementing ICG with an `IcgImpl` -/
 
-/-! Payloads of `withIcg`: `0x00` followed by the serialized identifier of an ICG instance and a
-payload of that instance, or any other byte followed by a payload of the protocol (`protoFrame`,
-`protoPayload`, as in `ConsensusCandidate.Specs.RBCImpl`). The same framing is used for the identifiers of
-the functionality instances of the TRO instances in `MvaImplWithRbcTro.withTro`. -/
+/-! Instance frames start with the functionality discriminator. The empty body denotes instance
+zero with an empty payload. Selectors zero through five inline the first payload byte of instance
+zero. All other bodies carry the instance number plus six, followed by the entire payload. -/
 
-/-- The byte string carrying the byte string `q` of instance `i` (of ICG, or of TRO). -/
-def instFrame (i : ℕ) (q : ByteString) : ByteString := 0 :: (encodeNat i ++ q)
+private def instBody (i : ℕ) (q : ByteString) : ByteString :=
+  match i, q with
+  | 0, [] => []
+  | 0, b :: r => if b.toNat < 6 then b :: r else encodeNat 6 ++ b :: r
+  | n + 1, r => encodeNat (n + 1 + 6) ++ r
 
-/-- The instance and the byte string of a byte string, if it is framed by `instFrame`. -/
+private def readInstBody (p : ByteString) : Option (ℕ × ByteString) :=
+  match decodeNat p with
+  | none => if p.isEmpty then some (0, []) else none
+  | some (n, r) =>
+    if n < 6 then
+      if p.head? == some n.toUInt8 then some (0, n.toUInt8 :: r) else none
+    else some (n - 6, r)
+
+private theorem readInstBody_instBody (i : ℕ) (q : ByteString) :
+    readInstBody (instBody i q) = some (i, q) := by
+  cases i with
+  | zero =>
+    cases q with
+    | nil => rfl
+    | cons b r =>
+      by_cases h : b.toNat < 6
+      · have hb : b.toNat < 128 := by omega
+        simp [instBody, readInstBody, h, decodeNat, hb]
+      · simp [instBody, h, readInstBody, decodeNat_encodeNat]
+  | succ n => simp [instBody, readInstBody, decodeNat_encodeNat]
+
+/-- Frame the payload of an ICG or TRO instance. -/
+def instFrame (i : ℕ) (q : ByteString) : ByteString := 0 :: instBody i q
+
+/-- Recover the instance identifier and payload of a functionality frame. -/
 def instPayload : ByteString → Option (ℕ × ByteString)
   | [] => none
-  | b :: r => if b = 0 then decodeNat r else none
+  | b :: r => if b = 0 then readInstBody r else none
 
 @[simp] theorem instPayload_instFrame (i : ℕ) (q : ByteString) :
     instPayload (instFrame i q) = some (i, q) := by
-  simp [instPayload, instFrame, decodeNat_encodeNat]
+  simp [instPayload, instFrame, readInstBody_instBody]
 
 @[simp] theorem protoPayload_instFrame (i : ℕ) (q : ByteString) :
     protoPayload (instFrame i q) = none := by
