@@ -1207,7 +1207,7 @@ theorem _root_.Das.Fast.sendEarly_early {votes : List ConsensusVal} {F : Fast} {
         have hpred := List.find?_some hf
         rw [Bool.and_eq_true, decide_eq_true_eq] at hpred
         simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at hc
-        exact .inr ⟨hc.1.1.1, hc.1.1.2, hc.1.2, mem_of_isValid hpred.2, leader, rfl, hpred.1 ▸ hmem⟩
+        exact .inr ⟨hc.1.1, hc.1.2, hc.2, mem_of_isValid hpred.2, leader, rfl, hpred.1 ▸ hmem⟩
   · exact .inl h
 
 variable [ConsensusValSerial] in

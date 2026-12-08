@@ -1754,10 +1754,10 @@ def Fast.sendInput (proposal : Option ConsensusVal) (F : Fast) : Fast × List By
   | false, some v => ({ F with inSent := true }, [encodeInput v])
   | _, _ => (F, [])
 
-/-- Send an early vote for the first participant's validated input as soon as it arrives
-(after the initial validation burst begins). Also serves as the node's FIFO flush. -/
+/-- Send an early vote at the first eligible send after validating the leader's input.
+Receiving the vote also records the sender's FIFO flush. -/
 def Fast.sendEarly (votes : List ConsensusVal) (F : Fast) : Fast × List ByteString :=
-  if F.early.isNone && F.vote.isNone && F.lock.cand.isNone && decide (10 ≤ votes.length) then
+  if F.early.isNone && F.vote.isNone && F.lock.cand.isNone then
     match participants.head? with
     | some leader =>
       match F.inMsgs.find? fun m => decide (m.1 = leader) && isValid votes m.2 with
@@ -1766,10 +1766,10 @@ def Fast.sendEarly (votes : List ConsensusVal) (F : Fast) : Fast × List ByteStr
     | none => (F, [])
   else (F, [])
 
-/-- Send the 1-byte FIFO flush (`[2]`) once before voting if no early vote has been sent yet. -/
-def Fast.sendFlush (votes : List ConsensusVal) (F : Fast) : Fast × List ByteString :=
-  if F.vote.isNone && !F.flushSent &&
-      (F.ready votes || (decide (10 ≤ votes.length) && !F.inMsgs.isEmpty)) then
+/-- A standalone FIFO marker certifies no value. Schedule it once inputs from a
+quorum of distinct senders have arrived. Voting still checks local validity. -/
+def Fast.sendFlush (_votes : List ConsensusVal) (F : Fast) : Fast × List ByteString :=
+  if F.vote.isNone && !F.flushSent && isQuorumB (F.inMsgs.map Prod.fst) then
     ({ F with flushSent := true }, [encodeFlush])
   else (F, [])
 

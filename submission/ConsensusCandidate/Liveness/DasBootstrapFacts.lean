@@ -117,23 +117,19 @@ theorem sendFlush_mono (F : Fast) (votes : List ConsensusVal) (h : F.flushSent =
 
 /-- With the valid inputs of a quorum, a node has either already voted or sent its 1-byte flush after a send. -/
 theorem sendFlush_ready (F : Fast) (votes : List ConsensusVal)
-    (hnil : ¬ IsQuorum []) (hr : F.ready votes = true) :
+    (hr : F.ready votes = true) :
     F.vote ≠ none ∨ (F.sendFlush votes).1.flushSent = true := by
+  have hvq : IsQuorum ((F.inMsgs.filter fun m => isValid votes m.2).map Prod.fst) := by
+    simpa [ready, isQuorumB_eq] using hr
+  have hraw : IsQuorum (F.inMsgs.map Prod.fst) := is_quorum_superset hvq (by
+    intro j hj
+    obtain ⟨m, hm, rfl⟩ := List.mem_map.1 hj
+    exact List.mem_map.2 ⟨m, (List.mem_filter.1 hm).1, rfl⟩)
   cases hv : F.vote with
   | some o => exact .inl (by simp)
   | none =>
     right
-    cases hs : F.flushSent
-    · have hne : F.inMsgs ≠ [] := by
-        intro he
-        have hq : IsQuorum (((F.inMsgs.filter fun m => isValid votes m.2)).map Prod.fst) := by
-          simpa [ready, isQuorumB_eq] using hr
-        rw [he] at hq
-        exact hnil hq
-      have he : F.inMsgs.isEmpty = false := by simpa using hne
-      unfold sendFlush
-      simp [hs, he, hr, hv]
-    · exact sendFlush_mono F votes hs
+    cases hs : F.flushSent <;> simp [sendFlush, hv, hs, isQuorumB_eq, hraw]
 
 /-- A newly set `flushSent` flag is backed by an emitted `encodeFlush` message. -/
 theorem sendFlush_new (F : Fast) (votes : List ConsensusVal)
@@ -505,7 +501,7 @@ theorem fastSend_flush_ready (nid : ℕ) (s : Node) (hnil : ¬ IsQuorum [])
     rw [Fast.castVote_fields]
     exact (sendInput_choose_vote nid s).2.1
   rw [(fastSend_fast nid s).2.2.2.1, (fastSend_bootstrap_fields nid s).2.2]
-  exact Fast.sendFlush_ready G s.validVotes hnil (by simpa only [Fast.ready, hgm] using hr)
+  exact Fast.sendFlush_ready G s.validVotes (by simpa only [Fast.ready, hgm] using hr)
 
 /-- A fast send votes once the 1-byte flush is delivered and the valid inputs of a quorum are there. -/
 theorem fastSend_vote_ready (nid : ℕ) (s : Node) (hr : s.fast.ready s.validVotes = true)
