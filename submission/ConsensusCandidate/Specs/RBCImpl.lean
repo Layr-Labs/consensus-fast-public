@@ -135,8 +135,8 @@ theorem decode_encode (m : BrachaMsg) : decode m.encode = some m := by
 
 end BrachaMsg
 
-/-! Payloads of `withBracha`: `0x00` followed by a serialized `BrachaMsg`, or any other byte
-followed by a payload of the protocol. -/
+/-! Bracha messages use tag zero. Inner protocols use `protoFrame` for routing within a node;
+`outerFrame` and `outerPayload` encode the network boundary. -/
 
 /-- The payload carrying a message of Bracha's algorithm. -/
 def rbcFrame (m : BrachaMsg) : ByteString := 0 :: m.encode
@@ -173,6 +173,72 @@ theorem protoPayload_eq_none_of_rbcPayload {p : ByteString} {m : BrachaMsg}
     simp only [rbcPayload] at h
     split_ifs at h with hb
     simp [protoPayload, hb]
+
+/-- The network envelope folds the inner protocol selector and its next byte into one
+outer tag. A literal envelope also carries arbitrary unframed or instance payloads. -/
+def outerFrame : ByteString → ByteString
+  | b :: k :: r =>
+    if b = 1 ∧ k.toNat < 254 then (k.toNat + 2).toUInt8 :: r else 1 :: b :: k :: r
+  | q => 1 :: q
+
+/-- Read either the literal envelope or a folded protocol tag. Zero selects Bracha. -/
+def outerPayload : ByteString → Option ByteString
+  | [] => none
+  | b :: r =>
+    if b = 0 then none else if b = 1 then some r else some (1 :: (b.toNat - 2).toUInt8 :: r)
+
+private theorem foldedTag {k : UInt8} (h : k.toNat < 254) :
+    (k.toNat + 2).toUInt8 ≠ 0 ∧ (k.toNat + 2).toUInt8 ≠ 1 ∧
+    (((k.toNat + 2).toUInt8).toNat - 2).toUInt8 = k := by
+  have ht : ((k.toNat + 2).toUInt8).toNat = k.toNat + 2 := by
+    change (k.toNat + 2) % 256 = _
+    exact Nat.mod_eq_of_lt (by omega)
+  constructor
+  · intro he
+    rw [he] at ht
+    change 0 = _ at ht
+    omega
+  constructor
+  · intro he
+    rw [he] at ht
+    change 1 = _ at ht
+    omega
+  · rw [ht, Nat.add_sub_cancel]
+    simp
+
+@[simp] theorem outerPayload_outerFrame (q : ByteString) : outerPayload (outerFrame q) = some q := by
+  cases q with
+  | nil => rfl
+  | cons b q =>
+    cases q with
+    | nil => rfl
+    | cons k r =>
+      by_cases h : b = 1 ∧ k.toNat < 254
+      · obtain ⟨h0, h1, h2⟩ := foldedTag h.2
+        rw [outerFrame, if_pos h, outerPayload, if_neg h0, if_neg h1, h2, h.1]
+      · simp [outerFrame, outerPayload, h]
+
+@[simp] theorem rbcPayload_outerFrame (q : ByteString) : rbcPayload (outerFrame q) = none := by
+  cases q with
+  | nil => rfl
+  | cons b q =>
+    cases q with
+    | nil => rfl
+    | cons k r =>
+      by_cases h : b = 1 ∧ k.toNat < 254
+      · simp only [outerFrame, if_pos h, rbcPayload, if_neg (foldedTag h.2).1]
+      · simp [outerFrame, h, rbcPayload]
+
+@[simp] theorem outerPayload_rbcFrame (m : BrachaMsg) : outerPayload (rbcFrame m) = none := rfl
+
+theorem outerPayload_eq_none_of_rbcPayload {p : ByteString} {m : BrachaMsg}
+    (h : rbcPayload p = some m) : outerPayload p = none := by
+  cases p with
+  | nil => cases h
+  | cons b r =>
+    by_cases hb : b = 0
+    · simp [outerPayload, hb]
+    · simp [rbcPayload, hb] at h
 
 /-- The state of a node in Bracha's algorithm (for all instances). -/
 structure BrachaNode where
@@ -1795,12 +1861,12 @@ def brachaSend (nid : ℕ) (s : J.NodeState × BrachaNode) :
   let p := s.2.prepare nid r1.2 r2.2
   let o := p.1.collectOutputs
   let r3 := J.send nid (o.2.foldl (fun s o => J.rbcHandleDeliver nid o.1 o.2 s) r2.1)
-  ((r3.1, o.1), r3.2.map protoFrame ++ p.2.map rbcFrame)
+  ((r3.1, o.1), r3.2.map outerFrame ++ p.2.map rbcFrame)
 
 /-- Deliver a message: messages of Bracha's algorithm are recorded, others are passed to `J`. -/
 def brachaHandleMsg (nid : ℕ) (msg : Message) (s : J.NodeState × BrachaNode) :
     J.NodeState × BrachaNode :=
-  match rbcPayload msg.2, protoPayload msg.2 with
+  match rbcPayload msg.2, outerPayload msg.2 with
   | some m, _ => (s.1, s.2.receive msg.1 m)
   | none, some q => (J.handleMsg nid (msg.1, q) s.1, s.2)
   | none, none => s
@@ -2067,7 +2133,7 @@ functionality:
   instance of a byzantine sender has been echoed by the honest members of a quorum (`EchoQ`). -/
 structure BrachaSim (B : ℕ → BrachaNode) (sent sentJ : List Message) (rbc : RbcState) : Prop where
   inv : Inv B
-  proto : ∀ s p q, (s, p) ∈ sent → protoPayload p = some q → (s, q) ∈ sentJ
+  proto : ∀ s p q, (s, p) ∈ sent → outerPayload p = some q → (s, q) ∈ sentJ
   part : ∀ s p, (s, p) ∈ sent → s ∈ participants
   rbcMsg : ∀ s p m, (s, p) ∈ sent → nodeIsByz s = false → rbcPayload p = some m →
     m ∈ (B s).sentMsgs
@@ -2506,7 +2572,7 @@ variable {B : ℕ → BrachaNode} {sent sentJ : List Message} {rbc : RbcState}
 /-- Node `s` sends the payloads `ps`. -/
 theorem addSent {s : ℕ} {ps : List ByteString} {sentJ' : List Message}
     (h : BrachaSim B sent sentJ rbc) (hs : s ∈ participants)
-    (hproto : ∀ p ∈ ps, ∀ q, protoPayload p = some q → (s, q) ∈ sentJ') (hsentJ : sentJ ⊆ sentJ')
+    (hproto : ∀ p ∈ ps, ∀ q, outerPayload p = some q → (s, q) ∈ sentJ') (hsentJ : sentJ ⊆ sentJ')
     (hrbc : nodeIsByz s = false → ∀ p ∈ ps, ∀ m, rbcPayload p = some m → m ∈ (B s).sentMsgs) :
     BrachaSim B (ps.map (s, ·) ++ sent) sentJ' rbc :=
   { h with
@@ -2712,7 +2778,7 @@ theorem sim_send [ConsensusAssump] {st : J.withBracha.State} {st_J : J.State} {n
   set F := fun s (x : RbcId × ByteString) => J.rbcHandleDeliver nid x.1 x.2 s with hF
   have hbs : J.brachaSend nid (sJ, b) =
       (((J.send nid (o.2.foldl F r2.1)).1, o.1),
-        (J.send nid (o.2.foldl F r2.1)).2.map protoFrame ++ p.2.map rbcFrame) := rfl
+        (J.send nid (o.2.foldl F r2.1)).2.map outerFrame ++ p.2.map rbcFrame) := rfl
   rw [hbs] at hWn hWs
   -- `J` activates and broadcasts
   set st_J1 := J.doRbcActivate nid st_J with hst_J1
@@ -2778,17 +2844,17 @@ theorem sim_send [ConsensusAssump] {st : J.withBracha.State} {st_J : J.State} {n
     · intro q hq q' hq'
       rcases List.mem_append.1 hq with hq | hq
       · obtain ⟨q'', hq'', rfl⟩ := List.mem_map.1 hq
-        simp only [protoPayload_protoFrame, Option.some.injEq] at hq'
+        simp only [outerPayload_outerFrame, Option.some.injEq] at hq'
         subst hq'
         refine List.mem_append_left _ (List.mem_map.2 ⟨q'', ?_, rfl⟩)
         rwa [show J.base.node st_J3.1 nid = _ from hJ3nid]
       · obtain ⟨m, -, rfl⟩ := List.mem_map.1 hq
-        rw [protoPayload_rbcFrame] at hq'
+        rw [outerPayload_rbcFrame] at hq'
         cases hq'
     · intro _ q hq m hm
       rcases List.mem_append.1 hq with hq | hq
       · obtain ⟨q'', -, rfl⟩ := List.mem_map.1 hq
-        rw [rbcPayload_protoFrame] at hm
+        rw [rbcPayload_outerFrame] at hm
         cases hm
       · obtain ⟨m', hm', rfl⟩ := List.mem_map.1 hq
         simp only [rbcPayload_rbcFrame, Option.some.injEq] at hm
@@ -2864,7 +2930,7 @@ theorem sim_local [ConsensusAssump] {st : J.withBracha.State} {st_J : J.State}
         · rw [ite_eq_right hn]
           exact h.pend n
     | none =>
-      cases hq : protoPayload msg.2 with
+      cases hq : outerPayload msg.2 with
       | some q =>
         refine ⟨st_J, _, .refl, .inr (.base (.deliver (msg := (msg.1, q)) h1 h2
           (h.bracha.proto msg.1 msg.2 q hmsg hq))), .cons ⟨?_, rfl⟩ .nil⟩
@@ -2979,12 +3045,12 @@ theorem sim_local [ConsensusAssump] {st : J.withBracha.State} {st_J : J.State}
       rfl
   | @byzSend nid payload _ h1 h2 =>
     have hbyz : ∀ sentJ', st_J.1.sent ⊆ sentJ' →
-        (∀ q, protoPayload payload = some q → (nid, q) ∈ sentJ') →
+        (∀ q, outerPayload payload = some q → (nid, q) ∈ sentJ') →
         BrachaSim (fun n => (J.withBracha.node st n).2) ((nid, payload) :: st.sent) sentJ' st_J.2 :=
       fun sentJ' hsub hq => h.bracha.addSent (ps := [payload]) h1
         (fun p hp q hpq => by rw [List.mem_singleton.1 hp] at hpq; exact hq q hpq) hsub
         (fun hb => by rw [h2] at hb; cases hb)
-    cases hq : protoPayload payload with
+    cases hq : outerPayload payload with
     | some q =>
       refine ⟨st_J, _, .refl, .inr (.base (.byzSend (payload := q) h1 h2)),
         .cons ⟨⟨h.node, h.asks, h.crh, ?_, h.deliv, h.pend⟩, rfl⟩ .nil⟩
