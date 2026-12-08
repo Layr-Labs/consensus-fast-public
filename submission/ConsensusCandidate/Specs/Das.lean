@@ -298,18 +298,13 @@ structure Group where
   /-- The first state received from each node, as `(sender, state)`. -/
   stateMsgs : List (ℕ × Option Ballot)
 
-/-- Compact 2-byte FNV-1a tag of a byte string, carried by the support messages of the fast choice
-instead of the supported value. -/
-def hashTag (bs : ByteString) : UInt8 × UInt8 :=
-  let h : UInt32 := bs.foldl (fun acc b => (acc ^^^ b.toUInt32) * 16777619) 2166136261
-  (h.toUInt8, (h >>> 8).toUInt8)
-
 /-- The state of the fast choice of round `0`. -/
 structure Fast where
   /-- The first input received from each node, as `(sender, value)`. -/
   inMsgs : List (ℕ × ConsensusVal)
-  /-- The support messages received, as `(sender, (proposer, hashTag of the value))`. -/
-  supMsgs : List (ℕ × ℕ × UInt8 × UInt8)
+  /-- The support messages received, as `(sender, proposer)`: the sender has a valid input of the
+  proposer. -/
+  supMsgs : List (ℕ × ℕ)
   /-- Whether the node has sent its input. -/
   inSent : Bool
   /-- The proposers whose input the node has supported. -/
@@ -1287,26 +1282,18 @@ theorem decodeActivated_encodeActivated (r : ℕ) : decodeActivated (encodeActiv
 /-- The payload carrying the sender's input. -/
 def encodeInput (v : ConsensusVal) : ByteString := 0 :: 1 :: ConsensusValSerial.encode v
 
-/-- The support entry of the input `m`: its proposer and the `hashTag` of its value. -/
-def supEntry (m : ℕ × ConsensusVal) : ℕ × UInt8 × UInt8 :=
-  (m.1, hashTag (ConsensusValSerial.encode m.2))
+/-- The payload supporting the inputs `l`: the proposers only, one after the other. A support only
+tells which inputs the sender has and finds valid, so the values are not sent. -/
+def encodeSupport (l : List (ℕ × ConsensusVal)) : ByteString :=
+  0 :: 2 :: (l.map Prod.fst).flatMap encodeNat
 
-/-- The inputs `l`, as `(proposer, 2-byte hashTag of the value)`, one after the other. -/
-def encodeInputs (l : List (ℕ × ConsensusVal)) : ByteString :=
-  l.flatMap fun m =>
-    let t := hashTag (ConsensusValSerial.encode m.2)
-    encodeNat m.1 ++ [t.1, t.2]
-
-/-- The payload supporting the inputs `l`. -/
-def encodeSupport (l : List (ℕ × ConsensusVal)) : ByteString := 0 :: 2 :: encodeInputs l
-
-/-- Parse at most `k` support entries `(proposer, hashTag)`. -/
-def decodeInputs : ℕ → ByteString → List (ℕ × UInt8 × UInt8)
+/-- Parse at most `k` proposers. -/
+def decodeIdx : ℕ → ByteString → List ℕ
   | 0, _ => []
   | k + 1, p =>
     match decodeNat p with
-    | some (j, h1 :: h2 :: p') => (j, h1, h2) :: decodeInputs k p'
-    | _ => []
+    | some (j, p') => j :: decodeIdx k p'
+    | none => []
 
 /-- The payload carrying the vote `o`. -/
 def encodeVote : Option ConsensusVal → ByteString
@@ -1383,9 +1370,9 @@ def Lock.recv (src : ℕ) (p : ByteString) (L : Lock) : Lock :=
 def Fast.recvInput (src : ℕ) (v : ConsensusVal) (F : Fast) : Fast :=
   if inNats src (F.inMsgs.map Prod.fst) then F else { F with inMsgs := F.inMsgs ++ [(src, v)] }
 
-/-- Record the support of `src` for the hashed inputs `l`. -/
-def Fast.recvSupport (src : ℕ) (l : List (ℕ × UInt8 × UInt8)) (F : Fast) : Fast :=
-  { F with supMsgs := l.map (fun m => (src, m)) ++ F.supMsgs }
+/-- Record the support of `src` for the inputs `l`. -/
+def Fast.recvSupport (src : ℕ) (l : List ℕ) (F : Fast) : Fast :=
+  { F with supMsgs := l.map (fun j => (src, j)) ++ F.supMsgs }
 
 /-- Record the vote of `src`, unless one is recorded already. -/
 def Fast.recvVote (src : ℕ) (o : Option ConsensusVal) (F : Fast) : Fast :=
@@ -1398,7 +1385,7 @@ def Fast.recv (n src : ℕ) (p : ByteString) (F : Fast) : Fast :=
     match ConsensusValSerial.decode q with
     | some v => F.recvInput src v
     | none => F
-  | 0 :: 2 :: q => F.recvSupport src (decodeInputs n q)
+  | 0 :: 2 :: q => F.recvSupport src (decodeIdx n q)
   | [0, 3] => F.recvVote src none
   | 0 :: 4 :: q =>
     match ConsensusValSerial.decode q with
@@ -1422,17 +1409,15 @@ def isValid (votes : List ConsensusVal) (v : ConsensusVal) : Bool :=
   let e := ConsensusValSerial.encode v
   votes.any fun w => bytesEqual (ConsensusValSerial.encode w) e
 
-/-- The participants supporting the input `v` of `j`. -/
-def Fast.supporters (j : ℕ) (v : ConsensusVal) (F : Fast) : List ℕ :=
-  let t := hashTag (ConsensusValSerial.encode v)
-  participants.filter fun n => F.supMsgs.any fun m =>
-    decide (m.1 = n) && decide (m.2.1 = j) && decide (m.2.2 = t)
+/-- The participants supporting the input of `j`. -/
+def Fast.supporters (j : ℕ) (F : Fast) : List ℕ :=
+  participants.filter fun n => F.supMsgs.any fun m => decide (m.1 = n) && decide (m.2 = j)
 
 /-- The inputs supported by a quorum and valid at the node, with the number of supporters. -/
 def Fast.cands (votes : List ConsensusVal) (F : Fast) : List (ℕ × ConsensusVal × ℕ) :=
   participants.filterMap fun j =>
     (F.inMsgs.find? fun m => decide (m.1 = j)).bind fun m =>
-      let sup := F.supporters j m.2
+      let sup := F.supporters j
       if isQuorumB sup && isValid votes m.2 then some (j, m.2, sup.length) else none
 
 /-- Once the inputs of a quorum of nodes are candidates, the one with most supporters, the first one
@@ -1461,7 +1446,7 @@ def Fast.voters (p : Option ConsensusVal → Bool) (F : Fast) : List ℕ :=
 /-- The node `nid` has received its own support for all the inputs it has supported: it has handled
 everything that had arrived when it supported the last one. -/
 def Fast.flushed (nid : ℕ) (F : Fast) : Bool :=
-  F.supSent.all fun j => F.supMsgs.any fun m => decide (m.1 = nid) && decide (m.2.1 = j)
+  F.supSent.all fun j => F.supMsgs.any fun m => decide (m.1 = nid) && decide (m.2 = j)
 
 /-- Cast the vote: for the first input once the inputs of all participants are there and valid; a
 blank vote if the node has the valid inputs of a quorum and no other at hand, or if it has the TRO
