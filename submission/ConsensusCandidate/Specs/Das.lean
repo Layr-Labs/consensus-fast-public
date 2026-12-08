@@ -1462,8 +1462,9 @@ def Fast.ready (votes : List ConsensusVal) (F : Fast) : Bool :=
   isQuorumB ((F.inMsgs.filter fun m => isValid votes m.2).map Prod.fst)
 
 /-- Cast the vote: for the first input once the inputs of all participants are there and valid; a
-blank vote if the node has the valid inputs of a quorum and its support has come back to it, or if it has the TRO
-output of round `0`. -/
+blank vote if the node has the valid inputs of a quorum and its support has come back to it (or it has
+an input from every participant, so that no other input can be recorded), or if it has the TRO output
+of round `0`. -/
 def Fast.castVote (nid : ℕ) (votes : List ConsensusVal) (tro : Bool) (F : Fast) : Fast × List ByteString :=
   match F.vote with
   | some _ => (F, [])
@@ -1472,7 +1473,8 @@ def Fast.castVote (nid : ℕ) (votes : List ConsensusVal) (tro : Bool) (F : Fast
     if tro then ({ F with vote := some none }, [encodeVote none])
     else if decide (c.length = participants.length) then
       ({ F with vote := some (c.head?.map Prod.snd) }, [encodeVote (c.head?.map Prod.snd)])
-    else if F.ready votes && !F.supSent.isEmpty && F.flushed nid then
+    else if F.ready votes && !F.supSent.isEmpty &&
+        (F.flushed nid || decide (F.inMsgs.length = participants.length)) then
       match c.head? with
       | some m =>
         ({ F with vote := some none, grp := { F.grp with ballot := some (c.map Prod.fst, m.2) } },
