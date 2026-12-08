@@ -1002,21 +1002,13 @@ theorem doSend_spec (nid : ℕ) (st : J.icgM.State) :
     induction l with
     | nil => exact fun _ => rfl
     | cons o l ih => exact fun y => (ih _).trans rfl
-  have hg : ∀ (l : List (RbcId × ByteString)) (y : (J.withIcg impl).NodeState),
-      (l.foldl (fun s o => (J.withIcg impl).rbcHandlePeek nid o.1 o.2 s) y).2 = y.2 := by
-    intro l
-    induction l with
-    | nil => exact fun _ => rfl
-    | cons o l ih => exact fun y => (ih _).trans rfl
   set s := J.icgM.node st nid with hs
   set r1 := (J.withIcg impl).rbcActivate nid s.1
   set r2 := (J.withIcg impl).rbcBroadcast nid r1.1
   set p := s.2.prepare nid r1.2 r2.2
   set o := p.1.collectOutputs
-  set y := o.2.foldl (fun s o => (J.withIcg impl).rbcHandleDeliver nid o.1 o.2 s)
-    ((MvaImplWithRBC.readyPairs p.2).foldl (fun s o => (J.withIcg impl).rbcHandlePeek nid o.1 o.2 s) r2.1)
-    with hy'
-  have hy : y.2 = s.1.2 := (hf _ _).trans ((hg _ _).trans rfl)
+  set y := o.2.foldl (fun s o => (J.withIcg impl).rbcHandleDeliver nid o.1 o.2 s) r2.1 with hy'
+  have hy : y.2 = s.1.2 := (hf _ _).trans rfl
   have hsend : (J.withIcg impl).send nid y = J.icgSend impl nid (y.1, s.1.2) := by
     rw [← hy]
   have hnode : J.icgM.node (J.icgM.doSend nid st) nid =

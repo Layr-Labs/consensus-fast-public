@@ -502,28 +502,6 @@ theorem decideAll_fields (s : Node) :
       rcases decideRound_eq a t with e | ⟨d, e⟩ <;> rw [e] <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
   exact key _ s
 
-omit [ConsensusParticipant] [ConsensusCommittee] in
-variable [ConsensusValSerial] in
-/-- Recording a lock only changes the locks of the fast choice. -/
-theorem recvLock_fast (i : RbcId) (p : ByteString) (s : Node) :
-    ∃ L, (s.recvLock i p).fast = { s.fast with locks := L } := by
-  unfold Node.recvLock
-  split_ifs
-  · split
-    · exact ⟨_, rfl⟩
-    · exact ⟨s.fast.locks, rfl⟩
-  · exact ⟨s.fast.locks, rfl⟩
-
-omit [ConsensusParticipant] [ConsensusCommittee] in
-variable [ConsensusValSerial] in
-theorem recvLock_eq (i : RbcId) (p : ByteString) (s : Node) :
-    s.recvLock i p = { s with
-      actRound := s.actRound, actMsgs := s.actMsgs, fast := (s.recvLock i p).fast } := by
-  unfold Node.recvLock
-  split_ifs
-  · split <;> rfl
-  · rfl
-
 omit [ConsensusCommittee] in
 variable [ConsensusValSerial] in
 /-- Handling a message only records `Activated` messages and messages of the fast choice. -/
@@ -603,7 +581,6 @@ theorem handleMsg_inMsgs {msg : Message} {s : Node} {e : ℕ × ConsensusVal}
       · rw [Fast.recvVote_inMsgs] at h
         exact .inl h
       · exact .inl h
-    · split at h <;> exact .inl h
     · exact .inl h
 
 omit [ConsensusCommittee] in
@@ -634,68 +611,7 @@ theorem handleMsg_voteMsgs {msg : Message} {s : Node} {e : ℕ × Option Consens
         · exact .inl h
         · exact .inr (.inr ⟨_, v, rfl, hv, rfl⟩)
       · exact .inl h
-    · split at h <;> exact .inl h
     · exact .inl h
-
-omit [ConsensusCommittee] in
-variable [ConsensusValSerial] in
-/-- A choice recorded when handling a message was recorded before, or is the content of the
-message. -/
-theorem handleMsg_chMsgs {msg : Message} {s : Node} {e : ℕ × ConsensusVal}
-    (h : e ∈ (s.handleMsg msg).fast.chMsgs) :
-    e ∈ s.fast.chMsgs ∨
-      ∃ q, msg = (e.1, 0 :: 5 :: q) ∧ ConsensusValSerial.decode q = some e.2 := by
-  obtain ⟨src, p⟩ := msg
-  unfold Node.handleMsg at h
-  split at h
-  · exact .inl h
-  · simp only [Fast.recv] at h
-    split at h
-    · split at h
-      · unfold Fast.recvInput at h
-        split_ifs at h <;> exact .inl h
-      · exact .inl h
-    · exact .inl h
-    · unfold Fast.recvVote at h
-      split_ifs at h <;> exact .inl h
-    · split at h
-      · unfold Fast.recvVote at h
-        split_ifs at h <;> exact .inl h
-      · exact .inl h
-    · split at h
-      · next v hv =>
-        rcases List.mem_cons.1 h with h | h
-        · rw [h]
-          exact .inr ⟨_, rfl, hv⟩
-        · exact .inl h
-      · exact .inl h
-    · exact .inl h
-
-omit [ConsensusCommittee] in
-variable [ConsensusValSerial] in
-theorem handleMsg_chMsgs_mono {msg : Message} {s : Node} {e : ℕ × ConsensusVal}
-    (h : e ∈ s.fast.chMsgs) : e ∈ (s.handleMsg msg).fast.chMsgs := by
-  obtain ⟨src, p⟩ := msg
-  unfold Node.handleMsg
-  split
-  · exact h
-  · simp only [Fast.recv]
-    split
-    · split
-      · unfold Fast.recvInput
-        split_ifs <;> exact h
-      · exact h
-    · exact h
-    · unfold Fast.recvVote
-      split_ifs <;> exact h
-    · split
-      · unfold Fast.recvVote
-        split_ifs <;> exact h
-      · exact h
-    · split
-      · exact List.mem_cons_of_mem _ h
-      · exact h
-    · exact h
 
 omit [ConsensusCommittee] in
 variable [ConsensusValSerial] in
@@ -721,7 +637,6 @@ theorem handleMsg_fast (msg : Message) (s : Node) :
     · split
       · exact ⟨(hV _ _ _).1, (hV _ _ _).2, Fast.recvVote_subset _ _ _⟩
       · exact ⟨rfl, rfl, List.Subset.refl _⟩
-    · split <;> exact ⟨rfl, rfl, List.Subset.refl _⟩
     · exact ⟨rfl, rfl, List.Subset.refl _⟩
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
@@ -834,14 +749,6 @@ theorem _root_.Das.Fast.sendSupport_fields (nid : ℕ) (votes : List ConsensusVa
   split_ifs <;> rfl
 
 variable [ConsensusValSerial] in
-theorem _root_.Das.Fast.sendChoice_fields (b : Bool) (F : Fast) :
-    (F.sendChoice b).1 = { F with chSent := (F.sendChoice b).1.chSent } := by
-  unfold Fast.sendChoice
-  split
-  · split_ifs <;> rfl
-  · rfl
-
-variable [ConsensusValSerial] in
 theorem _root_.Das.Fast.castVote_fields (nid : ℕ) (votes : List ConsensusVal) (tro : Bool)
     (F : Fast) :
     (F.castVote nid votes tro).1 = { F with vote := (F.castVote nid votes tro).1.vote } := by
@@ -938,6 +845,462 @@ theorem _root_.Das.Fast.mem_castVote {nid : ℕ} {votes : List ConsensusVal} {tr
     · simp at h
 
 variable [ConsensusValSerial] in
+/-- Handling a message changes the state of the lock only by `Lock.recv`. -/
+theorem handleMsg_lock (msg : Message) (s : Node) :
+    (s.handleMsg msg).fast.lock = s.fast.lock ∨
+      (s.handleMsg msg).fast.lock = s.fast.lock.recv msg.1 msg.2 := by
+  have hV : ∀ (src : ℕ) (o : Option ConsensusVal) (F : Fast),
+      (F.recvVote src o).lock = F.lock := fun src o F => by
+    unfold Fast.recvVote
+    split_ifs <;> rfl
+  unfold Node.handleMsg
+  split
+  · exact .inl rfl
+  · simp only [Fast.recv]
+    split
+    · split
+      · unfold Fast.recvInput
+        split_ifs <;> exact .inl rfl
+      · exact .inl rfl
+    · exact .inl rfl
+    · exact .inl (hV _ _ _)
+    · split
+      · exact .inl (hV _ _ _)
+      · exact .inl rfl
+    · exact .inr rfl
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+/-- A message only adds to the recorded candidates and marks. -/
+theorem _root_.Das.Lock.recv_fields (src : ℕ) (p : ByteString) (L : Lock) :
+    (L.recv src p).cand = L.cand ∧ (L.recv src p).mark = L.mark ∧
+      (L.recv src p).value = L.value ∧ L.candMsgs ⊆ (L.recv src p).candMsgs ∧
+      L.markMsgs ⊆ (L.recv src p).markMsgs := by
+  have hC : ∀ v, (L.recvCand src v).cand = L.cand ∧ (L.recvCand src v).mark = L.mark ∧
+      (L.recvCand src v).value = L.value ∧ L.candMsgs ⊆ (L.recvCand src v).candMsgs ∧
+      L.markMsgs ⊆ (L.recvCand src v).markMsgs := fun v => by
+    unfold Lock.recvCand
+    split_ifs
+    · exact ⟨rfl, rfl, rfl, List.Subset.refl _, List.Subset.refl _⟩
+    · exact ⟨rfl, rfl, rfl, List.subset_append_left _ _, List.Subset.refl _⟩
+  have hM : ∀ o, (L.recvMark src o).cand = L.cand ∧ (L.recvMark src o).mark = L.mark ∧
+      (L.recvMark src o).value = L.value ∧ L.candMsgs ⊆ (L.recvMark src o).candMsgs ∧
+      L.markMsgs ⊆ (L.recvMark src o).markMsgs := fun o => by
+    unfold Lock.recvMark
+    split_ifs
+    · exact ⟨rfl, rfl, rfl, List.Subset.refl _, List.Subset.refl _⟩
+    · exact ⟨rfl, rfl, rfl, List.Subset.refl _, List.subset_append_left _ _⟩
+  have h0 : L.cand = L.cand ∧ L.mark = L.mark ∧ L.value = L.value ∧ L.candMsgs ⊆ L.candMsgs ∧
+      L.markMsgs ⊆ L.markMsgs := ⟨rfl, rfl, rfl, List.Subset.refl _, List.Subset.refl _⟩
+  unfold Lock.recv
+  split
+  · split
+    · exact hC _
+    · exact h0
+  · exact hM _
+  · split
+    · exact hM _
+    · exact h0
+  · exact h0
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+theorem _root_.Das.Lock.recv_candMsgs {src : ℕ} {p : ByteString} {L : Lock} {e : ℕ × ConsensusVal}
+    (h : e ∈ (L.recv src p).candMsgs) :
+    e ∈ L.candMsgs ∨ ∃ q, src = e.1 ∧ p = 0 :: 5 :: q ∧ ConsensusValSerial.decode q = some e.2 := by
+  have hM : ∀ o, (L.recvMark src o).candMsgs = L.candMsgs := fun o => by
+    unfold Lock.recvMark
+    split_ifs <;> rfl
+  unfold Lock.recv at h
+  split at h
+  · split at h
+    · next v hv =>
+      unfold Lock.recvCand at h
+      split_ifs at h
+      · exact .inl h
+      · rcases List.mem_append.1 h with h | h
+        · exact .inl h
+        · rw [List.mem_singleton.1 h]
+          exact .inr ⟨_, rfl, rfl, hv⟩
+    · exact .inl h
+  · rw [hM] at h
+    exact .inl h
+  · split at h
+    · rw [hM] at h
+      exact .inl h
+    · exact .inl h
+  · exact .inl h
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+theorem _root_.Das.Lock.recv_markMsgs {src : ℕ} {p : ByteString} {L : Lock}
+    {e : ℕ × Option ConsensusVal} (h : e ∈ (L.recv src p).markMsgs) :
+    e ∈ L.markMsgs ∨ (src = e.1 ∧ p = [0, 6] ∧ e.2 = none) ∨
+      ∃ q v, src = e.1 ∧ p = 0 :: 7 :: q ∧ ConsensusValSerial.decode q = some v ∧ e.2 = some v := by
+  have hC : ∀ v, (L.recvCand src v).markMsgs = L.markMsgs := fun v => by
+    unfold Lock.recvCand
+    split_ifs <;> rfl
+  have hM : ∀ o, e ∈ (L.recvMark src o).markMsgs → e ∈ L.markMsgs ∨ e = (src, o) := fun o h => by
+    unfold Lock.recvMark at h
+    split_ifs at h
+    · exact .inl h
+    · exact (List.mem_append.1 h).imp id List.mem_singleton.1
+  unfold Lock.recv at h
+  split at h
+  · split at h
+    · rw [hC] at h
+      exact .inl h
+    · exact .inl h
+  · rcases hM _ h with h | rfl
+    · exact .inl h
+    · exact .inr (.inl ⟨rfl, rfl, rfl⟩)
+  · split at h
+    · next v hv =>
+      rcases hM _ h with h | rfl
+      · exact .inl h
+      · exact .inr (.inr ⟨_, v, rfl, rfl, hv, rfl⟩)
+    · exact .inl h
+  · exact .inl h
+
+omit [ConsensusCommittee] in
+theorem _root_.Das.Lock.mem_cands {L : Lock} {p : ConsensusVal → Bool} {n : ℕ} :
+    n ∈ L.cands p ↔ n ∈ participants ∧ ∃ v, (n, v) ∈ L.candMsgs ∧ p v = true := by
+  simp only [Lock.cands, List.mem_filter, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq]
+  refine and_congr_right fun _ => ⟨?_, ?_⟩
+  · rintro ⟨⟨a, o⟩, h1, rfl, h2⟩
+    exact ⟨o, h1, h2⟩
+  · rintro ⟨o, h1, h2⟩
+    exact ⟨_, h1, rfl, h2⟩
+
+omit [ConsensusCommittee] in
+theorem _root_.Das.Lock.mem_marks {L : Lock} {p : Option ConsensusVal → Bool} {n : ℕ} :
+    n ∈ L.marks p ↔ n ∈ participants ∧ ∃ o, (n, o) ∈ L.markMsgs ∧ p o = true := by
+  simp only [Lock.marks, List.mem_filter, List.any_eq_true, Bool.and_eq_true, decide_eq_true_eq]
+  refine and_congr_right fun _ => ⟨?_, ?_⟩
+  · rintro ⟨⟨a, o⟩, h1, rfl, h2⟩
+    exact ⟨o, h1, h2⟩
+  · rintro ⟨o, h1, h2⟩
+    exact ⟨_, h1, rfl, h2⟩
+
+/-- The participants known to have the candidate `v`. -/
+abbrev _root_.Das.Lock.For [ConsensusValSerial] (L : Lock) (v : ConsensusVal) : List ℕ :=
+  L.cands fun w => isVoteFor v (some w)
+
+/-- The participants known to have marked `v`. -/
+abbrev _root_.Das.Lock.Marked [ConsensusValSerial] (L : Lock) (v : ConsensusVal) : List ℕ :=
+  L.marks (isVoteFor v)
+
+/-- The participants known to have marked another value than `v`, or none. -/
+abbrev _root_.Das.Lock.Against [ConsensusValSerial] (L : Lock) (v : ConsensusVal) : List ℕ :=
+  L.marks fun o => !isVoteFor v o
+
+omit [ConsensusCommittee] in
+theorem _root_.Das.Lock.cands_mono {L L' : Lock} (h : L.candMsgs ⊆ L'.candMsgs)
+    (p : ConsensusVal → Bool) : L.cands p ⊆ L'.cands p := fun _ hn =>
+  have ⟨h1, v, h2, h3⟩ := Lock.mem_cands.1 hn
+  Lock.mem_cands.2 ⟨h1, v, h h2, h3⟩
+
+omit [ConsensusCommittee] in
+theorem _root_.Das.Lock.marks_mono {L L' : Lock} (h : L.markMsgs ⊆ L'.markMsgs)
+    (p : Option ConsensusVal → Bool) : L.marks p ⊆ L'.marks p := fun _ hn =>
+  have ⟨h1, v, h2, h3⟩ := Lock.mem_marks.1 hn
+  Lock.mem_marks.2 ⟨h1, v, h h2, h3⟩
+
+variable [ConsensusValSerial] in
+theorem _root_.Das.Lock.decided_spec {L : Lock} {v : ConsensusVal} (h : L.decided = some v) :
+    IsQuorum (L.Marked v) := by
+  have h1 := List.find?_some h
+  rwa [isQuorumB_eq, decide_eq_true_iff] at h1
+
+variable [ConsensusValSerial] in
+/-- There is a quorum of marks against a value that is not open. -/
+theorem _root_.Das.Lock.against_of_not_open {L : Lock} {w : ConsensusVal}
+    (hq : isQuorumB (L.marks fun _ => true) = true) (h : w ∉ L.open) : IsQuorum (L.Against w) := by
+  rw [isQuorumB_eq, decide_eq_true_iff] at hq
+  by_cases hw : w ∈ L.markMsgs.filterMap Prod.snd
+  · by_contra hc
+    refine h (List.mem_filter.2 ⟨hw, ?_⟩)
+    rw [isQuorumB_eq, decide_eq_false hc]
+    rfl
+  · refine is_quorum_superset hq fun n hn => ?_
+    obtain ⟨h1, o, h2, -⟩ := Lock.mem_marks.1 hn
+    refine Lock.mem_marks.2 ⟨h1, o, h2, ?_⟩
+    rw [Bool.not_eq_true', Bool.eq_false_iff]
+    intro hv
+    rw [isVoteFor_iff] at hv
+    exact hw (List.mem_filterMap.2 ⟨_, h2, hv⟩)
+
+variable [ConsensusValSerial] in
+/-- A node locks the value it has marked, or its candidate or that of a weak quorum if there is a
+quorum of marks against each other value. -/
+theorem _root_.Das.Lock.choice_spec {L : Lock} {u : ConsensusVal} (h : L.choice = some u) :
+    L.mark = some (some u) ∨ ((L.cand = some u ∨ IsWeakQuorum (L.For u)) ∧
+      ∀ w, w ≠ u → IsQuorum (L.Against w)) := by
+  unfold Lock.choice at h
+  split at h
+  · cases h
+  · next v hv =>
+    cases h
+    exact .inl hv
+  · split_ifs at h with hq
+    split at h
+    · next ho =>
+      exact .inr ⟨.inl h, fun w _ => Lock.against_of_not_open hq (by rw [ho]; simp)⟩
+    · next u' l ho =>
+      split_ifs at h with hc
+      cases h
+      rw [Bool.and_eq_true, isWeakQuorumB_eq, decide_eq_true_iff, List.all_eq_true] at hc
+      refine .inr ⟨.inr hc.2, fun w hw => Lock.against_of_not_open hq ?_⟩
+      rw [ho]
+      intro hm
+      rcases List.mem_cons.1 hm with rfl | hm
+      · exact hw rfl
+      · exact hw (Option.some.inj (isVoteFor_iff.1 (hc.1 w hm)))
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+theorem _root_.Das.Lock.sendCand_fields (o : Option ConsensusVal) (L : Lock) :
+    (L.sendCand o).1 = { L with cand := (L.sendCand o).1.cand } := by
+  unfold Lock.sendCand
+  split <;> rfl
+
+variable [ConsensusValSerial] in
+theorem _root_.Das.Lock.sendMark_fields (tro : Bool) (L : Lock) :
+    (L.sendMark tro).1 = { L with mark := (L.sendMark tro).1.mark } := by
+  unfold Lock.sendMark
+  split
+  · rfl
+  · split
+    · rfl
+    · split_ifs <;> rfl
+
+variable [ConsensusValSerial] in
+theorem _root_.Das.Lock.close_fields (L : Lock) : L.close = { L with value := L.close.value } := by
+  unfold Lock.close
+  split <;> rfl
+
+variable [ConsensusValSerial] in
+/-- The state of the lock after a send. -/
+theorem _root_.Das.Lock.send_fields (o : Option ConsensusVal) (tro : Bool) (L : Lock) :
+    (L.send o tro).1.candMsgs = L.candMsgs ∧ (L.send o tro).1.markMsgs = L.markMsgs ∧
+      (L.send o tro).1.cand = (L.sendCand o).1.cand ∧
+      (L.send o tro).1.mark = ((L.sendCand o).1.sendMark tro).1.mark := by
+  unfold Lock.send
+  dsimp only
+  rw [Lock.close_fields]
+  dsimp only
+  rw [Lock.sendMark_fields]
+  dsimp only
+  rw [Lock.sendCand_fields]
+  exact ⟨rfl, rfl, rfl, rfl⟩
+
+variable [ConsensusValSerial] in
+theorem _root_.Das.Lock.send_cand {o : Option ConsensusVal} {tro : Bool} {L : Lock}
+    {v : ConsensusVal} (h : (L.send o tro).1.cand = some v) :
+    L.cand = some v ∨ (L.cand = none ∧ o = some v) := by
+  rw [(Lock.send_fields o tro L).2.2.1] at h
+  unfold Lock.sendCand at h
+  split at h
+  · next h0 => exact .inr ⟨h0, h⟩
+  · exact .inl h
+
+variable [ConsensusValSerial] in
+theorem _root_.Das.Lock.send_cand_mono {o : Option ConsensusVal} {tro : Bool} {L : Lock}
+    {v : ConsensusVal} (h : L.cand = some v) : (L.send o tro).1.cand = some v := by
+  rw [(Lock.send_fields o tro L).2.2.1]
+  unfold Lock.sendCand
+  rw [h]
+  exact h
+
+variable [ConsensusValSerial] in
+theorem _root_.Das.Lock.send_mark {o : Option ConsensusVal} {tro : Bool} {L : Lock}
+    {v : ConsensusVal} (h : (L.send o tro).1.mark = some (some v)) :
+    L.mark = some (some v) ∨ IsQuorum (L.For v) := by
+  rw [(Lock.send_fields o tro L).2.2.2] at h
+  rw [Lock.sendCand_fields] at h
+  unfold Lock.sendMark at h
+  dsimp only at h
+  split at h
+  · exact .inl h
+  · next h0 =>
+    split at h
+    · next w hw =>
+      cases h
+      have h1 := List.find?_some hw
+      rw [isQuorumB_eq, decide_eq_true_iff] at h1
+      exact .inr h1
+    · split_ifs at h
+      · cases h
+      · exact .inl h
+
+variable [ConsensusValSerial] in
+theorem _root_.Das.Lock.send_mark_mono {o : Option ConsensusVal} {tro : Bool} {L : Lock}
+    {m : Option ConsensusVal} (h : L.mark = some m) : (L.send o tro).1.mark = some m := by
+  rw [(Lock.send_fields o tro L).2.2.2, Lock.sendCand_fields]
+  unfold Lock.sendMark
+  dsimp only
+  rw [h]
+
+variable [ConsensusValSerial] in
+/-- A newly locked value is given by `Lock.choice`, in the state after the send. -/
+theorem _root_.Das.Lock.send_value {o : Option ConsensusVal} {tro : Bool} {L : Lock}
+    {u : ConsensusVal} (h : (L.send o tro).1.value = some u) :
+    L.value = some u ∨ (L.send o tro).1.choice = some u := by
+  have h1 : ((L.sendCand o).1.sendMark tro).1.value = L.value := by
+    rw [Lock.sendMark_fields, Lock.sendCand_fields]
+  have h2 : ∀ L' : Lock, L'.close.choice = L'.choice := fun L' => by
+    rw [Lock.close_fields]
+    rfl
+  refine Or.imp id (fun h => (h2 _).trans h) ?_
+  change ((L.sendCand o).1.sendMark tro).1.close.value = some u at h
+  unfold Lock.close at h
+  split at h
+  · rw [h1] at h
+    exact .inl h
+  · exact .inr h
+
+variable [ConsensusValSerial] in
+theorem _root_.Das.Lock.send_value_mono {o : Option ConsensusVal} {tro : Bool} {L : Lock}
+    {u : ConsensusVal} (h : L.value = some u) : (L.send o tro).1.value = some u := by
+  have h1 : ((L.sendCand o).1.sendMark tro).1.value = some u := by
+    rw [Lock.sendMark_fields, Lock.sendCand_fields]
+    exact h
+  unfold Lock.send Lock.close
+  dsimp only
+  rw [h1]
+  exact h1
+
+variable [ConsensusValSerial] in
+/-- The messages of the lock. -/
+theorem _root_.Das.Lock.mem_send {o : Option ConsensusVal} {tro : Bool} {L : Lock} {p : ByteString}
+    (h : p ∈ (L.send o tro).2) : (∃ v, (L.send o tro).1.cand = some v ∧ p = encodeCand v) ∨
+      ∃ m, (L.send o tro).1.mark = some m ∧ p = encodeMark m := by
+  rw [(Lock.send_fields o tro L).2.2.1, (Lock.send_fields o tro L).2.2.2]
+  rcases List.mem_append.1 h with h | h
+  · left
+    unfold Lock.sendCand at h ⊢
+    split at h
+    · exact ⟨_, rfl, List.mem_singleton.1 h⟩
+    · simp at h
+  · right
+    generalize (L.sendCand o).1 = L' at h ⊢
+    unfold Lock.sendMark at h ⊢
+    split at h
+    · simp at h
+    · split at h
+      · exact ⟨_, rfl, List.mem_singleton.1 h⟩
+      · split_ifs at h ⊢
+        · exact ⟨_, rfl, List.mem_singleton.1 h⟩
+        · simp at h
+
+variable [ConsensusValSerial] in
+/-- A new candidate and a new mark are sent. -/
+theorem _root_.Das.Lock.send_new {o : Option ConsensusVal} {tro : Bool} {L : Lock} :
+    (∀ v, (L.send o tro).1.cand = some v → L.cand = some v ∨ encodeCand v ∈ (L.send o tro).2) ∧
+    ∀ m, (L.send o tro).1.mark = some m → L.mark = some m ∨ encodeMark m ∈ (L.send o tro).2 := by
+  refine ⟨fun v h => ?_, fun m h => ?_⟩
+  · rw [(Lock.send_fields o tro L).2.2.1] at h
+    refine Or.imp id (fun h => List.mem_append_left _ h) ?_
+    unfold Lock.sendCand at h ⊢
+    split at h
+    · cases h
+      exact .inr (List.mem_singleton_self _)
+    · exact .inl h
+  · rw [(Lock.send_fields o tro L).2.2.2] at h
+    have h0 : (L.sendCand o).1.mark = L.mark := by rw [Lock.sendCand_fields]
+    rw [← h0]
+    refine Or.imp id (fun h => List.mem_append_right _ h) ?_
+    generalize (L.sendCand o).1 = L' at h ⊢
+    unfold Lock.sendMark at h ⊢
+    split at h
+    · exact .inl h
+    · split at h
+      · cases h
+        exact .inr (List.mem_singleton_self _)
+      · split_ifs at h ⊢
+        · cases h
+          exact .inr (List.mem_singleton_self _)
+        · exact .inl h
+
+variable [ConsensusValSerial] in
+theorem _root_.Das.Lock.send_cand_ne_none {o : Option ConsensusVal} {tro : Bool} {L : Lock}
+    (h : o ≠ none) : (L.send o tro).1.cand ≠ none := by
+  rw [(Lock.send_fields o tro L).2.2.1]
+  obtain ⟨v, rfl⟩ := Option.ne_none_iff_exists'.1 h
+  unfold Lock.sendCand
+  cases hc : L.cand with
+  | none => simp
+  | some w => simp [hc]
+
+variable [ConsensusValSerial] in
+/-- A node with the TRO output of round `0` and the candidates of a quorum sends a mark. -/
+theorem _root_.Das.Lock.send_mark_ne_none {o : Option ConsensusVal} {L : Lock}
+    (h : IsQuorum (L.cands fun _ => true)) : (L.send o true).1.mark ≠ none := by
+  rw [(Lock.send_fields o true L).2.2.2, Lock.sendCand_fields]
+  unfold Lock.sendMark
+  split
+  · next h0 =>
+    rw [h0]
+    simp
+  · split
+    · simp
+    · rw [if_pos]
+      · simp
+      · rw [Bool.true_and, isQuorumB_eq, decide_eq_true_iff]
+        exact h
+
+variable [ConsensusValSerial] in
+theorem _root_.Das.Lock.send_value_ne_none {o : Option ConsensusVal} {tro : Bool} {L : Lock}
+    (h : (L.send o tro).1.choice ≠ none) : (L.send o tro).1.value ≠ none := by
+  have h2 : ∀ L' : Lock, L'.close.choice = L'.choice := fun L' => by
+    rw [Lock.close_fields]
+    rfl
+  change ((L.sendCand o).1.sendMark tro).1.close.value ≠ none
+  replace h : ((L.sendCand o).1.sendMark tro).1.choice ≠ none := fun h0 => h ((h2 _).trans h0)
+  unfold Lock.close
+  split
+  · next h0 =>
+    rw [h0]
+    simp
+  · exact h
+
+omit [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+/-- Handling a candidate or a mark of `src` leaves one recorded. -/
+theorem handleMsg_lock_rec (src : ℕ) (s : Node) :
+    (∀ v, ∃ w, (src, w) ∈ (s.handleMsg (src, encodeCand v)).fast.lock.candMsgs) ∧
+    ∀ o, ∃ w, (src, w) ∈ (s.handleMsg (src, encodeMark o)).fast.lock.markMsgs := by
+  have hC : ∀ v (L : Lock), ∃ w, (src, w) ∈ (L.recvCand src v).candMsgs := fun v L => by
+    unfold Lock.recvCand
+    split_ifs with h
+    · rw [inNats_iff] at h
+      obtain ⟨⟨a, w⟩, h1, rfl⟩ := List.mem_map.1 h
+      exact ⟨w, h1⟩
+    · exact ⟨v, List.mem_append_right _ (List.mem_singleton_self _)⟩
+  have hM : ∀ o (L : Lock), ∃ w, (src, w) ∈ (L.recvMark src o).markMsgs := fun o L => by
+    unfold Lock.recvMark
+    split_ifs with h
+    · rw [inNats_iff] at h
+      obtain ⟨⟨a, w⟩, h1, rfl⟩ := List.mem_map.1 h
+      exact ⟨w, h1⟩
+    · exact ⟨o, List.mem_append_right _ (List.mem_singleton_self _)⟩
+  refine ⟨fun v => ?_, fun o => ?_⟩
+  · have h1 : decodeActivated (encodeCand v) = none := by
+      simp [encodeCand, decodeActivated, Serialize.decodeNat]
+    have h2 : (s.handleMsg (src, encodeCand v)).fast.lock = s.fast.lock.recvCand src v := by
+      simp only [Node.handleMsg, h1]
+      simp [encodeCand, Fast.recv, Lock.recv, ConsensusValSerial.decode_encode]
+    rw [h2]
+    exact hC v _
+  · have h1 : decodeActivated (encodeMark o) = none := by
+      cases o <;> simp [encodeMark, decodeActivated, Serialize.decodeNat]
+    have h2 : (s.handleMsg (src, encodeMark o)).fast.lock = s.fast.lock.recvMark src o := by
+      simp only [Node.handleMsg, h1]
+      cases o <;> simp [encodeMark, Fast.recv, Lock.recv, ConsensusValSerial.decode_encode]
+    rw [h2]
+    exact hM o _
+
+variable [ConsensusValSerial] in
 /-- The fast choice after a send: the recorded messages are kept, the choice is that of `choose`,
 and the vote that of `castVote`. -/
 theorem fastSend_fast (nid : ℕ) (s : Node) :
@@ -948,8 +1311,6 @@ theorem fastSend_fast (nid : ℕ) (s : Node) :
       nid s.validVotes (s.troOutputs.lookup 0).isSome).1.vote := by
   unfold Node.fastSend
   dsimp only
-  rw [Fast.sendChoice_fields]
-  dsimp only
   rw [Fast.sendSupport_fields]
   refine ⟨?_, ?_, ?_, rfl⟩ <;>
   · dsimp only
@@ -959,19 +1320,23 @@ theorem fastSend_fast (nid : ℕ) (s : Node) :
     try rw [Fast.choose_fields]
 
 variable [ConsensusValSerial] in
-theorem fastSend_chMsgs (nid : ℕ) (s : Node) :
-    (s.fastSend nid).1.fast.chMsgs = s.fast.chMsgs := by
-  unfold Node.fastSend
-  dsimp only
-  rw [Fast.sendChoice_fields]
-  dsimp only
-  rw [Fast.sendSupport_fields]
-  dsimp only
-  rw [Fast.castVote_fields]
-  dsimp only
-  rw [Fast.sendInput_fields]
-  dsimp only
-  rw [Fast.choose_fields]
+/-- The lock after a send. -/
+theorem fastSend_lock (nid : ℕ) (s : Node) :
+    (s.fastSend nid).1.fast.lock = (s.fast.lock.send (s.fastSend nid).1.candInput
+      (s.troOutputs.lookup 0).isSome).1 ∧
+    (s.fast.lock.send (s.fastSend nid).1.candInput (s.troOutputs.lookup 0).isSome).2 ⊆
+      (s.fastSend nid).2 := by
+  have h : ((((s.fast.choose s.validVotes).sendInput s.proposal).1.castVote nid s.validVotes
+      (s.troOutputs.lookup 0).isSome).1.sendSupport nid s.validVotes).1.lock = s.fast.lock := by
+    rw [Fast.sendSupport_fields]
+    dsimp only
+    rw [Fast.castVote_fields]
+    dsimp only
+    rw [Fast.sendInput_fields]
+    dsimp only
+    rw [Fast.choose_fields]
+  rw [← h]
+  exact ⟨rfl, List.subset_append_right _ _⟩
 
 variable [ConsensusValSerial] in
 theorem fastSend_pick {nid : ℕ} {s : Node} {v : ConsensusVal}
@@ -1004,6 +1369,32 @@ theorem fastSend_vote {nid : ℕ} {s : Node} {v : ConsensusVal}
   exact h1.imp id fun h => ⟨h.1, by simpa using h.2.1, h.2.2⟩
 
 variable [ConsensusValSerial] in
+/-- A node with the TRO output of round `0` votes. -/
+theorem fastSend_vote_tro {nid : ℕ} {s : Node} (h : (s.troOutputs.lookup 0).isSome = true) :
+    (s.fastSend nid).1.fast.vote ≠ none := by
+  rw [(fastSend_fast nid s).2.2.2, h]
+  unfold Fast.castVote
+  split
+  · next h0 =>
+    rw [h0]
+    simp
+  · simp
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+/-- Where a candidate comes from: the choice of the node, its vote, or its TRO output if it has not
+voted for a value. -/
+theorem candInput_spec {s : Node} {v : ConsensusVal} (h : s.candInput = some v) :
+    s.fast.pick = some v ∨ s.fast.vote = some (some v) ∨
+      ((∀ w, s.fast.vote ≠ some (some w)) ∧ s.troInput 0 = some v) := by
+  unfold candInput at h
+  split at h
+  · next h0 => exact .inl (h0.trans h)
+  · next w _ hw =>
+    obtain ⟨-, -, rfl⟩ := Option.map_eq_some_iff.1 h
+    exact .inr (.inl hw)
+  · next hne => exact .inr (.inr ⟨fun w hw => hne w hw, h⟩)
+
+variable [ConsensusValSerial] in
 theorem fastSend_vote_mono {nid : ℕ} {s : Node} {o : Option ConsensusVal}
     (h : s.fast.vote = some o) : (s.fastSend nid).1.fast.vote = some o :=
   (fastSend_fast nid s).2.2.2.trans
@@ -1012,26 +1403,14 @@ theorem fastSend_vote_mono {nid : ℕ} {s : Node} {o : Option ConsensusVal}
 variable [ConsensusValSerial] in
 /-- The messages of the fast choice. -/
 theorem mem_fastSend {nid : ℕ} {s : Node} {p : ByteString} (h : p ∈ (s.fastSend nid).2) :
-    (∃ v, s.proposal = some v ∧ p = encodeInput v) ∨ (∃ l, p = encodeSupport l) ∨
-      (∃ o, (s.fastSend nid).1.fast.vote = some o ∧ p = encodeVote o) ∨
-      ∃ v, (s.fastSend nid).1.fast.pick = some v ∧ s.troOutputs.lookup 0 = none ∧
-        p = encodeChoice v := by
+    ((∃ v, s.proposal = some v ∧ p = encodeInput v) ∨ (∃ l, p = encodeSupport l) ∨
+      ∃ o, (s.fastSend nid).1.fast.vote = some o ∧ p = encodeVote o) ∨
+      (∃ v, (s.fastSend nid).1.fast.lock.cand = some v ∧ p = encodeCand v) ∨
+      ∃ o, (s.fastSend nid).1.fast.lock.mark = some o ∧ p = encodeMark o := by
   rcases List.mem_append.1 h with h | h
   swap
-  · refine .inr (.inr (.inr ?_))
-    have hp : (s.fastSend nid).1.fast.pick = _ := congrArg Fast.pick (Fast.sendChoice_fields _ _)
-    revert h hp
-    unfold Fast.sendChoice
-    split
-    · next v _ hv =>
-      split_ifs with ht
-      · intro h hp
-        refine ⟨v, hp.trans hv, ?_, List.mem_singleton.1 h⟩
-        simpa using ht
-      · intro h
-        simp at h
-    · intro h
-      simp at h
+  · exact .inr (Lock.mem_send h)
+  left
   rcases List.mem_append.1 h with h | h
   · rcases List.mem_append.1 h with h | h
     · unfold Fast.sendInput at h
@@ -1040,7 +1419,7 @@ theorem mem_fastSend {nid : ℕ} {s : Node} {p : ByteString} (h : p ∈ (s.fastS
         exact .inl ⟨v, hv, List.mem_singleton.1 h⟩
       · simp at h
     · obtain ⟨o, h1, h2⟩ := Fast.mem_castVote h
-      exact .inr (.inr (.inl ⟨o, (fastSend_fast nid s).2.2.2.trans h1, h2⟩))
+      exact .inr (.inr ⟨o, (fastSend_fast nid s).2.2.2.trans h1, h2⟩)
   · unfold Fast.sendSupport at h
     dsimp only at h
     split_ifs at h
@@ -1227,9 +1606,7 @@ inductive StepCases (st st' : (impl f).State) : Prop
       (∀ n, n ≠ nid → (impl f).node st' n = (impl f).node st n) →
       st'.1.2 = st.1.2 → st'.2 = st.2 → ((impl f).node st nid).actMsgs ⊆ ms →
       ((ms = ((impl f).node st nid).actMsgs ∧ F = (((impl f).node st nid).fastSend nid).1.fast) ∨
-        (∃ msg ∈ st.1.1.sent, (impl f).node st' nid = ((impl f).node st nid).handleMsg msg) ∨
-        (ms = ((impl f).node st nid).actMsgs ∧ ∃ i p, st.1.2.valueOf i = some p ∧
-          (impl f).node st' nid = ((impl f).node st nid).recvLock i p)) →
+        ∃ msg ∈ st.1.1.sent, (impl f).node st' nid = ((impl f).node st nid).handleMsg msg) →
       (a = ((impl f).node st nid).actRound ∨ a = ((impl f).node st nid).targetRound) →
       StepCases st st'
   | addValidVote {nid : ℕ} (v : ConsensusVal) : nid ∈ participants → nodeIsByz nid = false →
@@ -1340,7 +1717,7 @@ theorem step_cases {st st' : (impl f).State} (h : (impl f).sem.step st st') : St
           rw [List.mem_singleton.1 he1]
           exact .act _ _ _ h1 h2 le_rfl ((hset' _ _ _).trans (Node.handleMsg_eq _ _))
             (fun n h => hset _ _ _ n h) rfl rfl (Node.handleMsg_actMsgs _ _)
-            (.inr (.inl ⟨_, h3, hset' _ _ _⟩)) (.inl rfl)
+            (.inr ⟨_, h3, hset' _ _ _⟩) (.inl rfl)
         | send h1 h2 =>
           rw [List.mem_singleton.1 he1]
           exact .act _ _ _ h1 h2 (Node.activate_eq _).2
@@ -1368,11 +1745,6 @@ theorem step_cases {st st' : (impl f).State} (h : (impl f).sem.step st st') : St
       | rbcDeliver h1 h2 h3 h4 =>
         rw [List.mem_singleton.1 he0]
         exact .rbcDeliver h1 h2 h3 h4 (hset' _ _ _) (fun n h => hset _ _ _ n h) rfl rfl
-      | rbcPeek h1 h2 h3 =>
-        rw [List.mem_singleton.1 he0]
-        exact .act _ _ _ h1 h2 le_rfl ((hset' _ _ _).trans (Node.recvLock_eq _ _ _))
-          (fun n h => hset _ _ _ n h) rfl rfl (List.Subset.refl _)
-          (.inr (.inr ⟨rfl, _, _, h3, hset' _ _ _⟩)) (.inl rfl)
       | rbcAdversary h =>
         cases h with
         | broadcastByz h1 h2 h3 =>
@@ -2346,11 +2718,6 @@ theorem decodeActivated_encodeVote (o : Option ConsensusVal) :
     decodeActivated (encodeVote o) = none := by
   cases o <;> simp [encodeVote, decodeActivated, Serialize.decodeNat]
 
-omit [ConsensusParticipant] [ConsensusCommittee] [ConsensusNodeAssump] [AsksConfig] [TroConfig] in
-theorem decodeActivated_encodeChoice (v : ConsensusVal) :
-    decodeActivated (encodeChoice v) = none := by
-  simp [encodeChoice, decodeActivated, Serialize.decodeNat]
-
 /-- The messages of `J`: a send by an honest node broadcasts `<Activated, r>` for the newly
 activated rounds, its input, its support for received inputs and its vote, and byzantine nodes send
 anything. -/
@@ -2361,8 +2728,8 @@ theorem step_sent {st st' : (impl f).State} (h : (impl f).sem.step st st') :
       (∃ v, ((impl f).node st msg.1).proposal = some v ∧ msg.2 = encodeInput v) ∨
       (∃ l, msg.2 = encodeSupport l) ∨
       (∃ o, ((impl f).node st' msg.1).fast.vote = some o ∧ msg.2 = encodeVote o) ∨
-      ∃ v, msg.2 = encodeChoice v ∧ ((impl f).node st' msg.1).fast.pick = some v ∧
-        ((impl f).node st msg.1).troOutputs.lookup 0 = none := by
+      (∃ v, ((impl f).node st' msg.1).fast.lock.cand = some v ∧ msg.2 = encodeCand v) ∨
+      ∃ o, ((impl f).node st' msg.1).fast.lock.mark = some o ∧ msg.2 = encodeMark o := by
   intro msg hm
   cases h with
   | addValidVote | propose | «return» => exact .inl hm
@@ -2395,17 +2762,17 @@ theorem step_sent {st st' : (impl f).State} (h : (impl f).sem.step st st') :
             rcases List.mem_append.1 hp with hp | hp
             · obtain ⟨r, hr, rfl⟩ := List.mem_map.1 hp
               exact .inr (.inr (.inl ⟨r, hr, rfl, hnode⟩))
-            · rcases Node.mem_fastSend hp with ⟨v, hv, rfl⟩ | ⟨l, rfl⟩ | ⟨o, ho, rfl⟩ |
-                  ⟨v, hv, ht, rfl⟩
+            · rcases Node.mem_fastSend hp with (⟨v, hv, rfl⟩ | ⟨l, rfl⟩ | ⟨o, ho, rfl⟩) |
+                ⟨v, hv, rfl⟩ | ⟨o, ho, rfl⟩
               · rw [(Node.activate_eq _).1] at hv
                 exact .inr (.inr (.inr (.inl ⟨v, hv, rfl⟩)))
               · exact .inr (.inr (.inr (.inr (.inl ⟨l, rfl⟩))))
               · refine .inr (.inr (.inr (.inr (.inr (.inl ⟨o, ?_, rfl⟩)))))
                 exact (congrArg (fun x : Node => x.fast.vote) hnode).trans ho
-              · refine .inr (.inr (.inr (.inr (.inr (.inr ⟨v, rfl, ?_, ?_⟩)))))
-                · exact (congrArg (fun x : Node => x.fast.pick) hnode).trans hv
-                · rw [(Node.activate_eq _).1] at ht
-                  exact ht
+              · refine .inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨v, ?_, rfl⟩))))))
+                exact (congrArg (fun x : Node => x.fast.lock.cand) hnode).trans hv
+              · refine .inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨o, ?_, rfl⟩))))))
+                exact (congrArg (fun x : Node => x.fast.lock.mark) hnode).trans ho
           · exact .inl hm
         | @byzSend nid _ _ h1 h2 =>
           rw [List.mem_singleton.1 he1] at hm
@@ -2471,31 +2838,28 @@ theorem step_sent_mono {st st' : (impl f).State} (h : (impl f).sem.step st st') 
 
 /-- The state of the fast choice of a node changes only by deliveries and sends. -/
 theorem step_fast {st st' : (impl f).State} (hstep : (impl f).sem.step st st') (n : ℕ) :
-    (∃ L, ((impl f).node st' n).fast = { ((impl f).node st n).fast with locks := L }) ∨
-      (n ∈ participants ∧
+    ((impl f).node st' n).fast = ((impl f).node st n).fast ∨ (n ∈ participants ∧
       (((impl f).node st' n).fast = (((impl f).node st n).fastSend n).1.fast ∨
         ∃ msg ∈ st.1.1.sent, (impl f).node st' n = ((impl f).node st n).handleMsg msg)) := by
   cases step_cases hstep with
   | stutter hn | rbcActivate _ _ hn | rbcBroadcast _ _ hn | rbcByz _ _ _ hn
   | troActivate _ _ hn | troVote _ _ hn | troPropose _ _ hn | troAdversary _ hn =>
     rw [hn]
-    exact .inl ⟨_, rfl⟩
+    exact .inl rfl
   | @act m _ _ _ h1 _ _ hn hn' _ _ _ hms =>
     by_cases e : n = m
     · subst e
-      rcases hms with ⟨-, hF⟩ | h | ⟨-, i, p, -, h⟩
+      rcases hms with ⟨-, hF⟩ | h
       · refine .inr ⟨h1, .inl ?_⟩
         rw [hn]
         exact hF
       · exact .inr ⟨h1, .inr h⟩
-      · rw [h]
-        exact .inl (Node.recvLock_fast i p _)
     · rw [hn' _ e]
-      exact .inl ⟨_, rfl⟩
+      exact .inl rfl
   | @addValidVote m _ _ _ hn hn' _ _ | @propose m _ _ _ hn hn' _ _ | @decide m _ _ hn hn' _ _
   | @«return» m _ _ _ _ hn hn' _ _ | @rbcDeliver m _ _ _ _ _ _ hn hn' _ _
   | @troDeliver m _ _ _ _ _ _ _ _ _ hn hn' _ _ =>
-    refine .inl ⟨((impl f).node st n).fast.locks, ?_⟩
+    refine .inl ?_
     by_cases e : n = m
     · subst e
       rw [hn]
@@ -2507,11 +2871,51 @@ theorem step_fast {st st' : (impl f).State} (hstep : (impl f).sem.step st st') (
       | (unfold Node.recvRbcOutput; split <;> (try split_ifs) <;> rfl)
     · rw [hn' _ e]
 
+/-- The state of the lock of a node changes only by deliveries and sends. -/
+theorem step_lock {st st' : (impl f).State} (hstep : (impl f).sem.step st st') (n : ℕ) :
+    ((impl f).node st' n).fast.lock = ((impl f).node st n).fast.lock ∨ (n ∈ participants ∧
+      ((((impl f).node st' n).fast = (((impl f).node st n).fastSend n).1.fast ∧
+        ((impl f).node st' n).fast.lock = (((impl f).node st n).fast.lock.send
+          (((impl f).node st n).fastSend n).1.candInput
+          (((impl f).node st n).troOutputs.lookup 0).isSome).1) ∨
+        ∃ msg ∈ st.1.1.sent, ((impl f).node st' n).fast.lock =
+          ((impl f).node st n).fast.lock.recv msg.1 msg.2)) := by
+  rcases step_fast hstep n with e1 | ⟨hn, e1 | ⟨msg, hm, e1⟩⟩
+  · rw [e1]
+    exact .inl rfl
+  · refine .inr ⟨hn, .inl ⟨e1, ?_⟩⟩
+    rw [e1]
+    exact (Node.fastSend_lock _ _).1
+  · rw [e1]
+    exact (Node.handleMsg_lock msg _).imp id fun h => ⟨hn, .inr ⟨msg, hm, h⟩⟩
+
+/-- The candidate, the mark, the locked value and the recorded messages of a node are kept. -/
+theorem step_lock_mono {st st' : (impl f).State} (hstep : (impl f).sem.step st st') (n : ℕ) :
+    (∀ v, ((impl f).node st n).fast.lock.cand = some v →
+      ((impl f).node st' n).fast.lock.cand = some v) ∧
+    (∀ m, ((impl f).node st n).fast.lock.mark = some m →
+      ((impl f).node st' n).fast.lock.mark = some m) ∧
+    (∀ u, ((impl f).node st n).fast.lock.value = some u →
+      ((impl f).node st' n).fast.lock.value = some u) ∧
+    ((impl f).node st n).fast.lock.candMsgs ⊆ ((impl f).node st' n).fast.lock.candMsgs ∧
+    ((impl f).node st n).fast.lock.markMsgs ⊆ ((impl f).node st' n).fast.lock.markMsgs := by
+  rcases step_lock hstep n with e1 | ⟨-, ⟨-, e1⟩ | ⟨msg, -, e1⟩⟩
+  · rw [e1]
+    exact ⟨fun _ h => h, fun _ h => h, fun _ h => h, List.Subset.refl _, List.Subset.refl _⟩
+  · rw [e1]
+    refine ⟨fun _ h => Lock.send_cand_mono h, fun _ h => Lock.send_mark_mono h,
+      fun _ h => Lock.send_value_mono h, ?_, ?_⟩
+    · rw [(Lock.send_fields _ _ _).1]
+    · rw [(Lock.send_fields _ _ _).2.1]
+  · rw [e1]
+    obtain ⟨h1, h2, h3, h4, h5⟩ := Lock.recv_fields msg.1 msg.2 ((impl f).node st n).fast.lock
+    exact ⟨fun _ h => h1.trans h, fun _ h => h2.trans h, fun _ h => h3.trans h, h4, h5⟩
+
 /-- A choice, once made, is kept. -/
 theorem step_pick_mono {st st' : (impl f).State} (hstep : (impl f).sem.step st st') {n : ℕ}
     {v : ConsensusVal} (h : ((impl f).node st n).fast.pick = some v) :
     ((impl f).node st' n).fast.pick = some v := by
-  rcases step_fast hstep n with ⟨_, e1⟩ | ⟨-, e1 | ⟨msg, -, e1⟩⟩
+  rcases step_fast hstep n with e1 | ⟨-, e1 | ⟨msg, -, e1⟩⟩
   · rw [e1]
     exact h
   · rw [e1]
@@ -2523,7 +2927,7 @@ theorem step_pick_mono {st st' : (impl f).State} (hstep : (impl f).sem.step st s
 theorem step_vote_mono {st st' : (impl f).State} (hstep : (impl f).sem.step st st') {n : ℕ}
     {o : Option ConsensusVal} (h : ((impl f).node st n).fast.vote = some o) :
     ((impl f).node st' n).fast.vote = some o := by
-  rcases step_fast hstep n with ⟨_, e1⟩ | ⟨-, e1 | ⟨msg, -, e1⟩⟩
+  rcases step_fast hstep n with e1 | ⟨-, e1 | ⟨msg, -, e1⟩⟩
   · rw [e1]
     exact h
   · rw [e1]
@@ -2534,7 +2938,7 @@ theorem step_vote_mono {st st' : (impl f).State} (hstep : (impl f).sem.step st s
 /-- The recorded votes are kept. -/
 theorem step_voteMsgs_mono {st st' : (impl f).State} (hstep : (impl f).sem.step st st') (n : ℕ) :
     ((impl f).node st n).fast.voteMsgs ⊆ ((impl f).node st' n).fast.voteMsgs := by
-  rcases step_fast hstep n with ⟨_, e1⟩ | ⟨-, e1 | ⟨msg, -, e1⟩⟩
+  rcases step_fast hstep n with e1 | ⟨-, e1 | ⟨msg, -, e1⟩⟩
   · rw [e1]
   · rw [e1, (Node.fastSend_fast _ _).2.1]
   · rw [e1]
@@ -2547,7 +2951,7 @@ theorem step_vote_new {st st' : (impl f).State} (hstep : (impl f).sem.step st st
       ((impl f).node st n).fast.vote = none ∧ ((impl f).node st n).troOutputs.lookup 0 = none ∧
       v ∈ ((impl f).node st n).validVotes ∧
       ∃ j ∈ participants, (j, v) ∈ ((impl f).node st n).fast.inMsgs) := by
-  rcases step_fast hstep n with ⟨_, e1⟩ | ⟨hn, e1 | ⟨msg, -, e1⟩⟩
+  rcases step_fast hstep n with e1 | ⟨hn, e1 | ⟨msg, -, e1⟩⟩
   · rw [e1] at h
     exact .inl h
   · rw [e1] at h
@@ -2612,8 +3016,8 @@ theorem das_fastInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
     refine ⟨fun msg hm hh q hq => ?_, fun n e h hh => ?_, fun msg hm hh hq => ?_,
       fun msg hm hh q hq => ?_, fun n e h hh => ?_, fun n v h => ?_, fun n v h => ?_,
       fun n v h => ?_⟩
-    · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, hv, he⟩ | ⟨l, he⟩ | ⟨o, -, he⟩ |
-          ⟨w, he, -⟩
+    · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, hv, he⟩ | ⟨l, he⟩ |
+          ⟨o, -, he⟩ | ⟨v, -, he⟩ | ⟨o, -, he⟩
       · obtain ⟨v, h1, h2⟩ := ih.sent msg hm hh q hq
         exact ⟨v, hpm _ _ h1, h2⟩
       · rw [hh] at hb
@@ -2629,10 +3033,12 @@ theorem das_fastInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
       · rw [hq] at he
         cases o <;> simp [encodeVote] at he
       · rw [hq] at he
-        simp [encodeChoice] at he
+        simp [encodeCand] at he
+      · rw [hq] at he
+        cases o <;> simp [encodeMark] at he
     · have hold : e ∈ ((impl f).node st n).fast.inMsgs →
           ((impl f).node st' e.1).proposal = some e.2 := fun h => hpm _ _ (ih.recv n e h hh)
-      rcases step_fast hstep n with ⟨_, e1⟩ | ⟨-, e1 | ⟨msg, hm, e1⟩⟩
+      rcases step_fast hstep n with e1 | ⟨-, e1 | ⟨msg, hm, e1⟩⟩
       · rw [e1] at h
         exact hold h
       · rw [e1, (Node.fastSend_fast _ _).1] at h
@@ -2644,8 +3050,8 @@ theorem das_fastInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
           rw [ConsensusValSerial.decode_encode] at hd
           rw [← hd]
           exact hpm _ _ h1
-    · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, hv, he⟩ | ⟨l, he⟩ | ⟨o, ho, he⟩ |
-          ⟨w, he, -⟩
+    · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, hv, he⟩ | ⟨l, he⟩ |
+          ⟨o, ho, he⟩ | ⟨v, -, he⟩ | ⟨o, -, he⟩
       · exact step_vote_mono hstep (ih.blankSent msg hm hh hq)
       · rw [hh] at hb
         cases hb
@@ -2662,9 +3068,11 @@ theorem das_fastInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
         | none => exact ho
         | some v => simp [encodeVote] at he
       · rw [hq] at he
-        simp [encodeChoice] at he
-    · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, hv, he⟩ | ⟨l, he⟩ | ⟨o, ho, he⟩ |
-          ⟨w, he, -⟩
+        simp [encodeCand] at he
+      · rw [hq] at he
+        cases o <;> simp [encodeMark] at he
+    · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, hv, he⟩ | ⟨l, he⟩ |
+          ⟨o, ho, he⟩ | ⟨v, -, he⟩ | ⟨o, -, he⟩
       · obtain ⟨v, h1, h2⟩ := ih.voteSent msg hm hh q hq
         exact ⟨v, step_vote_mono hstep h1, h2⟩
       · rw [hh] at hb
@@ -2683,11 +3091,13 @@ theorem das_fastInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
           simp only [encodeVote, List.cons.injEq, true_and] at he
           exact ⟨v, ho, he⟩
       · rw [hq] at he
-        simp [encodeChoice] at he
+        simp [encodeCand] at he
+      · rw [hq] at he
+        cases o <;> simp [encodeMark] at he
     · have hold : e ∈ ((impl f).node st n).fast.voteMsgs →
           ((impl f).node st' e.1).fast.vote = some e.2 := fun h =>
         step_vote_mono hstep (ih.voteRecv n e h hh)
-      rcases step_fast hstep n with ⟨_, e1⟩ | ⟨-, e1 | ⟨msg, hm, e1⟩⟩
+      rcases step_fast hstep n with e1 | ⟨-, e1 | ⟨msg, hm, e1⟩⟩
       · rw [e1] at h
         exact hold h
       · rw [e1, (Node.fastSend_fast _ _).2.1] at h
@@ -2708,7 +3118,7 @@ theorem das_fastInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
     · have hold : ((impl f).node st n).fast.pick = some v → n ∈ participants ∧
           v ∈ ((impl f).node st' n).validVotes ∧ FastProposed f st' v := fun h =>
         ⟨(ih.pick n v h).1, hvm n (ih.pick n v h).2.1, hfp v (ih.pick n v h).2.2⟩
-      rcases step_fast hstep n with ⟨_, e1⟩ | ⟨hn, e1 | ⟨msg, hm, e1⟩⟩
+      rcases step_fast hstep n with e1 | ⟨hn, e1 | ⟨msg, hm, e1⟩⟩
       · rw [e1] at h
         exact hold h
       · rw [e1] at h
@@ -2731,7 +3141,7 @@ theorem das_fastInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
         fun ⟨o, h1, h2⟩ => ⟨o, step_vote_mono hstep h1, fun w hw =>
           (h2 w hw).imp id fun h => h.mono (step_voteMsgs_mono hstep n)⟩
       refine hold ?_
-      rcases step_fast hstep n with ⟨_, e1⟩ | ⟨hn, e1 | ⟨msg, hm, e1⟩⟩
+      rcases step_fast hstep n with e1 | ⟨hn, e1 | ⟨msg, hm, e1⟩⟩
       · rw [e1] at h
         exact ih.pickVote n v h
       · rw [e1] at h

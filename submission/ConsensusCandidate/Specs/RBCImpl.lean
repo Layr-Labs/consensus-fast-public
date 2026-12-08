@@ -1622,8 +1622,6 @@ structure MvaImplWithRBC extends base : MvaImpl where
   rbcActivate : ℕ → NodeState → NodeState × List RbcId
   rbcBroadcast : ℕ → NodeState → NodeState × List (ByteString × ByteString)
   rbcHandleDeliver : ℕ → RbcId → ByteString → NodeState → NodeState
-  /-- The node learns that the value of instance `i` is `v` (it may never deliver it). -/
-  rbcHandlePeek : ℕ → RbcId → ByteString → NodeState → NodeState
 
 namespace MvaImplWithRBC
 
@@ -1653,10 +1651,6 @@ def doRbcBroadcast (nid : ℕ) (st : J.State) : J.State :=
 def doRbcDeliver (nid : ℕ) (i : RbcId) (v : ByteString) (st : J.State) : J.State :=
   (J.base.updateNode st.1 nid (J.rbcHandleDeliver nid i v), st.2.deliver nid i)
 
-/-- Node `nid` learns that the value of instance `i` is `v`, without delivering it. -/
-def doRbcPeek (nid : ℕ) (i : RbcId) (v : ByteString) (st : J.State) : J.State :=
-  (J.base.updateNode st.1 nid (J.rbcHandlePeek nid i v), st.2)
-
 /-- The reliable broadcast functionality takes an adversary-controlled step, with outcomes `D`. -/
 def rbcAdversaryDist (D : Dist RbcState) (st : J.State) : Dist J.State :=
   D.map fun e => ((st.1, e.1), e.2)
@@ -1676,11 +1670,6 @@ theorem node_doRbcDeliver (nid : ℕ) (i : RbcId) (v : ByteString) (st : J.State
       if n = nid then J.rbcHandleDeliver nid i v (J.node st nid) else J.node st n :=
   J.base.node_updateNode _ _ _ _
 
-theorem node_doRbcPeek (nid : ℕ) (i : RbcId) (v : ByteString) (st : J.State) (n : ℕ) :
-    J.node (J.doRbcPeek nid i v st) n =
-      if n = nid then J.rbcHandlePeek nid i v (J.node st nid) else J.node st n :=
-  J.base.node_updateNode _ _ _ _
-
 variable [ConsensusParticipant] [ConsensusParticipantIsByz] [AsksConfig]
 
 /-- The local steps: those of the underlying implementation, and those involving the reliable
@@ -1695,9 +1684,6 @@ inductive LocalProbStep : J.State → Dist J.State → Prop
   | rbcDeliver {nid i v st} : nid ∈ participants → nodeIsByz nid = false →
       (nid, i) ∈ st.2.activations → st.2.valueOf i = some v →
       LocalProbStep st [(J.doRbcDeliver nid i v st, 1)]
-  | rbcPeek {nid i v st} : nid ∈ participants → nodeIsByz nid = false →
-      st.2.valueOf i = some v →
-      LocalProbStep st [(J.doRbcPeek nid i v st, 1)]
   | rbcAdversary {D st} : RbcProbLStep st.2 D → LocalProbStep st (J.rbcAdversaryDist D st)
 
 def doAddValidVote (nid : ℕ) (v : ConsensusVal) (st : J.State) : J.State :=
@@ -1798,25 +1784,6 @@ def liftCall {α : Type} (call : ℕ → J.NodeState → J.NodeState × List α)
   let r := call nid s.1
   ((r.1, s.2), r.2)
 
-/-- The instances and values of the `Ready` messages among `ms`. -/
-def readyPairs : List BrachaMsg → List (RbcId × ByteString)
-  | [] => []
-  | .ready i v :: ms => (i, v) :: readyPairs ms
-  | _ :: ms => readyPairs ms
-
-theorem mem_readyPairs {ms : List BrachaMsg} {o : RbcId × ByteString} (h : o ∈ readyPairs ms) :
-    BrachaMsg.ready o.1 o.2 ∈ ms := by
-  induction ms with
-  | nil => cases h
-  | cons m ms ih =>
-    cases m with
-    | ready i v =>
-      rcases List.mem_cons.1 h with rfl | h
-      · exact List.mem_cons_self
-      · exact List.mem_cons_of_mem _ (ih h)
-    | init i v => exact List.mem_cons_of_mem _ (ih h)
-    | echo i v => exact List.mem_cons_of_mem _ (ih h)
-
 /-- What node `nid` does when it sends messages: it activates the instances that `J` asks to
 activate, broadcasts the values that `J` asks to broadcast, runs Bracha's algorithm
 (`BrachaNode.prepare`), hands the values it can output to `J` (`BrachaNode.collectOutputs`), and
@@ -1827,8 +1794,7 @@ def brachaSend (nid : ℕ) (s : J.NodeState × BrachaNode) :
   let r2 := J.rbcBroadcast nid r1.1
   let p := s.2.prepare nid r1.2 r2.2
   let o := p.1.collectOutputs
-  let r3 := J.send nid (o.2.foldl (fun s o => J.rbcHandleDeliver nid o.1 o.2 s)
-    ((readyPairs p.2).foldl (fun s o => J.rbcHandlePeek nid o.1 o.2 s) r2.1))
+  let r3 := J.send nid (o.2.foldl (fun s o => J.rbcHandleDeliver nid o.1 o.2 s) r2.1)
   ((r3.1, o.1), r3.2.map protoFrame ++ p.2.map rbcFrame)
 
 /-- Deliver a message: messages of Bracha's algorithm are recorded, others are passed to `J`. -/
@@ -2722,44 +2688,6 @@ theorem deliver_chain [ConsensusAssump] {B : ℕ → BrachaNode} {sent : List Me
     · rw [ite_eq_left hn, ite_eq_left hn, hb nid, ite_eq_left rfl, List.foldl_cons]
     · rw [ite_eq_right hn, ite_eq_right hn, hb n, ite_eq_right hn]
 
-/-- `J` learns the values `outs` of node `nid`, for which it has sent `Ready`. -/
-theorem peek_chain [ConsensusAssump] {B : ℕ → BrachaNode} {sent : List Message} {nid : ℕ}
-    (h1 : nid ∈ participants) (h2 : nodeIsByz nid = false) (outs : List (RbcId × ByteString))
-    (hjust : ∀ o ∈ outs, BrachaMsg.ready o.1 o.2 ∈ (B nid).sentMsgs) :
-    ∀ st_J : J.State, BrachaSim B sent st_J.1.sent st_J.2 →
-    ∃ st_J', Relation.ReflTransGen J.DetStep st_J st_J' ∧
-      (∀ n, J.node st_J' n = if n = nid then
-        outs.foldl (fun s o => J.rbcHandlePeek nid o.1 o.2 s) (J.node st_J nid)
-        else J.node st_J n) ∧
-      st_J'.1.sent = st_J.1.sent ∧ st_J'.1.asks = st_J.1.asks ∧ st_J'.1.crh = st_J.1.crh ∧
-      BrachaSim B sent st_J'.1.sent st_J'.2 ∧ st_J'.2.delivs = st_J.2.delivs := by
-  induction outs with
-  | nil =>
-    intro st_J hS
-    refine ⟨st_J, .refl, fun n => ?_, rfl, rfl, rfl, hS, rfl⟩
-    by_cases hn : n = nid
-    · rw [ite_eq_left hn, hn]
-      rfl
-    · rw [ite_eq_right hn]
-  | cons o outs ih =>
-    intro st_J hS
-    obtain ⟨rbc, hc, hval, hS', hdel⟩ :=
-      ensure_value (hS.inv.echoQ_of_ready h2 (hjust o List.mem_cons_self)) st_J hS
-    have hstep : J.DetStep (st_J.1, rbc) (J.doRbcPeek nid o.1 o.2 (st_J.1, rbc)) :=
-      LocalProbStep.rbcPeek h1 h2 hval
-    obtain ⟨st_J', hc', hnode, hsent, hasks, hcrh, hS'', hdel'⟩ :=
-      ih (fun o' ho' => hjust o' (List.mem_cons_of_mem _ ho'))
-        (J.doRbcPeek nid o.1 o.2 (st_J.1, rbc)) hS'
-    refine ⟨st_J', (hc.tail hstep).trans hc', fun n => ?_, hsent, hasks, hcrh, hS'',
-      hdel'.trans hdel⟩
-    have hb : ∀ n, J.node (J.doRbcPeek nid o.1 o.2 (st_J.1, rbc)) n =
-        if n = nid then J.rbcHandlePeek nid o.1 o.2 (J.node st_J nid) else J.node st_J n :=
-      J.base.node_eq_of_nodes rfl
-    rw [hnode n]
-    by_cases hn : n = nid
-    · rw [ite_eq_left hn, ite_eq_left hn, hb nid, ite_eq_left rfl, List.foldl_cons]
-    · rw [ite_eq_right hn, ite_eq_right hn, hb n, ite_eq_right hn]
-
 /-- Simulation of `send`: `J` activates the instances, broadcasts the values, delivers the outputs
 (after letting byzantine senders broadcast when needed), and sends its messages. -/
 theorem sim_send [ConsensusAssump] {st : J.withBracha.State} {st_J : J.State} {nid : ℕ}
@@ -2782,11 +2710,9 @@ theorem sim_send [ConsensusAssump] {st : J.withBracha.State} {st_J : J.State} {n
   set p := b.prepare nid r1.2 r2.2 with hp
   set o := p.1.collectOutputs with ho
   set F := fun s (x : RbcId × ByteString) => J.rbcHandleDeliver nid x.1 x.2 s with hF
-  set G := fun s (x : RbcId × ByteString) => J.rbcHandlePeek nid x.1 x.2 s with hG
   have hbs : J.brachaSend nid (sJ, b) =
-      (((J.send nid (o.2.foldl F ((readyPairs p.2).foldl G r2.1))).1, o.1),
-        (J.send nid (o.2.foldl F ((readyPairs p.2).foldl G r2.1))).2.map protoFrame ++
-          p.2.map rbcFrame) := rfl
+      (((J.send nid (o.2.foldl F r2.1)).1, o.1),
+        (J.send nid (o.2.foldl F r2.1)).2.map protoFrame ++ p.2.map rbcFrame) := rfl
   rw [hbs] at hWn hWs
   -- `J` activates and broadcasts
   set st_J1 := J.doRbcActivate nid st_J with hst_J1
@@ -2817,34 +2743,29 @@ theorem sim_send [ConsensusAssump] {st : J.withBracha.State} {st_J : J.State} {n
     hP.update_rest ((congrArg BrachaNode.activated hX).trans rfl)
       ((congrArg BrachaNode.inputs hX).trans rfl) ((congrArg BrachaNode.received hX).trans rfl)
       ((congrArg BrachaNode.sentMsgs hX).trans rfl) ((congrArg BrachaNode.echoed hX).trans rfl)
-  obtain ⟨st_JP, hcP, hJP, hsentP, haskP, hcrhP, hSP, hdelP⟩ := peek_chain h1 h2 (readyPairs p.2)
-    (by
-      intro x hx
-      rw [Function.update_self, hX]
-      exact hPout _ (mem_readyPairs hx)) st_J2 hO
   obtain ⟨st_J3, hc3, hJ3, hsent3, hasks3, hcrh3, hS3, hdel3⟩ := deliver_chain h1 h2 o.2 (by
     intro x hx
     rw [Function.update_self, hX]
-    exact hjust x hx) st_JP hSP
+    exact hjust x hx) st_J2 hO
   -- `J` sends
   set st_J4 := J.lift st_J3 (J.base.doSend nid st_J3.1) with hst_J4
   have hst4 : J.DetStep st_J3 st_J4 := LocalProbStep.base (MvaImpl.LocalProbStep.send h1 h2)
-  have hJ3nid : J.node st_J3 nid = o.2.foldl F ((readyPairs p.2).foldl G r2.1) := by
-    rw [hJ3, ite_eq_left rfl, hJP, ite_eq_left rfl, hJ2, ite_eq_left rfl]
+  have hJ3nid : J.node st_J3 nid = o.2.foldl F r2.1 := by
+    rw [hJ3, ite_eq_left rfl, hJ2, ite_eq_left rfl]
   have hJ4 : ∀ n, J.node st_J4 n =
       if n = nid then (J.send nid (J.node st_J3 nid)).1 else J.node st_J3 n :=
     J.base.node_eq_of_nodes rfl
-  refine ⟨st_J4, ((((Relation.ReflTransGen.single hst1).tail hst2).trans hcP).trans hc3).tail hst4,
-    ?_, ?_, ?_, ?_, ?_, ?_⟩
+  refine ⟨st_J4, (((Relation.ReflTransGen.single hst1).tail hst2).trans hc3).tail hst4, ?_, ?_, ?_,
+    ?_, ?_, ?_⟩
   · intro n
     rw [hWn, hJ4]
     by_cases hn : n = nid
     · rw [ite_eq_left hn, ite_eq_left hn, hJ3nid]
-    · rw [ite_eq_right hn, ite_eq_right hn, hJ3, ite_eq_right hn, hJP, ite_eq_right hn, hJ2,
-        ite_eq_right hn, hJ1, ite_eq_right hn]
+    · rw [ite_eq_right hn, ite_eq_right hn, hJ3, ite_eq_right hn, hJ2, ite_eq_right hn, hJ1,
+        ite_eq_right hn]
       exact h.node n
-  · exact h.asks.trans (haskP.symm.trans hasks3.symm)
-  · exact h.crh.trans (hcrhP.symm.trans hcrh3.symm)
+  · exact h.asks.trans hasks3.symm
+  · exact h.crh.trans hcrh3.symm
   · have hB : (fun n => (J.withBracha.node (J.withBracha.doSend nid st) n).2) =
         Function.update (fun n => (J.withBracha.node st n).2) nid o.1 := by
       funext n
@@ -2876,7 +2797,7 @@ theorem sim_send [ConsensusAssump] {st : J.withBracha.State} {st_J : J.State} {n
         exact hPout m' hm'
   · intro n i hn
     change (n, i) ∈ st_J3.2.delivs ↔ _
-    rw [hdel3, hdelP, hrbc2, RbcState.delivs_broadcastAll, RbcState.delivs_activateAll, hWn,
+    rw [hdel3, hrbc2, RbcState.delivs_broadcastAll, RbcState.delivs_activateAll, hWn,
       h.deliv n i hn]
     by_cases hnn : n = nid
     · subst hnn
