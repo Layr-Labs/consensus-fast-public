@@ -1654,8 +1654,20 @@ def Group.open (G : Group) : List Ballot :=
   (G.stateMsgs.filterMap Prod.snd).filter fun b =>
     isQuorumB b.1 && !isWeakQuorumB ((G.states fun o => !isCommitTo b o).filter fun j => inNats j b.1)
 
-/-- Choose once the votes of a quorum are there, and either a quorum matches the node's own
-positive vote or all nodes whose flush was received have voted. -/
+/-- An early endorsement and a positive ordinary vote can witness the same value. Count
+each participant once, dropping anyone whose recorded evidence contradicts the local early vote. -/
+def Fast.endorsedEarly (F : Fast) : Bool :=
+  match F.early with
+  | none => false
+  | some v =>
+    let contrary := F.earlyAgainst v
+    !isWeakQuorumB contrary && isQuorumB (participants.filter fun j =>
+      !inNats j contrary &&
+        (F.earlyMsgs.any (fun m => decide (m.1 = j)) ||
+         F.voteMsgs.any (fun m => decide (m.1 = j) && m.2.isSome)))
+
+/-- After a quorum votes and the group is clear, choose when ordinary votes match, when
+all flushed senders have voted, or when early and ordinary endorsements cover a quorum. -/
 def Fast.choose (nid : ℕ) (votes : List ConsensusVal) (F : Fast) : Fast :=
   match F.pick, F.vote with
   | none, some o =>
@@ -1664,7 +1676,8 @@ def Fast.choose (nid : ℕ) (votes : List ConsensusVal) (F : Fast) : Fast :=
       match o with
       | some v => isQuorumB (F.voters (isVoteFor v))
       | none => false
-    if F.clear nid && isQuorumB w && (fastMatch || F.flushMsgs.all fun m => inNats m w) then
+    if F.clear nid && isQuorumB w &&
+        (fastMatch || (F.flushMsgs.all fun m => inNats m w) || F.endorsedEarly) then
       { F with pick := F.choice votes o }
     else F
   | _, _ => F
