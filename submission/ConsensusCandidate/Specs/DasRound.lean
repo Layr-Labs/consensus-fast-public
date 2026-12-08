@@ -280,21 +280,16 @@ that its steps read the committee from the instance argument instead of rebuildi
     propose := fun _ v s => s.propose v
     localStep := fun _ s => s
     asksActivate := fun _ s => (s, participants.map dealId)
-    asksDeal := fun nid s => (s, if Das.inNats nid s.dealSet then [] else [[]])
+    asksDeal := fun _ s => (s, [[]])
     asksReconstruct := fun _ s =>
-      (s, if s.icgOutput.isSome then
-        (s.dealSet.filter fun d => !(participants.any fun j => (s.evalSet.lookup (d, j)).isSome)).map
-          dealId
-      else [])
+      (s, if s.icgOutput.isSome then s.dealSet.map dealId else [])
     asksCallEval := fun _ s =>
       (s, match s.icgOutput with
         | none => []
         | some out => out.flatMap fun proposer =>
             match s.rbcOutputs.lookup proposer with
             | none => []
-            | some (_, deals) => (deals.filter fun dealer =>
-                (s.evalSet.lookup (dealer, proposer)).isNone).map fun dealer =>
-                  (dealId dealer, encodeNat proposer))
+            | some (_, deals) => deals.map fun dealer => (dealId dealer, encodeNat proposer))
     asksHandleDelivDeal := fun _ d s => if d.2 = [] then s.recvDeal d.1 else s
     asksHandleDelivEval := fun _ e value s => recvEval e value s
     rbcActivate := fun _ s => (s, participants.map rbcId)

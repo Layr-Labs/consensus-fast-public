@@ -1555,10 +1555,9 @@ theorem asksActivate_effect (nid : ℕ) (st : (J.troX f).icgM.State) {r : TroId}
     List.mem_map.2 ⟨k, hk, rfl⟩, rfl⟩⟩)
 
 omit [ConsensusNodeAssump] in
-/-- Dealing the secret of an activated round, once proposed. -/
+/-- Dealing the secret of an activated round. -/
 theorem asksDeal_effect (nid : ℕ) (st : (J.troX f).icgM.State) {r : TroId}
     (hr : r ∈ (xnode f st nid).2.activated) (_hp : (tnode f st nid r).proposal ≠ none)
-    (hnd : nid ∉ (tnode f st nid r).dealSet)
     (ha : (nid, (nid, instFrame r [])) ∈ st.asks.activations) :
     (nid, instFrame r []) ∈ ((J.troX f).icgM.doAsksDeal nid st).asks.deals := by
   have h : ((J.troX f).icgM.doAsksDeal nid st).asks =
@@ -1569,8 +1568,7 @@ theorem asksDeal_effect (nid : ℕ) (st : (J.troX f).icgM.State) {r : TroId}
     ((DasRound.impl f).callAll (DasRound.impl f).asksDeal instFrame nid (xnode f st nid).2).2
   rw [List.mem_append, (TroImpl.callAll_id _ _ _ nid (fun _ => rfl) _).2.2]
   refine .inr (List.mem_flatMap.2 ⟨r, hr, List.mem_map.2 ⟨[], ?_, rfl⟩⟩)
-  change [] ∈ (if Das.inNats nid (tnode f st nid r).dealSet then [] else [[]])
-  rw [if_neg (by rw [Das.inNats_iff]; exact hnd)]
+  change [] ∈ ([[]] : List ByteString)
   exact List.mem_singleton_self _
 
 omit [ConsensusNodeAssump] in
@@ -1579,7 +1577,6 @@ output. -/
 theorem asksReconstruct_effect (nid : ℕ) (st : (J.troX f).icgM.State) {r : TroId}
     (hr : r ∈ (xnode f st nid).2.activated) (hi : (tnode f st nid r).icgOutput ≠ none) {k : ℕ}
     (hk : k ∈ (tnode f st nid r).dealSet)
-    (hne : ∀ j ∈ participants, (tnode f st nid r).evalSet.lookup (k, j) = none)
     (ha : (nid, (k, instFrame r [])) ∈ st.asks.activations)
     (hd : (nid, (k, instFrame r [])) ∈ st.asks.delivDeals) :
     (nid, (k, instFrame r [])) ∈ ((J.troX f).icgM.doAsksReconstruct nid st).asks.recons := by
@@ -1593,15 +1590,9 @@ theorem asksReconstruct_effect (nid : ℕ) (st : (J.troX f).icgM.State) {r : Tro
   rw [List.mem_append, (TroImpl.callAll_id _ _ _ nid (fun _ => rfl) _).2.2]
   refine .inr (List.mem_flatMap.2 ⟨r, hr, List.mem_map.2 ⟨dealId k, ?_, rfl⟩⟩)
   change dealId k ∈ (if (tnode f st nid r).icgOutput.isSome then
-    ((tnode f st nid r).dealSet.filter fun k' => !(participants.any fun j =>
-      ((tnode f st nid r).evalSet.lookup (k', j)).isSome)).map dealId else [])
+    (tnode f st nid r).dealSet.map dealId else [])
   rw [ite_eq_left (Option.isSome_iff_ne_none.2 hi)]
-  have hany : (participants.any fun j => ((tnode f st nid r).evalSet.lookup (k, j)).isSome) =
-      false := by
-    rw [List.any_eq_false]
-    intro j hj
-    simp [hne j hj]
-  exact List.mem_map.2 ⟨k, List.mem_filter.2 ⟨hk, by rw [hany]; rfl⟩, rfl⟩
+  exact List.mem_map.2 ⟨k, hk, rfl⟩
 
 omit [ConsensusNodeAssump] in
 /-- Requesting the hashes of the deals of the RBC outputs of the ICG output. -/
@@ -1610,7 +1601,6 @@ theorem asksCallEval_effect (nid : ℕ) (st : (J.troX f).icgM.State) {r : TroId}
     (hout : (tnode f st nid r).icgOutput = some out) {j : ℕ} (hj : j ∈ out)
     {v : ConsensusVal} {deals : List ℕ}
     (hp : (tnode f st nid r).rbcOutputs.lookup j = some (v, deals)) {d : ℕ} (hd : d ∈ deals)
-    (hne : (tnode f st nid r).evalSet.lookup (d, j) = none)
     (hrec : (nid, (d, instFrame r [])) ∈ st.asks.recons) :
     (nid, ((d, instFrame r []), Serialize.encodeNat j)) ∈
       ((J.troX f).icgM.doAsksCallEval nid st).asks.evalCalls := by
@@ -1629,13 +1619,11 @@ theorem asksCallEval_effect (nid : ℕ) (st : (J.troX f).icgM.State) {r : TroId}
     | some out => out.flatMap fun proposer =>
         match (tnode f st nid r).rbcOutputs.lookup proposer with
         | none => []
-        | some (_, deals) => (deals.filter fun dealer =>
-            ((tnode f st nid r).evalSet.lookup (dealer, proposer)).isNone).map fun dealer =>
-              (dealId dealer, Serialize.encodeNat proposer))
+        | some (_, deals) => deals.map fun dealer => (dealId dealer, Serialize.encodeNat proposer))
   rw [hout]
   refine List.mem_flatMap.2 ⟨j, hj, ?_⟩
   rw [hp]
-  exact List.mem_map.2 ⟨d, List.mem_filter.2 ⟨hd, by simp [hne]⟩, rfl⟩
+  exact List.mem_map.2 ⟨d, hd, rfl⟩
 
 end TroSendEffects
 
@@ -2125,14 +2113,8 @@ theorem phase_deal (hfair : FairNetworkTrace (J.troX f).icgM m bigStep smallStep
   obtain ⟨t, hst, hts⟩ := h n hn1 hn2
   obtain ⟨v, hv'⟩ := Option.ne_none_iff_exists'.1 (hp n hn1 hn2)
   have hpt := (reach_tgrows f RT hv hst n r).1.proposal v hv'
-  by_cases hnd : n ∈ (tnode f t n r).dealSet
-  · have hvt := valid_reach_valid hv hst
-    have hdd := (tf_dealSet f RT hvt n n r).1 hnd
-    have hdeal := (asks_deliv_deal_valid ((J.troX f).icgM.asks_valid_of_valid hvt) _ _ hdd).2.2
-    exact asks_deal_mono
-      ((AsksState.dealAll_reachable hn1 hn2 _ t.asks).trans (asks_reach f hts)) hdeal
   exact asks_deal_mono (asks_reach f hts)
-    (asksDeal_effect f n t ((hact.reach f RT hv hst) n hn1 hn2) (by rw [hpt]; simp) hnd
+    (asksDeal_effect f n t ((hact.reach f RT hv hst) n hn1 hn2) (by rw [hpt]; simp)
       ((haa.reach f hst) n n hn1 hn2 hn1))
 
 include RT in
@@ -2384,17 +2366,9 @@ theorem phase_recons (hfair : FairNetworkTrace (J.troX f).icgM m bigStep smallSt
   have hdd := (tf_dealSet f RT hvt n d r).1 hdt
   have hdeal := (asks_deliv_deal_valid ((J.troX f).icgM.asks_valid_of_valid hvt) _ _ hdd).2.2
   have hdp := asks_deal_valid ((J.troX f).icgM.asks_valid_of_valid hvt) _ hdeal
-  by_cases hex : ∃ j ∈ participants, (tnode f t n r).evalSet.lookup (d, j) ≠ none
-  · obtain ⟨j, -, hj⟩ := hex
-    have hed := (tf_evalSet f RT hvt n d j r).1 hj
-    have hec := (asks_eval_deliv_valid ((J.troX f).icgM.asks_valid_of_valid hvt) _ _ hed).1
-    have hrec := (asks_eval_call_valid ((J.troX f).icgM.asks_valid_of_valid hvt) _ _ _ hec).2.2
-    exact asks_recons_mono
-      ((AsksState.reconstructAll_reachable (nid := n) _ t.asks).trans (asks_reach f hts)) hrec
-  push_neg at hex
   exact asks_recons_mono (asks_reach f hts)
     (asksReconstruct_effect f n t ((hact.reach f RT hv hst) n hn1 hn2)
-      (by rw [g.icgOutput o ho]; simp) hdt hex ((haa.reach f hst) n d hn1 hn2 hdp) hdd)
+      (by rw [g.icgOutput o ho]; simp) hdt ((haa.reach f hst) n d hn1 hn2 hdp) hdd)
 
 include RT in
 /-- Requesting the hashes of the deals of the RBC outputs of the ICG output, in round `r`. -/
@@ -2409,15 +2383,9 @@ theorem phase_callEval (hfair : FairNetworkTrace (J.troX f).icgM m bigStep small
   intro s s' hv _ h hact n out j v deals d hn1 hn2 ho hj hl hd hrec
   obtain ⟨t, hst, hts⟩ := h n hn1 hn2
   have g := (reach_tgrows f RT hv hst n r).1
-  by_cases hne : (tnode f t n r).evalSet.lookup (d, j) = none
-  · exact asks_eval_call_mono (asks_reach f hts)
-      (asksCallEval_effect f n t ((hact.reach f RT hv hst) n hn1 hn2) (g.icgOutput out ho) hj
-        (g.rbcOutputs _ _ hl) hd hne (asks_recons_mono (asks_reach f hst) hrec))
-  have hvt := valid_reach_valid hv hst
-  have hed := (tf_evalSet f RT hvt n d j r).1 hne
-  exact asks_eval_call_mono
-    ((AsksState.callEvalAll_reachable hn1 hn2 _ t.asks).trans (asks_reach f hts))
-    (asks_eval_deliv_valid ((J.troX f).icgM.asks_valid_of_valid hvt) _ _ hed).1
+  exact asks_eval_call_mono (asks_reach f hts)
+    (asksCallEval_effect f n t ((hact.reach f RT hv hst) n hn1 hn2) (g.icgOutput out ho) hj
+      (g.rbcOutputs _ _ hl) hd (asks_recons_mono (asks_reach f hst) hrec))
 
 /-- Node `n` can return in round `r`. -/
 def CanRet (s : (J.troX f).icgM.State) (n : ℕ) (r : TroId) : Prop :=

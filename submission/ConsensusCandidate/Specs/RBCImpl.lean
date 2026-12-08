@@ -532,14 +532,24 @@ def readyStep (p : BrachaNode × List BrachaMsg) (r : ℕ × BrachaMsg) :
   | .init .. => p
   | .echo i v | .ready i v => readyFor p i v
 
-/-- Paper Bracha delivers after a quorum of Ready messages. -/
+/-- Paper Bracha delivers after a quorum of Ready messages; the optimistic fast path also
+delivers after `Echo(i, v)` from every participant. -/
 abbrev DeliveryEvidence (b : BrachaNode) (i : RbcId) (v : ByteString) : Prop :=
-  Byzantine.IsQuorum (b.readiers i v)
+  Byzantine.IsQuorum (b.readiers i v) ∨ ∀ n ∈ participants, (n, BrachaMsg.echo i v) ∈ b.received
 
-/-- Evaluate the original Ready-quorum evidence from a log in one pass. -/
+omit [ConsensusParticipant] [Byzantine.ConsensusCommittee] in
+/-- Every element of `q` has its bit set in `bits`. -/
+theorem allBits_iff (bits : ℕ) (q : List ℕ) :
+    allBits bits q = true ↔ ∀ x ∈ q, bits.testBit x = true := by
+  induction q with
+  | nil => simp [allBits]
+  | cons x q ih => simp [allBits, ih]
+
+/-- Evaluate the Ready-quorum evidence and the all-Echo fast path from a log, one pass each. -/
 @[nospecialize] def deliveryOn (L : List (ℕ × BrachaMsg)) (_b : BrachaNode) (i : RbcId)
     (v : ByteString) : Bool :=
-  anyBits (senderBits (.ready i v) 0 L &&& natBits participants) Byzantine.quorums
+  anyBits (senderBits (.ready i v) 0 L &&& natBits participants) Byzantine.quorums ||
+    allBits (senderBits (.echo i v) 0 L) participants
 
 def deliveryB (b : BrachaNode) (i : RbcId) (v : ByteString) : Bool :=
   deliveryOn b.received b i v
@@ -547,11 +557,12 @@ def deliveryB (b : BrachaNode) (i : RbcId) (v : ByteString) : Bool :=
 theorem deliveryB_iff (b : BrachaNode) (i : RbcId) (v : ByteString) :
     b.deliveryB i v = true ↔ b.DeliveryEvidence i v := by
   simp only [deliveryB, deliveryOn, DeliveryEvidence, anyBits_among,
-    ← readiers_eq_bits, anySub_eq, decide_eq_true_eq, Byzantine.IsQuorum]
+    ← readiers_eq_bits, anySub_eq, decide_eq_true_eq, Byzantine.IsQuorum, Bool.or_eq_true,
+    allBits_iff, testBit_senderBits, Nat.zero_testBit, Bool.false_or]
 
 /-- The node may output `v` in instance `i`. -/
 def CanOutput (b : BrachaNode) (i : RbcId) (v : ByteString) : Prop :=
-  i ∈ b.activated ∧ i ∉ b.outputs ∧ Byzantine.IsQuorum (b.readiers i v)
+  i ∈ b.activated ∧ i ∉ b.outputs ∧ b.DeliveryEvidence i v
 
 /-- The decision of `CanOutput`: the short list `outputs` first, the long list `activated` last. -/
 @[nospecialize] def canOutputB (b : BrachaNode) (i : RbcId) (v : ByteString) : Bool :=
@@ -566,12 +577,12 @@ theorem canOutputB_iff (b : BrachaNode) (i : RbcId) (v : ByteString) :
 instance (b : BrachaNode) (i : RbcId) (v : ByteString) : Decidable (b.CanOutput i v) :=
   decidable_of_iff _ (canOutputB_iff b i v)
 
-/-- Output the value of a received `Ready`, if allowed. The second component accumulates the
-outputs. -/
+/-- Output the value of a received `Echo` or `Ready`, if allowed. The second component accumulates
+the outputs. -/
 def outputStep (p : BrachaNode × List (RbcId × ByteString)) (r : ℕ × BrachaMsg) :
     BrachaNode × List (RbcId × ByteString) :=
   match r.2 with
-  | .ready i v =>
+  | .echo i v | .ready i v =>
     if p.1.CanOutput i v then ({ p.1 with outputs := i :: p.1.outputs }, (i, v) :: p.2) else p
   | _ => p
 
@@ -652,11 +663,11 @@ def ResR (b : BrachaNode) : ℕ × BrachaMsg → Prop
   | (_, .echo i _) => i ∈ b.readied
   | (_, .ready i _) => i ∈ b.readied
 
-/-- The entries of the log on which `outputStep` acts no more: `Init`, `Echo`, and the Ready
+/-- The entries of the log on which `outputStep` acts no more: `Init`, and the `Echo` and `Ready`
 entries of an instance in which the node has output. -/
 def ResO (b : BrachaNode) : ℕ × BrachaMsg → Prop
   | (_, .init _ _) => True
-  | (_, .echo _ _) => True
+  | (_, .echo i _) => i ∈ b.outputs
   | (_, .ready i _) => i ∈ b.outputs
 
 /-- Each pending list is the log, with entries left out on which its step acts no more. -/
@@ -691,7 +702,7 @@ theorem ResO.mono {b b' : BrachaNode} (h : b.outputs ⊆ b'.outputs) (e : ℕ ×
   obtain ⟨src, m⟩ := e
   cases m with
   | init => exact trivial
-  | echo => exact trivial
+  | echo i v => exact h he
   | ready i v => exact h he
 
 omit [ConsensusParticipant] [Byzantine.ConsensusCommittee] in
@@ -785,8 +796,7 @@ theorem frame_outputStep (p : BrachaNode × List (RbcId × ByteString)) (r : ℕ
   obtain ⟨src, m⟩ := r
   cases m with
   | init => exact Frame.refl _
-  | echo => exact Frame.refl _
-  | ready i v =>
+  | echo i v | ready i v =>
     simp only [outputStep]
     split_ifs
     · exact ⟨rfl, rfl, rfl, rfl, List.Subset.refl _, List.Subset.refl _,
@@ -822,7 +832,7 @@ theorem outputStep_of_res {b : BrachaNode} {p : BrachaNode × List (RbcId × Byt
   obtain ⟨src, m⟩ := e
   cases m with
   | init => rfl
-  | echo => rfl
+  | echo i v => exact ite_eq_right fun hc => hc.2.1 (hp he)
   | ready i v => exact ite_eq_right fun hc => hc.2.1 (hp he)
 
 /-- `echoStep`, for the entries of `R` only (the log, in `prepare`). -/
@@ -900,10 +910,11 @@ theorem readyEvidenceOn_congr {L L' : List (ℕ × BrachaMsg)} {i : RbcId} {v : 
 
 theorem deliveryOn_congr {L L' : List (ℕ × BrachaMsg)} {c : BrachaNode}
     {i : RbcId} {v : ByteString}
+    (he : senderBits (.echo i v) 0 L = senderBits (.echo i v) 0 L')
     (hr : senderBits (.ready i v) 0 L = senderBits (.ready i v) 0 L') :
     deliveryOn L c i v = deliveryOn L' c i v := by
   unfold deliveryOn
-  rw [hr]
+  rw [he, hr]
 
 /-- The `Ready` evidence found in the pending list `pendR` is the evidence found in the log, in an
 instance in which the node has not sent `Ready`: the entries of the log left out of `pendR` are
@@ -929,11 +940,17 @@ theorem PendOk.delivery {b : BrachaNode} (h : b.PendOk) {i : RbcId}
     (hi : i ∉ b.outputs) (v : ByteString) (c : BrachaNode) :
     deliveryOn b.pendO c i v = deliveryOn b.received c i v := by
   refine deliveryOn_congr (senderBits_pruned h.output _ ?_ 0).symm
-  intro e ho he
-  obtain ⟨src, m⟩ := e
-  change m = _ at he
-  subst he
-  exact hi ho
+    (senderBits_pruned h.output _ ?_ 0).symm
+  · intro e ho he
+    obtain ⟨src, m⟩ := e
+    change m = _ at he
+    subst he
+    exact hi ho
+  · intro e ho he
+    obtain ⟨src, m⟩ := e
+    change m = _ at he
+    subst he
+    exact hi ho
 
 /-! #### Scans of the pending lists -/
 
@@ -1267,8 +1284,8 @@ which holds the entries of the log in the instances in which the node has not ou
   | _, _, k, p, [] => (p, k.reverse)
   | done, fail, k, p, e :: l =>
     match e.2 with
-    | .init _ _ | .echo _ _ => outputScanP L done fail k p l
-    | .ready i v =>
+    | .init _ _ => outputScanP L done fail k p l
+    | .echo i v | .ready i v =>
       if memId i done = true then outputScanP L done fail k p l
       else if memId i p.1.outputs = true then outputScanP L (i :: done) fail k p l
       else if memKey i v fail = true then outputScanP L done fail (e :: k) p l
@@ -1331,8 +1348,7 @@ theorem outputScanP_fst (L : List (ℕ × BrachaMsg)) (done : List RbcId)
     obtain ⟨src, m⟩ := r
     cases m with
     | init i v => rw [outputScanP, List.foldl_cons]; exact ih done fail acc p hL hd hf
-    | echo i v => rw [outputScanP, List.foldl_cons]; exact ih done fail acc p hL hd hf
-    | ready i v => rw [outputScanP, List.foldl_cons]; exact key i v
+    | echo i v | ready i v => rw [outputScanP, List.foldl_cons]; exact key i v
 
 theorem outputScanP_frame (L : List (ℕ × BrachaMsg)) (done : List RbcId)
     (fail : List (RbcId × ByteString)) (acc : List (ℕ × BrachaMsg))
@@ -1343,8 +1359,8 @@ theorem outputScanP_frame (L : List (ℕ × BrachaMsg)) (done : List RbcId)
   | cons r l ih =>
     obtain ⟨src, m⟩ := r
     cases m with
-    | init i v | echo i v => rw [outputScanP]; exact ih _ _ _ _
-    | ready i v =>
+    | init i v => rw [outputScanP]; exact ih _ _ _ _
+    | echo i v | ready i v =>
       rw [outputScanP]
       dsimp only
       split_ifs
@@ -1382,8 +1398,8 @@ theorem outputScanP_snd (L : List (ℕ × BrachaMsg)) (done : List RbcId)
       exact ⟨K, hK, .skip hr hP⟩
     obtain ⟨src, m⟩ := r
     cases m with
-    | init i v | echo i v => rw [outputScanP]; exact skip done fail p hd trivial
-    | ready i v =>
+    | init i v => rw [outputScanP]; exact skip done fail p hd trivial
+    | echo i v | ready i v =>
       rw [outputScanP]
       dsimp only
       split_ifs with h0 h1 h2 h3
@@ -1418,8 +1434,8 @@ theorem outputScanP_spec (b : BrachaNode) (L : List (ℕ × BrachaMsg)) (done : 
   | cons r l ih =>
     obtain ⟨src, m⟩ := r
     cases m with
-    | init i v | echo i v => rw [outputScanP]; exact ih _ _ _ _ hX hA hN hF
-    | ready i v =>
+    | init i v => rw [outputScanP]; exact ih _ _ _ _ hX hA hN hF
+    | echo i v | ready i v =>
       rw [outputScanP]
       dsimp only
       split_ifs with h0 h1 h2 h3
@@ -1986,6 +2002,57 @@ theorem Inv.ready_of_readiers [ConsensusAssump] {B : ℕ → BrachaNode} (hinv :
   obtain ⟨k, hk, hkb⟩ := weak_quorum_honest h
   exact ⟨k, hkb, (hinv.recv n _ _ hn (by simpa using (List.mem_filter.1 hk).2)).2 hkb⟩
 
+/-- The honest members of a quorum have sent `Echo(i, v)`: the justification of `Ready(i, v)`, and
+what the all-`Echo` fast path of delivery guarantees. -/
+def EchoQ (B : ℕ → BrachaNode) (i : RbcId) (v : ByteString) : Prop :=
+  ∃ q, IsQuorum q ∧ ∀ n' ∈ q, nodeIsByz n' = false → .echo i v ∈ (B n').sentMsgs
+
+omit [ConsensusParticipant] in
+theorem EchoQ.mono {B B' : ℕ → BrachaNode} {i : RbcId} {v : ByteString}
+    (h : EchoQ B i v) (hB : ∀ k, (B k).sentMsgs ⊆ (B' k).sentMsgs) : EchoQ B' i v := by
+  obtain ⟨q, hq, he⟩ := h
+  exact ⟨q, hq, fun k hk hkb => hB k (he k hk hkb)⟩
+
+theorem Inv.echoQ_of_ready {B : ℕ → BrachaNode} (hinv : Inv B) {n : ℕ} {i : RbcId}
+    {v : ByteString} (hn : nodeIsByz n = false) (h : .ready i v ∈ (B n).sentMsgs) :
+    EchoQ B i v :=
+  hinv.sent n _ hn h
+
+/-- Agreement of `EchoQ`: honest nodes echo a single value per instance. -/
+theorem Inv.echoQ_agree [ConsensusAssump] {B : ℕ → BrachaNode} (hinv : Inv B) {i : RbcId}
+    {v v' : ByteString} (h : EchoQ B i v) (h' : EchoQ B i v') : v = v' := by
+  obtain ⟨q, hq, he⟩ := h
+  obtain ⟨q', hq', he'⟩ := h'
+  obtain ⟨k, hk, hk', hkb⟩ := quorum_overlap_honest hq hq'
+  exact ((hinv.sent k _ hkb (he k hk hkb)).2.2 v' (he' k hk' hkb)).symm
+
+/-- Validity of `EchoQ`: the sender of `i` is a participant, and if it is honest, it has broadcast
+`v`. -/
+theorem Inv.echoQ_valid [ConsensusAssump] {B : ℕ → BrachaNode} (hinv : Inv B) {i : RbcId}
+    {v : ByteString} (h : EchoQ B i v) :
+    i.1 ∈ participants ∧ (nodeIsByz i.1 = false → (B i.1).inputs.lookup i = some v) := by
+  obtain ⟨q, hq, he⟩ := h
+  obtain ⟨k, hk, -, hkb⟩ := quorum_overlap_honest hq hq
+  have hinit := (hinv.sent k _ hkb (he k hk hkb)).1
+  obtain ⟨h1, h2⟩ := hinv.recv k _ _ hkb hinit
+  exact ⟨h1, fun hs => (hinv.sent _ _ hs (h2 hs)).2⟩
+
+/-- The participants form a quorum. -/
+theorem participants_isQuorum [ConsensusAssump] : IsQuorum participants := by
+  obtain ⟨q, hq, -⟩ := ConsensusAssump.committee_live (self := ‹_›)
+  exact ⟨q, hq, fun k hk => ConsensusAssump.committee_valid q hq k hk⟩
+
+/-- The delivery evidence of an honest node (a `Ready` quorum, or `Echo` from every participant)
+gives `EchoQ`. -/
+theorem Inv.echoQ_of_delivery [ConsensusAssump] {B : ℕ → BrachaNode} (hinv : Inv B) {n : ℕ}
+    {i : RbcId} {v : ByteString} (hn : nodeIsByz n = false) (h : (B n).DeliveryEvidence i v) :
+    EchoQ B i v := by
+  rcases h with hq | he
+  · obtain ⟨k, hk, hr⟩ := hinv.ready_of_readiers hn (quorum_is_weak_quorum hq)
+    exact hinv.echoQ_of_ready hk hr
+  · exact ⟨participants, participants_isQuorum, fun k hk hkb =>
+      (hinv.recv n _ _ hn (he k hk)).2 hkb⟩
+
 end BrachaNode
 
 open BrachaNode in
@@ -1997,7 +2064,7 @@ functionality:
 * the Bracha messages sent by honest nodes have been recorded by them;
 * activations agree;
 * the value of an instance of an honest sender is the value it has broadcast, and the value of an
-  instance of a byzantine sender has been sent in `Ready` by an honest node. -/
+  instance of a byzantine sender has been echoed by the honest members of a quorum (`EchoQ`). -/
 structure BrachaSim (B : ℕ → BrachaNode) (sent sentJ : List Message) (rbc : RbcState) : Prop where
   inv : Inv B
   proto : ∀ s p q, (s, p) ∈ sent → protoPayload p = some q → (s, q) ∈ sentJ
@@ -2006,8 +2073,7 @@ structure BrachaSim (B : ℕ → BrachaNode) (sent sentJ : List Message) (rbc : 
     m ∈ (B s).sentMsgs
   act : ∀ n i, nodeIsByz n = false → ((n, i) ∈ rbc.activations ↔ i ∈ (B n).activated)
   valHonest : ∀ i, nodeIsByz i.1 = false → rbc.valueOf i = (B i.1).inputs.lookup i
-  valByz : ∀ i v, nodeIsByz i.1 = true → rbc.valueOf i = some v →
-    ∃ n, nodeIsByz n = false ∧ .ready i v ∈ (B n).sentMsgs
+  valByz : ∀ i v, nodeIsByz i.1 = true → rbc.valueOf i = some v → EchoQ B i v
 
 namespace BrachaSim
 
@@ -2052,8 +2118,7 @@ theorem update {b' : BrachaNode} (h : BrachaSim B sent sentJ rbc)
       simp [hin]
     · simpa [Function.update_of_ne hkn] using h.valHonest i hi
   valByz i v hi hv := by
-    obtain ⟨k, hk, hr⟩ := h.valByz i v hi hv
-    exact ⟨k, hk, (le_update hle k).sentMsgs hr⟩
+    exact (h.valByz i v hi hv).mono fun k => (le_update hle k).sentMsgs
 
 /-- Changing only the outputs of node `n`. -/
 theorem update_outputs (h : BrachaSim B sent sentJ rbc) (X : List RbcId) :
@@ -2123,8 +2188,7 @@ theorem activate (h : BrachaSim B sent sentJ rbc) (hn : nodeIsByz n = false) (ac
     · simp [Function.update_of_ne hkn]
   · intro i v hi hv
     rw [RbcState.valueOf, RbcState.inputs_activateAll, ← RbcState.valueOf] at hv
-    obtain ⟨k, hk, hr⟩ := h.valByz i v hi hv
-    exact ⟨k, hk, (le_update hle k).sentMsgs hr⟩
+    exact (h.valByz i v hi hv).mono fun k => (le_update hle k).sentMsgs
 
 /-- Node `n` broadcasts `b.2` in its instance `(n, b.1)`, if allowed. -/
 theorem broadcastStep {p : BrachaNode × List BrachaMsg}
@@ -2186,8 +2250,7 @@ theorem broadcastStep {p : BrachaNode × List BrachaMsg}
         rw [hn] at hi
         cases hi
       rw [RbcState.valueOf_broadcast, ite_eq_right hieq] at hv
-      obtain ⟨k, hk, hr⟩ := h.valByz i v hi hv
-      exact ⟨k, hk, (hmono k).sentMsgs hr⟩
+      exact (h.valByz i v hi hv).mono fun k => (hmono k).sentMsgs
     · intro m hm
       rcases List.mem_cons.1 hm with rfl | hm
       · exact List.mem_cons_self
@@ -2376,8 +2439,7 @@ theorem collectOutputs_evidence {b : BrachaNode} (h : b.PendOk) :
       obtain ⟨src, m⟩ := r
       cases m with
       | init => exact ih p hX h2
-      | echo => exact ih p hX h2
-      | ready i v =>
+      | echo i v | ready i v =>
         simp only [List.foldl_cons, outputStep]
         split_ifs with hcan
         · rw [hX] at hcan
@@ -2545,20 +2607,19 @@ omit [ConsensusCommittee] in
 theorem DetStep.step {st st' : J.State} (h : J.DetStep st st') : J.sem.step st st' :=
   Step.ofLocal h List.mem_cons_self
 
-/-- If some honest node has sent `Ready(i, v)`, then the value of instance `i` is `v`, after
-possibly letting the byzantine sender of `i` broadcast `v`. -/
+/-- If the honest members of a quorum have echoed `v` in instance `i` (`EchoQ`), then the value of
+instance `i` is `v`, after possibly letting the byzantine sender of `i` broadcast `v`. -/
 theorem ensure_value [ConsensusAssump] {B : ℕ → BrachaNode} {sent : List Message} {i : RbcId}
-    {v : ByteString} {k : ℕ} (hk : nodeIsByz k = false) (hr : .ready i v ∈ (B k).sentMsgs)
+    {v : ByteString} (hr : BrachaNode.EchoQ B i v)
     (st_J : J.State) (hS : BrachaSim B sent st_J.1.sent st_J.2) :
     ∃ rbc : RbcState, Relation.ReflTransGen J.DetStep st_J (st_J.1, rbc) ∧
       rbc.valueOf i = some v ∧ BrachaSim B sent st_J.1.sent rbc ∧ rbc.delivs = st_J.2.delivs := by
-  obtain ⟨hpart, hvalid⟩ := hS.inv.ready_valid hk hr
+  obtain ⟨hpart, hvalid⟩ := hS.inv.echoQ_valid hr
   cases hb : nodeIsByz i.1
   · exact ⟨st_J.2, .refl, by rw [hS.valHonest i hb, hvalid hb], hS, rfl⟩
   · cases hv : st_J.2.valueOf i with
     | some v' =>
-      obtain ⟨k', hk', hr'⟩ := hS.valByz i v' hb hv
-      exact ⟨st_J.2, .refl, by rw [hv, hS.inv.ready_agree hk' hk hr' hr], hS, rfl⟩
+      exact ⟨st_J.2, .refl, by rw [hv, hS.inv.echoQ_agree (hS.valByz i v' hb hv) hr], hS, rfl⟩
     | none =>
       refine ⟨st_J.2.broadcast i v,
         .single (LocalProbStep.rbcAdversary (RbcProbLStep.broadcastByz hpart hb hv)),
@@ -2578,13 +2639,13 @@ theorem ensure_value [ConsensusAssump] {B : ℕ → BrachaNode} {sent : List Mes
             split_ifs at hv' with he
             · cases hv'
               subst he
-              exact ⟨k, hk, hr⟩
+              exact hr
             · exact hS.valByz i' v' hi' hv' }
 
 /-- `J` delivers the outputs `outs` of node `nid`. -/
 theorem deliver_chain [ConsensusAssump] {B : ℕ → BrachaNode} {sent : List Message} {nid : ℕ}
     (h1 : nid ∈ participants) (h2 : nodeIsByz nid = false) (outs : List (RbcId × ByteString))
-    (hjust : ∀ o ∈ outs, o.1 ∈ (B nid).activated ∧ IsQuorum ((B nid).readiers o.1 o.2)) :
+    (hjust : ∀ o ∈ outs, o.1 ∈ (B nid).activated ∧ (B nid).DeliveryEvidence o.1 o.2) :
     ∀ st_J : J.State, BrachaSim B sent st_J.1.sent st_J.2 →
     ∃ st_J', Relation.ReflTransGen J.DetStep st_J st_J' ∧
       (∀ n, J.node st_J' n = if n = nid then
@@ -2604,8 +2665,7 @@ theorem deliver_chain [ConsensusAssump] {B : ℕ → BrachaNode} {sent : List Me
   | cons o outs ih =>
     intro st_J hS
     obtain ⟨hact, hq⟩ := hjust o List.mem_cons_self
-    obtain ⟨k, hk, hr⟩ := hS.inv.ready_of_readiers h2 (quorum_is_weak_quorum hq)
-    obtain ⟨rbc, hc, hval, hS', hdel⟩ := ensure_value hk hr st_J hS
+    obtain ⟨rbc, hc, hval, hS', hdel⟩ := ensure_value (hS.inv.echoQ_of_delivery h2 hq) st_J hS
     have hstep : J.DetStep (st_J.1, rbc) (J.doRbcDeliver nid o.1 o.2 (st_J.1, rbc)) :=
       LocalProbStep.rbcDeliver h1 h2 ((hS'.act nid o.1 h2).2 hact) hval
     obtain ⟨st_J', hc', hnode, hsent, hasks, hcrh, hS'', hdel'⟩ :=
