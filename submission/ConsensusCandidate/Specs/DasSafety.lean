@@ -222,15 +222,26 @@ section Requests
 def IsDasId (i : RbcId) : Prop := ∃ s r, i = rbc1Id s r ∨ i = rbc2Id s r
 
 theorem rbc1Id_tag_inj {s s' r r' : ℕ} : (rbc1Id s r).2 = (rbc1Id s' r').2 ↔ r = r' := by
-  simp only [rbc1Id, List.cons.injEq, true_and]
-  exact encodeNat_injective.eq_iff
+  constructor
+  · intro h
+    have := congrArg decodeTag h
+    rw [decodeTag_rbc1Id, decodeTag_rbc1Id] at this
+    simpa using this
+  · rintro rfl; rfl
 
 theorem rbc2Id_tag_inj {s s' r r' : ℕ} : (rbc2Id s r).2 = (rbc2Id s' r').2 ↔ r = r' := by
-  simp only [rbc2Id, List.cons.injEq, true_and]
-  exact encodeNat_injective.eq_iff
+  constructor
+  · intro h
+    have := congrArg decodeTag h
+    rw [decodeTag_rbc2Id, decodeTag_rbc2Id] at this
+    simpa using this
+  · rintro rfl; rfl
 
 theorem rbc1Id_tag_ne_rbc2Id {s s' r r' : ℕ} : (rbc1Id s r).2 ≠ (rbc2Id s' r').2 := by
-  simp [rbc1Id, rbc2Id]
+  intro h
+  have := congrArg decodeTag h
+  rw [decodeTag_rbc1Id, decodeTag_rbc2Id] at this
+  cases this
 
 theorem rbc1Id_eq_iff {s s' r r' : ℕ} : rbc1Id s r = rbc1Id s' r' ↔ s = s' ∧ r = r' := by
   constructor
@@ -861,17 +872,41 @@ theorem _root_.Das.Fast.choose_fields (votes : List ConsensusVal) (F : Fast) :
   · rfl
 
 variable [ConsensusValSerial] in
+/-- An early choice is the first valid input received, after a blank vote. -/
+theorem _root_.Das.Fast.early_spec {votes : List ConsensusVal} {F : Fast}
+    {o : Option ConsensusVal} {v : ConsensusVal} (h : F.early votes o = some v) :
+    o = none ∧ v ∈ votes ∧ ∃ j ∈ participants, (j, v) ∈ F.inMsgs := by
+  unfold Fast.early at h
+  split at h
+  · cases h
+  · refine ⟨rfl, ?_⟩
+    split_ifs at h
+    obtain ⟨e, he, rfl⟩ := Option.map_eq_some_iff.1 h
+    have hm : e ∈ F.validInputs votes := List.mem_of_mem_head? he
+    obtain ⟨j, hj, hb⟩ := List.mem_filterMap.1 hm
+    obtain ⟨m, hm1, hm2⟩ := Option.bind_eq_some_iff.1 hb
+    have h1 := List.mem_of_find?_eq_some hm1
+    have h2 := List.find?_some hm1
+    simp only [decide_eq_true_eq] at h2
+    split_ifs at hm2 with hc
+    cases hm2
+    refine ⟨mem_of_isValid hc, j, hj, ?_⟩
+    rw [← h2]
+    exact h1
+
+variable [ConsensusValSerial] in
 /-- A new choice is made by a node that has voted. -/
 theorem _root_.Das.Fast.choose_pick {votes : List ConsensusVal} {F : Fast} {v : ConsensusVal}
     (h : (F.choose votes).pick = some v) :
-    F.pick = some v ∨ ∃ o, F.vote = some o ∧ F.choice votes o = some v := by
+    F.pick = some v ∨ ∃ o, F.vote = some o ∧
+      (F.choice votes o = some v ∨ F.early votes o = some v) := by
   unfold Fast.choose at h
   split at h
   · next o _ ho =>
     dsimp only at h
     split_ifs at h
-    · exact .inr ⟨o, ho, h⟩
-    · exact .inl h
+    · exact .inr ⟨o, ho, .inl h⟩
+    · exact .inr ⟨o, ho, .inr h⟩
   · exact .inl h
 
 variable [ConsensusValSerial] in
@@ -976,7 +1011,8 @@ theorem fastSend_chMsgs (nid : ℕ) (s : Node) :
 variable [ConsensusValSerial] in
 theorem fastSend_pick {nid : ℕ} {s : Node} {v : ConsensusVal}
     (h : (s.fastSend nid).1.fast.pick = some v) :
-    s.fast.pick = some v ∨ ∃ o, s.fast.vote = some o ∧ s.fast.choice s.validVotes o = some v :=
+    s.fast.pick = some v ∨ ∃ o, s.fast.vote = some o ∧
+      (s.fast.choice s.validVotes o = some v ∨ s.fast.early s.validVotes o = some v) :=
   Fast.choose_pick ((fastSend_fast nid s).2.2.1.symm.trans h)
 
 variable [ConsensusValSerial] in
@@ -2712,7 +2748,7 @@ theorem das_fastInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
       · rw [e1] at h
         exact hold h
       · rw [e1] at h
-        rcases Node.fastSend_pick h with h | ⟨o, ho, hc⟩
+        rcases Node.fastSend_pick h with h | ⟨o, ho, hc | hc⟩
         · exact hold h
         · rcases (Fast.choice_spec hc).1 with rfl | ⟨h1, h2 | ⟨j, hj, h2⟩⟩
           · obtain ⟨-, h1, h2⟩ := ih.vote n v ho
@@ -2722,6 +2758,8 @@ theorem das_fastInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
             cases hb : nodeIsByz j with
             | true => exact .inr ⟨j, hj, hb⟩
             | false => exact (ih.vote j v (ih.voteRecv n _ h2 hb)).2.2
+        · obtain ⟨-, h1, h2⟩ := Fast.early_spec hc
+          exact ⟨hn, hvm n h1, hin n v h2⟩
       · rw [e1, (Node.handleMsg_fast _ _).1] at h
         exact hold h
     · have hold : (∃ o, ((impl f).node st n).fast.vote = some o ∧
@@ -2735,9 +2773,11 @@ theorem das_fastInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
       · rw [e1] at h
         exact ih.pickVote n v h
       · rw [e1] at h
-        rcases Node.fastSend_pick h with h | ⟨o, ho, hc⟩
+        rcases Node.fastSend_pick h with h | ⟨o, ho, hc | hc⟩
         · exact ih.pickVote n v h
         · exact ⟨o, ho, (Fast.choice_spec hc).2⟩
+        · obtain ⟨rfl, -⟩ := Fast.early_spec hc
+          exact ⟨none, ho, fun w hw => by cases hw⟩
       · rw [e1, (Node.handleMsg_fast _ _).1] at h
         exact ih.pickVote n v h
 

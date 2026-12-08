@@ -109,13 +109,44 @@ namespace Das
 /-! ### Instance identifiers -/
 
 /-- The RBC1 instance of round `r` of `sender`. -/
-def rbc1Id (sender r : ℕ) : RbcId := (sender, 1 :: encodeNat r)
+def rbc1Id (sender r : ℕ) : RbcId := (sender, encodeNat (2 * r))
 
-/-- The RBC2 instance of round `r` of `sender`. -/
-def rbc2Id (sender r : ℕ) : RbcId := (sender, 2 :: encodeNat r)
+/-- The RBC2 instance of round `r` of `sender` (`[]` in round `0` for 1-byte Bracha headers). -/
+def rbc2Id (sender r : ℕ) : RbcId :=
+  (sender, match r with | 0 => [] | r' + 1 => encodeNat (2 * r' + 1))
+
+/-- Parse the tag of an instance: its kind byte and its round. -/
+def decodeTag (bs : ByteString) : Option (UInt8 × ℕ) :=
+  if bs = [] then some (2, 0)
+  else
+    match decodeNat bs with
+    | some (k, []) => if k % 2 = 0 then some (1, k / 2) else some (2, k / 2 + 1)
+    | _ => none
+
+theorem decodeTag_rbc1Id (s r : ℕ) : decodeTag (rbc1Id s r).2 = some (1, r) := by
+  have hne := encodeNat_ne_nil (2 * r)
+  have hd := decodeNat_encodeNat (2 * r) []
+  rw [List.append_nil] at hd
+  have hm : (2 * r) % 2 = 0 := by omega
+  have hdiv : (2 * r) / 2 = r := by omega
+  simp [rbc1Id, decodeTag, hne, hd, hm, hdiv]
+
+theorem decodeTag_rbc2Id (s r : ℕ) : decodeTag (rbc2Id s r).2 = some (2, r) := by
+  cases r with
+  | zero => simp [rbc2Id, decodeTag]
+  | succ r' =>
+    have hne := encodeNat_ne_nil (2 * r' + 1)
+    have hd := decodeNat_encodeNat (2 * r' + 1) []
+    rw [List.append_nil] at hd
+    have hm : (2 * r' + 1) % 2 ≠ 0 := by omega
+    have hdiv : (2 * r' + 1) / 2 + 1 = r' + 1 := by omega
+    simp [rbc2Id, decodeTag, hne, hd, hm, hdiv]
 
 theorem rbc1Id_ne_rbc2Id (s r s' r' : ℕ) : rbc1Id s r ≠ rbc2Id s' r' := by
-  simp [rbc1Id, rbc2Id]
+  intro h
+  have := congrArg (fun i : RbcId => decodeTag i.2) h
+  rw [decodeTag_rbc1Id, decodeTag_rbc2Id] at this
+  cases this
 
 theorem encodeNat_injective : Function.Injective encodeNat := by
   intro a b h
@@ -125,31 +156,21 @@ theorem encodeNat_injective : Function.Injective encodeNat := by
 
 theorem rbc1Id_injective : Function.Injective (fun p : ℕ × ℕ => rbc1Id p.1 p.2) := by
   rintro ⟨a, b⟩ ⟨c, d⟩ h
-  simp only [rbc1Id, Prod.mk.injEq, List.cons.injEq, true_and] at h
-  rw [h.1, encodeNat_injective h.2]
+  have h1 := congrArg Prod.fst h
+  have h2 := congrArg (fun i : RbcId => decodeTag i.2) h
+  rw [decodeTag_rbc1Id, decodeTag_rbc1Id] at h2
+  simp only [rbc1Id, Option.some.injEq, Prod.mk.injEq, true_and] at h1 h2
+  exact Prod.ext h1 h2
 
 theorem rbc2Id_injective : Function.Injective (fun p : ℕ × ℕ => rbc2Id p.1 p.2) := by
   rintro ⟨a, b⟩ ⟨c, d⟩ h
-  simp only [rbc2Id, Prod.mk.injEq, List.cons.injEq, true_and] at h
-  rw [h.1, encodeNat_injective h.2]
-
-/-- Parse the tag of an instance: its kind byte and its round. -/
-def decodeTag : ByteString → Option (UInt8 × ℕ)
-  | [] => none
-  | b :: bs =>
-    match decodeNat bs with
-    | some (r, []) => some (b, r)
-    | _ => none
-
-theorem decodeTag_rbc1Id (s r : ℕ) : decodeTag (rbc1Id s r).2 = some (1, r) := by
-  have := decodeNat_encodeNat r []
-  rw [List.append_nil] at this
-  simp [rbc1Id, decodeTag, this]
-
-theorem decodeTag_rbc2Id (s r : ℕ) : decodeTag (rbc2Id s r).2 = some (2, r) := by
-  have := decodeNat_encodeNat r []
-  rw [List.append_nil] at this
-  simp [rbc2Id, decodeTag, this]
+  have h1 : a = c := by
+    have := congrArg Prod.fst h
+    cases b <;> cases d <;> exact this
+  have h2 := congrArg (fun i : RbcId => decodeTag i.2) h
+  rw [decodeTag_rbc2Id, decodeTag_rbc2Id] at h2
+  simp only [Option.some.injEq, Prod.mk.injEq, true_and] at h2
+  exact Prod.ext h1 h2
 
 /-! ### Lookups and quorum tests -/
 
@@ -1362,6 +1383,20 @@ def Fast.validInputs (votes : List ConsensusVal) (F : Fast) : List (ℕ × Conse
     (F.inMsgs.find? fun m => decide (m.1 = j)).bind fun m =>
       if isValid votes m.2 then some (j, m.2) else none
 
+/-- The early choice of a node that has cast a blank vote `o` without having the inputs of all
+participants: the first valid input received, in the order of the participants. When the missing
+nodes are silent, the honest nodes have received the same inputs and choose the same value without
+waiting for the votes, one message delay earlier, so that RBC2 of round `0` starts after one message
+delay. -/
+def Fast.early (votes : List ConsensusVal) (o : Option ConsensusVal) (F : Fast) :
+    Option ConsensusVal :=
+  match o with
+  | some _ => none
+  | none =>
+    if decide (F.inMsgs.length < participants.length) then
+      (F.validInputs votes).head?.map Prod.snd
+    else none
+
 /-- The vote `o` is a vote for `v`. -/
 def isVoteFor (v : ConsensusVal) : Option ConsensusVal → Bool
   | none => false
@@ -1409,14 +1444,14 @@ def Fast.choice (votes : List ConsensusVal) (o : Option ConsensusVal) (F : Fast)
     | none => F.supported votes
 
 /-- Choose once the votes of a quorum are there, and those of all nodes that have supported an
-input. -/
+input; before that, choose early after a blank vote without all inputs (`Fast.early`). -/
 def Fast.choose (votes : List ConsensusVal) (F : Fast) : Fast :=
   match F.pick, F.vote with
   | none, some o =>
     let w := F.voters fun _ => true
     if isQuorumB w && F.supMsgs.all fun m => inNats m.1 w then
       { F with pick := F.choice votes o }
-    else F
+    else { F with pick := F.early votes o }
   | _, _ => F
 
 /-- Handle a message: record the messages `<Activated, r>` and those of the fast choice, ignore the

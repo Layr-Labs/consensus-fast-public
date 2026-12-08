@@ -73,6 +73,19 @@ theorem decodeNat_encodeNat (n : ℕ) (r : ByteString) :
       · simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq, and_true]
         omega
 
+theorem encodeNat_ne_nil (n : ℕ) : encodeNat n ≠ [] := by
+  rw [encodeNat]
+  split_ifs <;> simp
+
+theorem encodeNat_add_two_head (n : ℕ) :
+    ∃ b rest, encodeNat (n + 2) = b :: rest ∧ b ≠ 1 := by
+  rw [encodeNat]
+  split_ifs with h
+  · refine ⟨(n + 2).toUInt8, [], rfl, ?_⟩
+    intro heq; have := congrArg UInt8.toNat heq; simp [Nat.toUInt8] at this; omega
+  · refine ⟨((n + 2) % 128 + 128).toUInt8, encodeNat ((n + 2) / 128), rfl, ?_⟩
+    intro heq; have := congrArg UInt8.toNat heq; simp [Nat.toUInt8] at this; omega
+
 /-- Length-prefixed encoding of byte strings. -/
 def encodeBytes (s : ByteString) : ByteString := encodeNat s.length ++ s
 
@@ -98,7 +111,7 @@ inductive BrachaMsg
 
 namespace BrachaMsg
 
-def kind : BrachaMsg → UInt8
+def kind : BrachaMsg → ℕ
   | init .. => 0
   | echo .. => 1
   | ready .. => 2
@@ -109,7 +122,7 @@ def inst : BrachaMsg → RbcId
 def val : BrachaMsg → ByteString
   | init _ v | echo _ v | ready _ v => v
 
-def mk : UInt8 → RbcId → ByteString → Option BrachaMsg
+def mk : ℕ → RbcId → ByteString → Option BrachaMsg
   | 0, i, v => some (init i v)
   | 1, i, v => some (echo i v)
   | 2, i, v => some (ready i v)
@@ -118,45 +131,97 @@ def mk : UInt8 → RbcId → ByteString → Option BrachaMsg
 theorem mk_kind (m : BrachaMsg) : mk m.kind m.inst m.val = some m := by
   cases m <;> rfl
 
+/-- Pack sender, phase, and common round-0 instance tags (`[1]`, `[1, 0]`) into a single header
+natural `≥ 2` so the leading byte is never `1` (`protoFrame`), leaving `m.val` undelimited at the
+end of the datagram. -/
 def encode (m : BrachaMsg) : ByteString :=
-  m.kind :: (encodeNat m.inst.1 ++ encodeBytes m.inst.2 ++ encodeBytes m.val)
+  if m.inst.2 = [1] then
+    encodeNat (12 * m.inst.1 + 3 * m.kind + 1 + 2) ++ m.val
+  else if m.inst.2 = [1, 0] then
+    encodeNat (12 * m.inst.1 + 3 * m.kind + 2 + 2) ++ m.val
+  else
+    encodeNat (12 * m.inst.1 + 3 * m.kind + 2) ++ encodeBytes m.inst.2 ++ m.val
 
-def decode : ByteString → Option BrachaMsg
-  | [] => none
-  | k :: r =>
-    (decodeNat r).bind fun p1 => (decodeBytes p1.2).bind fun p2 =>
-      (decodeBytes p2.2).bind fun p3 => mk k (p1.1, p2.1) p3.1
+def decode (r : ByteString) : Option BrachaMsg :=
+  (decodeNat r).bind fun header =>
+    if header.1 < 2 then none
+    else
+      let x := header.1 - 2
+      let tc := x % 3
+      let q := x / 3
+      let k := q % 4
+      let s := q / 4
+      if tc = 1 then mk k (s, [1]) header.2
+      else if tc = 2 then mk k (s, [1, 0]) header.2
+      else (decodeBytes header.2).bind fun body => mk k (s, body.1) body.2
+
+theorem encode_head_ne_one (m : BrachaMsg) :
+    ∃ b rest, m.encode = b :: rest ∧ b ≠ 1 := by
+  unfold encode
+  split_ifs
+  · obtain ⟨b, rest, he, hb⟩ := encodeNat_add_two_head (12 * m.inst.1 + 3 * m.kind + 1)
+    exact ⟨b, rest ++ m.val, by rw [he, List.cons_append], hb⟩
+  · obtain ⟨b, rest, he, hb⟩ := encodeNat_add_two_head (12 * m.inst.1 + 3 * m.kind + 2)
+    exact ⟨b, rest ++ m.val, by rw [he, List.cons_append], hb⟩
+  · obtain ⟨b, rest, he, hb⟩ := encodeNat_add_two_head (12 * m.inst.1 + 3 * m.kind)
+    exact ⟨b, rest ++ encodeBytes m.inst.2 ++ m.val,
+      by rw [he, List.cons_append, List.cons_append], hb⟩
 
 theorem decode_encode (m : BrachaMsg) : decode m.encode = some m := by
-  have := decodeBytes_encodeBytes m.val []
-  rw [List.append_nil] at this
-  simp [encode, decode, List.append_assoc, decodeNat_encodeNat, decodeBytes_encodeBytes, this,
-    mk_kind]
+  have hk : m.kind < 4 := by cases m <;> simp [kind]
+  unfold encode
+  split_ifs with h1 h2
+  · have hge : ¬ (12 * m.inst.1 + 3 * m.kind + 1 + 2 < 2) := by omega
+    have htc : (12 * m.inst.1 + 3 * m.kind + 1 + 2 - 2) % 3 = 1 := by omega
+    have hk' : ((12 * m.inst.1 + 3 * m.kind + 1 + 2 - 2) / 3) % 4 = m.kind := by omega
+    have hs' : ((12 * m.inst.1 + 3 * m.kind + 1 + 2 - 2) / 3) / 4 = m.inst.1 := by omega
+    have hinst : (m.inst.1, ([1] : ByteString)) = m.inst := Prod.ext rfl h1.symm
+    simp only [decode, decodeNat_encodeNat, Option.bind_some, hge, ↓reduceIte, htc, hk', hs',
+      hinst, mk_kind]
+  · have hge : ¬ (12 * m.inst.1 + 3 * m.kind + 2 + 2 < 2) := by omega
+    have htc2 : (12 * m.inst.1 + 3 * m.kind + 2 + 2 - 2) % 3 = 2 := by omega
+    have hk' : ((12 * m.inst.1 + 3 * m.kind + 2 + 2 - 2) / 3) % 4 = m.kind := by omega
+    have hs' : ((12 * m.inst.1 + 3 * m.kind + 2 + 2 - 2) / 3) / 4 = m.inst.1 := by omega
+    have hinst : (m.inst.1, ([1, 0] : ByteString)) = m.inst := Prod.ext rfl h2.symm
+    have h21 : ¬ ((2 : ℕ) = 1) := by decide
+    simp only [decode, decodeNat_encodeNat, Option.bind_some, hge, ↓reduceIte, htc2, h21, hk', hs',
+      hinst, mk_kind]
+  · have hge : ¬ (12 * m.inst.1 + 3 * m.kind + 2 < 2) := by omega
+    have htc1 : (12 * m.inst.1 + 3 * m.kind + 2 - 2) % 3 ≠ 1 := by omega
+    have htc2 : (12 * m.inst.1 + 3 * m.kind + 2 - 2) % 3 ≠ 2 := by omega
+    have hk' : ((12 * m.inst.1 + 3 * m.kind + 2 - 2) / 3) % 4 = m.kind := by omega
+    have hs' : ((12 * m.inst.1 + 3 * m.kind + 2 - 2) / 3) / 4 = m.inst.1 := by omega
+    simp only [decode, List.append_assoc, decodeNat_encodeNat, Option.bind_some, hge, ↓reduceIte,
+      htc1, htc2, hk', hs', decodeBytes_encodeBytes, Prod.mk.eta, mk_kind]
 
 end BrachaMsg
 
-/-! Payloads of `withBracha`: `0x00` followed by a serialized `BrachaMsg`, or any other byte
-followed by a payload of the protocol. -/
+/-! Payloads of `withBracha`: `0x01` followed by a payload of the protocol, or any other leading
+byte for a serialized `BrachaMsg`. -/
 
 /-- The payload carrying a message of Bracha's algorithm. -/
-def rbcFrame (m : BrachaMsg) : ByteString := 0 :: m.encode
+def rbcFrame (m : BrachaMsg) : ByteString := m.encode
 
 /-- The payload carrying the protocol payload `q`. -/
 def protoFrame (q : ByteString) : ByteString := 1 :: q
 
 def rbcPayload : ByteString → Option BrachaMsg
   | [] => none
-  | b :: r => if b = 0 then BrachaMsg.decode r else none
+  | b :: r => if b = 1 then none else BrachaMsg.decode (b :: r)
 
 def protoPayload : ByteString → Option ByteString
   | [] => none
-  | b :: q => if b = 0 then none else some q
+  | b :: q => if b = 1 then some q else none
 
 @[simp] theorem rbcPayload_rbcFrame (m : BrachaMsg) : rbcPayload (rbcFrame m) = some m := by
-  simp [rbcPayload, rbcFrame, BrachaMsg.decode_encode]
+  obtain ⟨b, rest, he, hb⟩ := BrachaMsg.encode_head_ne_one m
+  rw [rbcFrame, he]
+  simp only [rbcPayload, hb, ↓reduceIte, ← he, BrachaMsg.decode_encode]
 
 @[simp] theorem protoPayload_rbcFrame (m : BrachaMsg) : protoPayload (rbcFrame m) = none := by
-  simp [protoPayload, rbcFrame]
+  obtain ⟨b, rest, he, hb⟩ := BrachaMsg.encode_head_ne_one m
+  rw [rbcFrame, he]
+  simp [protoPayload, hb]
 
 @[simp] theorem rbcPayload_protoFrame (q : ByteString) : rbcPayload (protoFrame q) = none := by
   simp [rbcPayload, protoFrame]
