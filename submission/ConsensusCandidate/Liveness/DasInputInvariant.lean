@@ -156,12 +156,6 @@ def ConfirmResolved (F : Fast) : Prop :=
   ∀ src, src ∈ F.grp.confirmMsgs → (∃ b, (src, b) ∈ F.grp.ballotMsgs) →
     (∃ c, (src, c) ∈ F.grp.stateMsgs) ∧ (∃ w, (src, w) ∈ F.lock.candMsgs)
 
-/-- Invariant: whenever `src ∈ F.lock.candBallotMsgs` and `(src, b) ∈ F.grp.ballotMsgs`, the
-candidate from `src` has already been resolved. -/
-def CandBallotResolved (F : Fast) : Prop :=
-  ∀ src, src ∈ F.lock.candBallotMsgs → (∃ b, (src, b) ∈ F.grp.ballotMsgs) →
-    ∃ w, (src, w) ∈ F.lock.candMsgs
-
 /-- Invariant: whenever `src ∈ L.markSelfMsgs` and `(src, v) ∈ L.candMsgs`, the mark from `src`
 has already been resolved. -/
 def MarkSelfResolved (L : Lock) : Prop :=
@@ -174,295 +168,136 @@ def VoteEarlyResolved (F : Fast) : Prop :=
   ∀ src, src ∈ F.voteEarlyMsgs → (∃ v, (src, v) ∈ F.earlyMsgs) →
     ∃ o, (src, o) ∈ F.voteMsgs
 
-/-- Invariant: whenever `src ∈ F.lock.candEarlyMsgs` and `(src, v) ∈ F.earlyMsgs`, the candidate
-from `src` has already been resolved. -/
-def CandEarlyResolved (F : Fast) : Prop :=
-  ∀ src, src ∈ F.lock.candEarlyMsgs → (∃ v, (src, v) ∈ F.earlyMsgs) →
-    ∃ w, (src, w) ∈ F.lock.candMsgs
-
-/-- Invariant: whenever `(src, S) ∈ F.grp.castEarlyMsgs` and `(src, v) ∈ F.earlyMsgs`, the ballot
-from `src` has already been resolved. -/
-def CastEarlyResolved (F : Fast) : Prop :=
-  ∀ src S, (src, S) ∈ F.grp.castEarlyMsgs → (∃ v, (src, v) ∈ F.earlyMsgs) →
-    ∃ b, (src, b) ∈ F.grp.ballotMsgs
-
-/-- Invariant: whenever `(src, S) ∈ F.grp.castSelfMsgs` and `(src, v) ∈ F.inMsgs`, the ballot
-from `src` has already been resolved. -/
-def CastSelfResolved (F : Fast) : Prop :=
-  ∀ src S, (src, S) ∈ F.grp.castSelfMsgs → (∃ v, (src, v) ∈ F.inMsgs) →
-    ∃ b, (src, b) ∈ F.grp.ballotMsgs
-
-theorem das_confirm_candBallot_resolved {st : (impl f).State} (hv : (impl f).sem.ValidState st) (n : ℕ) :
-    ConfirmResolved ((impl f).node st n).fast ∧ CandBallotResolved ((impl f).node st n).fast := by
-  have hRC_state : ∀ (src : ℕ) (o : Option Ballot) (G : Group),
-      ∃ c, (src, c) ∈ (G.recvState src o).stateMsgs := fun src o G => by
-    unfold Group.recvState
-    split_ifs with h
-    · obtain ⟨⟨a, w⟩, h1, rfl⟩ := List.mem_map.1 ((inNats_iff _ _).1 h)
-      exact ⟨w, h1⟩
-    · exact ⟨o, List.mem_append_right _ (List.mem_singleton_self _)⟩
-  have hRC_cand : ∀ (src : ℕ) (v : ConsensusVal) (L : Lock),
-      ∃ w, (src, w) ∈ (L.recvCand src v).candMsgs := fun src v L => by
-    unfold Lock.recvCand; dsimp only
-    rw [(Lock.resolveMark_fields src _).2.2.2.1]
-    split_ifs with h
-    · obtain ⟨⟨a, w⟩, h1, rfl⟩ := List.mem_map.1 ((inNats_iff _ _).1 h)
-      exact ⟨w, h1⟩
-    · exact ⟨v, List.mem_append_right _ (List.mem_singleton_self _)⟩
+theorem das_confirmResolved {st : (impl f).State} (hv : (impl f).sem.ValidState st) (n : ℕ) :
+    ConfirmResolved ((impl f).node st n).fast := by
   have hRC : ∀ (src : ℕ) (F : Fast),
       (∀ x, x ≠ src → x ∈ F.grp.confirmMsgs → (∃ b, (x, b) ∈ F.grp.ballotMsgs) →
         (∃ c, (x, c) ∈ F.grp.stateMsgs) ∧ (∃ w, (x, w) ∈ F.lock.candMsgs)) →
-      (∀ x, x ≠ src → x ∈ F.lock.candBallotMsgs → (∃ b, (x, b) ∈ F.grp.ballotMsgs) →
-        ∃ w, (x, w) ∈ F.lock.candMsgs) →
-      ConfirmResolved (F.resolveConfirm src) ∧ CandBallotResolved (F.resolveConfirm src) := by
-    intro src F ihC ihB
-    have hrg := Fast.resolveConfirm_grp src F
-    have hrl := Fast.resolveConfirm_lock src F
-    refine ⟨fun x hx hbal => ?_, fun x hx hbal => ?_⟩
-    · rw [hrg.2.2.2.1] at hx
-      rw [hrg.2.2.1] at hbal
-      by_cases hxs : x = src
-      · subst hxs
-        obtain ⟨b, hb⟩ := hbal
-        unfold Fast.resolveConfirm
-        cases hf : F.grp.ballotMsgs.find? (fun m => decide (m.1 = x)) with
-        | none => exact absurd (List.find?_eq_none.1 hf (x, b) hb) (by simp)
-        | some p =>
+      ConfirmResolved (F.resolveConfirm src) := by
+    intro src F ih x hx hbal
+    have hfields : (F.resolveConfirm src).grp.confirmMsgs = F.grp.confirmMsgs ∧
+        (F.resolveConfirm src).grp.ballotMsgs = F.grp.ballotMsgs ∧
+        F.grp.stateMsgs ⊆ (F.resolveConfirm src).grp.stateMsgs ∧
+        F.lock.candMsgs ⊆ (F.resolveConfirm src).lock.candMsgs := by
+      unfold Fast.resolveConfirm
+      split_ifs
+      · split
+        · exact ⟨((Group.recv_fields _ _).2.1 _).2.2.2.1, ((Group.recv_fields _ _).2.1 _).2.2.1,
+            ((Group.recv_fields _ _).2.1 _).2.2.2.2.1, (Lock.recvCand_fields _ _ _).2.2.2.1⟩
+        · exact ⟨rfl, rfl, List.Subset.refl _, List.Subset.refl _⟩
+      · split
+        · exact ⟨rfl, rfl, List.Subset.refl _, (Lock.recvCand_fields _ _ _).2.2.2.1⟩
+        · exact ⟨rfl, rfl, List.Subset.refl _, List.Subset.refl _⟩
+      · exact ⟨rfl, rfl, List.Subset.refl _, List.Subset.refl _⟩
+    rw [hfields.1] at hx
+    rw [hfields.2.1] at hbal
+    by_cases hxs : x = src
+    · subst hxs
+      obtain ⟨b, hb⟩ := hbal
+      unfold Fast.resolveConfirm
+      rw [ite_eq_left ((inNats_iff _ _).2 hx)]
+      cases hf : F.grp.ballotMsgs.find? (fun m => decide (m.1 = x)) with
+      | none => exact absurd (List.find?_eq_none.1 hf (x, b) hb) (by simp)
+      | some p =>
+        refine ⟨?_, ?_⟩
+        · unfold Group.recvState
+          split_ifs with h
+          · obtain ⟨⟨a, w⟩, h1, rfl⟩ := List.mem_map.1 ((inNats_iff _ _).1 h)
+            exact ⟨w, h1⟩
+          · exact ⟨some p.2, List.mem_append_right _ (List.mem_singleton_self _)⟩
+        · unfold Lock.recvCand
           dsimp only
-          have hsc : inNats x F.grp.confirmMsgs = true := (inNats_iff _ _).2 hx
-          simp only [hsc, ↓reduceIte, Bool.true_or]
-          exact ⟨hRC_state x (some p.2) F.grp, hRC_cand x p.2.2 F.lock⟩
-      · obtain ⟨⟨c, hc⟩, ⟨w, hw⟩⟩ := ihC x hxs hx hbal
-        exact ⟨⟨c, hrg.2.2.2.2.2.2.1 hc⟩, ⟨w, hrl.2.2.2.2.2.2.1 hw⟩⟩
-    · rw [hrl.2.2.2.2.2.1] at hx
-      rw [hrg.2.2.1] at hbal
-      by_cases hxs : x = src
-      · subst hxs
-        obtain ⟨b, hb⟩ := hbal
-        unfold Fast.resolveConfirm
-        cases hf : F.grp.ballotMsgs.find? (fun m => decide (m.1 = x)) with
-        | none => exact absurd (List.find?_eq_none.1 hf (x, b) hb) (by simp)
-        | some p =>
-          dsimp only
-          have hcb : inNats x F.lock.candBallotMsgs = true := (inNats_iff _ _).2 hx
-          simp only [hcb, Bool.or_true, ↓reduceIte]
-          exact hRC_cand x p.2.2 F.lock
-      · obtain ⟨w, hw⟩ := ihB x hxs hx hbal
-        exact ⟨w, hrl.2.2.2.2.2.2.1 hw⟩
-  have hBallot : ∀ (src : ℕ) (b : Ballot) (F : Fast),
-      ConfirmResolved F ∧ CandBallotResolved F →
-      ConfirmResolved ({ F with grp := F.grp.recvBallot src b }.resolveConfirm src) ∧
-      CandBallotResolved ({ F with grp := F.grp.recvBallot src b }.resolveConfirm src) := by
-    intro src b F ⟨ihC, ihB⟩
-    obtain ⟨-, -, g3, g4, -, g6⟩ := (Group.recv_fields src F.grp).1 b
-    apply hRC src
-    · intro x hne hx ⟨c, hc⟩
-      rw [g4] at hx
-      rcases g6 (x, c) hc with hc | hxc
-      · obtain ⟨⟨s0, hs0⟩, ⟨w, hw⟩⟩ := ihC x hx ⟨c, hc⟩
-        exact ⟨⟨s0, g3 ▸ hs0⟩, ⟨w, hw⟩⟩
-      · exact absurd (congrArg Prod.fst hxc) hne
-    · intro x hne hx ⟨c, hc⟩
-      rcases g6 (x, c) hc with hc | hxc
-      · exact ihB x hx ⟨c, hc⟩
-      · exact absurd (congrArg Prod.fst hxc) hne
-  have hRI : ∀ (src : ℕ) (F : Fast),
-      ConfirmResolved F ∧ CandBallotResolved F →
-      ConfirmResolved (F.resolveInput src) ∧ CandBallotResolved (F.resolveInput src) := by
-    intro src F ih
-    unfold Fast.resolveInput
-    split
-    · exact hBallot src _ F ih
-    · exact ih
-  have hRVE : ∀ (src : ℕ) (F : Fast),
-      ConfirmResolved F ∧ CandBallotResolved F →
-      ConfirmResolved (F.resolveVoteEarly src) ∧ CandBallotResolved (F.resolveVoteEarly src) := by
-    intro src F ⟨ihC, ihB⟩
-    unfold Fast.resolveVoteEarly
-    cases F.earlyMsgs.find? (fun m => decide (m.1 = src)) with
-    | none => exact ⟨ihC, ihB⟩
-    | some p =>
-      dsimp only
-      set F1 : Fast := if inNats src F.voteEarlyMsgs then F.recvVote src (some p.2) else F
-      have hF1 : F1.grp = F.grp ∧ F1.lock = F.lock := by
-        dsimp only [F1]; split_ifs
-        · unfold Fast.recvVote; split_ifs <;> exact ⟨rfl, rfl⟩
-        · exact ⟨rfl, rfl⟩
-      set L1 : Lock := if inNats src F1.lock.candEarlyMsgs then F1.lock.recvCand src p.2 else F1.lock
-      set F2 : Fast := { F1 with lock := L1 }
-      have hF2 : ConfirmResolved F2 ∧ CandBallotResolved F2 := by
-        have hL : L1.candBallotMsgs = F.lock.candBallotMsgs ∧ F.lock.candMsgs ⊆ L1.candMsgs := by
-          dsimp only [L1]; rw [hF1.2]; split_ifs
-          · exact ⟨(Lock.recvCand_compact _ _ _).2, (Lock.recvCand_fields _ _ _).2.2.2.1⟩
-          · exact ⟨rfl, List.Subset.refl _⟩
-        refine ⟨fun x hx hbal => ?_, fun x hx hbal => ?_⟩
-        · change x ∈ F1.grp.confirmMsgs at hx
-          change ∃ b, (x, b) ∈ F1.grp.ballotMsgs at hbal
-          rw [hF1.1] at hx hbal
-          obtain ⟨⟨c, hc⟩, ⟨w, hw⟩⟩ := ihC x hx hbal
-          exact ⟨⟨c, hF1.1.symm ▸ hc⟩, ⟨w, hL.2 hw⟩⟩
-        · change x ∈ L1.candBallotMsgs at hx
-          change ∃ b, (x, b) ∈ F1.grp.ballotMsgs at hbal
-          rw [hL.1] at hx; rw [hF1.1] at hbal
-          obtain ⟨w, hw⟩ := ihB x hx hbal
-          exact ⟨w, hL.2 hw⟩
-      split
-      · exact hBallot src _ F2 hF2
-      · exact hF2
+          rw [(Lock.resolveMark_fields x _).2.2.2.1]
+          split_ifs with h
+          · obtain ⟨⟨a, w⟩, h1, rfl⟩ := List.mem_map.1 ((inNats_iff _ _).1 h)
+            exact ⟨w, h1⟩
+          · exact ⟨p.2.2, List.mem_append_right _ (List.mem_singleton_self _)⟩
+    · obtain ⟨⟨c, hc⟩, ⟨w, hw⟩⟩ := ih x hxs hx hbal
+      exact ⟨⟨c, hfields.2.2.1 hc⟩, ⟨w, hfields.2.2.2 hw⟩⟩
   induction hv with
-  | init =>
-    exact ⟨fun src h => by simp [node_init, Node.init] at h,
-      fun src h => by simp [node_init, Node.init] at h⟩
+  | init => intro src h; simp [node_init, Node.init] at h
   | @step st st' hv0 hstep ih =>
     rcases step_fast hstep n with e | ⟨-, e | ⟨msg, -, e⟩⟩
     · rw [e]; exact ih
-    · have hgrp := (Node.fastSend_fast n ((impl f).node st n)).2.2.2.2.1
+    · intro x hx hbal
+      have hgrp := (Node.fastSend_fast n ((impl f).node st n)).2.2.2.2.1
       have hlock := (Node.fastSend_lock n ((impl f).node st n)).1
-      have hcb : (((impl f).node st n).fast.lock.send
-          (((impl f).node st n).fastSend n).1.candInput
-          (((impl f).node st n).troOutputs.lookup 0).isSome).1.candBallotMsgs =
-          ((impl f).node st n).fast.lock.candBallotMsgs := by
-        unfold Lock.send; dsimp only; rw [Lock.close_fields, Lock.sendMark_fields, Lock.sendCand_fields]
-      refine ⟨fun x hx hbal => ?_, fun x hx hbal => ?_⟩
-      · rw [e, hgrp] at hx hbal ⊢
-        rw [hlock, (Lock.send_fields _ _ _).1]
-        exact ih.1 x hx hbal
-      · rw [e, hlock, hcb] at hx
-        rw [e, hgrp] at hbal
-        rw [e, hlock, (Lock.send_fields _ _ _).1]
-        exact ih.2 x hx hbal
+      rw [e, hgrp] at hx hbal ⊢
+      rw [hlock, (Lock.send_fields _ _ _).1]
+      exact ih x hx hbal
     · rw [e]
       obtain ⟨src, p⟩ := msg
-      have hV_pres : ∀ (o : Option ConsensusVal) (F : Fast),
-          ConfirmResolved F ∧ CandBallotResolved F →
-          ConfirmResolved (F.recvVote src o) ∧ CandBallotResolved (F.recvVote src o) := fun o F hF => by
-        unfold Fast.recvVote; split_ifs <;> exact hF
       unfold Node.handleMsg
       split
       · exact ih
       · simp only [Fast.recv]
         split
         · split
-          · exact hRI src _ (by unfold Fast.recvInput; split_ifs <;> exact ih)
+          · unfold Fast.recvInput; split_ifs <;> exact ih
           · exact ih
         · unfold Fast.recvFlush; split_ifs <;> exact ih
-        · exact hV_pres none _ ih
+        · unfold Fast.recvVote; split_ifs <;> exact ih
         · split
-          · exact hV_pres (some _) _ ih
+          · unfold Fast.recvVote; split_ifs <;> exact ih
           · exact ih
         · split
           · next b _ =>
-            have hVg : (((impl f).node st n).fast.recvVote src none).grp =
-                ((impl f).node st n).fast.grp := by
-              unfold Fast.recvVote; split_ifs <;> rfl
-            rw [← hVg]
-            exact hBallot src b _ (hV_pres none _ ih)
+            apply hRC src
+            intro x hne hx hbal
+            have hV : (((impl f).node st n).fast.recvVote src none).lock =
+                ((impl f).node st n).fast.lock := by unfold Fast.recvVote; split_ifs <;> rfl
+            obtain ⟨-, -, g3, g4, -, g6⟩ := (Group.recv_fields src ((impl f).node st n).fast.grp).1 b
+            rw [g4] at hx
+            obtain ⟨c, hc⟩ := hbal
+            rcases g6 (x, c) hc with hc | hxc
+            · obtain ⟨⟨s0, hs0⟩, ⟨w, hw⟩⟩ := ih x hx ⟨c, hc⟩
+              exact ⟨⟨s0, g3 ▸ hs0⟩, ⟨w, hV.symm ▸ hw⟩⟩
+            · exact absurd (congrArg Prod.fst hxc) hne
           · exact ih
-        · obtain ⟨-, -, g3, g4, g5, -⟩ := (Group.recv_fields src ((impl f).node st n).fast.grp).2.1 none
-          refine ⟨fun x hx hbal => ?_, fun x hx hbal => ?_⟩
-          · rw [g4] at hx; rw [g3] at hbal
-            obtain ⟨⟨c, hc⟩, ⟨w, hw⟩⟩ := ih.1 x hx hbal
-            exact ⟨⟨c, g5 hc⟩, ⟨w, hw⟩⟩
-          · rw [g3] at hbal; exact ih.2 x hx hbal
+        · intro x hx hbal
+          obtain ⟨-, -, g3, g4, g5, -⟩ := (Group.recv_fields src ((impl f).node st n).fast.grp).2.1 none
+          rw [g4] at hx; rw [g3] at hbal
+          obtain ⟨⟨c, hc⟩, ⟨w, hw⟩⟩ := ih x hx hbal
+          exact ⟨⟨c, g5 hc⟩, ⟨w, hw⟩⟩
         · split
           · next b _ =>
+            intro x hx hbal
             obtain ⟨-, -, g3, g4, g5, -⟩ := (Group.recv_fields src ((impl f).node st n).fast.grp).2.1 (some b)
-            refine ⟨fun x hx hbal => ?_, fun x hx hbal => ?_⟩
-            · rw [g4] at hx; rw [g3] at hbal
-              obtain ⟨⟨c, hc⟩, ⟨w, hw⟩⟩ := ih.1 x hx hbal
-              exact ⟨⟨c, g5 hc⟩, ⟨w, hw⟩⟩
-            · rw [g3] at hbal; exact ih.2 x hx hbal
+            rw [g4] at hx; rw [g3] at hbal
+            obtain ⟨⟨c, hc⟩, ⟨w, hw⟩⟩ := ih x hx hbal
+            exact ⟨⟨c, g5 hc⟩, ⟨w, hw⟩⟩
           · exact ih
-        · obtain ⟨-, -, g3, g4, -, g6⟩ := (Group.recv_fields src ((impl f).node st n).fast.grp).2.2
-          apply hRC src
-          · intro x hne hx hbal
-            rw [g3] at hbal
-            rcases g6 x hx with hx | rfl
-            · obtain ⟨⟨s0, hs0⟩, ⟨w, hw⟩⟩ := ih.1 x hx hbal
-              exact ⟨⟨s0, g4 ▸ hs0⟩, ⟨w, hw⟩⟩
-            · exact absurd rfl hne
-          · intro x _ hx hbal
-            rw [g3] at hbal
-            exact ih.2 x hx hbal
+        · apply hRC src
+          intro x hne hx hbal
+          obtain ⟨-, -, g3, g4, -, g6⟩ := (Group.recv_fields src ((impl f).node st n).fast.grp).2.2
+          rw [g3] at hbal
+          rcases g6 x hx with hx | rfl
+          · obtain ⟨⟨s0, hs0⟩, ⟨w, hw⟩⟩ := ih x hx hbal
+            exact ⟨⟨s0, g4 ▸ hs0⟩, ⟨w, hw⟩⟩
+          · exact absurd rfl hne
         · split
-          · unfold Fast.recvEarly; dsimp only
-            split_ifs
-            · exact hRVE src _ (by unfold Fast.recvFlush; split_ifs <;> exact ih)
-            · exact hRVE src _ (by unfold Fast.recvFlush; split_ifs <;> exact ih)
+          · next v _ =>
+            intro x hx hbal
+            have hf := Fast.recvEarly_fields src v ((impl f).node st n).fast
+            rw [hf.2.2.2.2.1] at hx hbal ⊢
+            rw [hf.2.2.2.2.2.1]
+            exact ih x hx hbal
           · exact ih
-        · unfold Fast.recvVoteEarly; dsimp only
-          split_ifs <;> exact hRVE src _ ih
-        · apply hRVE src
-          obtain ⟨-, -, -, c4, -, -, c7, -, -⟩ := Lock.recvCandEarly_fields src ((impl f).node st n).fast.lock
-          exact ⟨fun x hx hbal => by
-              obtain ⟨⟨c, hc⟩, ⟨w, hw⟩⟩ := ih.1 x hx hbal
-              exact ⟨⟨c, hc⟩, ⟨w, c4.symm ▸ hw⟩⟩,
-            fun x hx hbal => by
-              change x ∈ (((impl f).node st n).fast.lock.recvCandEarly src).candBallotMsgs at hx
-              rw [c7] at hx
-              obtain ⟨w, hw⟩ := ih.2 x hx hbal
-              exact ⟨w, c4.symm ▸ hw⟩⟩
-        · obtain ⟨-, -, -, c4, -, -, -, -, c9⟩ := Lock.recvCandBallot_fields src ((impl f).node st n).fast.lock
-          apply hRC src
-          · intro x _ hx hbal
-            obtain ⟨⟨s0, hs0⟩, ⟨w, hw⟩⟩ := ih.1 x hx hbal
-            exact ⟨⟨s0, hs0⟩, ⟨w, c4.symm ▸ hw⟩⟩
-          · intro x hne hx hbal
-            rcases c9 x hx with hx | rfl
-            · obtain ⟨w, hw⟩ := ih.2 x hx hbal
-              exact ⟨w, c4.symm ▸ hw⟩
-            · exact absurd rfl hne
-        · split_ifs
-          · apply hRVE src
-            have hV := hV_pres none _ ih
-            obtain ⟨-, -, g3, g4, g5, -, -, -⟩ := Group.recvCastEarly_fields src _ ((impl f).node st n).fast.grp
-            have hVg : (((impl f).node st n).fast.recvVote src none).grp = ((impl f).node st n).fast.grp := by
-              unfold Fast.recvVote; split_ifs <;> rfl
-            have hVl : (((impl f).node st n).fast.recvVote src none).lock = ((impl f).node st n).fast.lock := by
-              unfold Fast.recvVote; split_ifs <;> rfl
-            exact ⟨fun x hx hbal => by
-                rw [g5] at hx; rw [g3] at hbal
-                obtain ⟨⟨c, hc⟩, ⟨w, hw⟩⟩ := ih.1 x hx hbal
-                exact ⟨⟨c, g4.symm ▸ hc⟩, ⟨w, hVl.symm ▸ hw⟩⟩,
-              fun x hx hbal => by
-                change x ∈ (((impl f).node st n).fast.recvVote src none).lock.candBallotMsgs at hx
-                rw [hVl] at hx; rw [g3] at hbal
-                obtain ⟨w, hw⟩ := ih.2 x hx hbal
-                exact ⟨w, hVl.symm ▸ hw⟩⟩
-          · exact ih
-        · split_ifs
-          · apply hRI src
-            obtain ⟨-, -, g3, g4, g5, -, -, -⟩ := Group.recvCastSelf_fields src _ ((impl f).node st n).fast.grp
-            have hVl : (((impl f).node st n).fast.recvVote src none).lock = ((impl f).node st n).fast.lock := by
-              unfold Fast.recvVote; split_ifs <;> rfl
-            exact ⟨fun x hx hbal => by
-                rw [g5] at hx; rw [g3] at hbal
-                obtain ⟨⟨c, hc⟩, ⟨w, hw⟩⟩ := ih.1 x hx hbal
-                exact ⟨⟨c, g4.symm ▸ hc⟩, ⟨w, hVl.symm ▸ hw⟩⟩,
-              fun x hx hbal => by
-                change x ∈ (((impl f).node st n).fast.recvVote src none).lock.candBallotMsgs at hx
-                rw [hVl] at hx; rw [g3] at hbal
-                obtain ⟨w, hw⟩ := ih.2 x hx hbal
-                exact ⟨w, hVl.symm ▸ hw⟩⟩
-          · exact ih
-        · have hcmp := Lock.recv_compact src p ((impl f).node st n).fast.lock
-          have hsub := (Lock.recv_fields src p ((impl f).node st n).fast.lock).2.2.2.1
-          exact ⟨fun x hx hbal => by
-              obtain ⟨⟨c, hc⟩, ⟨w, hw⟩⟩ := ih.1 x hx hbal
-              exact ⟨⟨c, hc⟩, ⟨w, hsub hw⟩⟩,
-            fun x hx hbal => by
-              change x ∈ (((impl f).node st n).fast.lock.recv src p).candBallotMsgs at hx
-              rw [hcmp.2] at hx
-              obtain ⟨w, hw⟩ := ih.2 x hx hbal
-              exact ⟨w, hsub hw⟩⟩
-
-theorem das_confirmResolved {st : (impl f).State} (hv : (impl f).sem.ValidState st) (n : ℕ) :
-    ConfirmResolved ((impl f).node st n).fast :=
-  (das_confirm_candBallot_resolved hv n).1
-
-theorem das_candBallotResolved {st : (impl f).State} (hv : (impl f).sem.ValidState st) (n : ℕ) :
-    CandBallotResolved ((impl f).node st n).fast :=
-  (das_confirm_candBallot_resolved hv n).2
+        · intro x hx hbal
+          have hf := Fast.recvVoteEarly_fields src ((impl f).node st n).fast
+          rw [hf.2.2.2.2.2.1] at hx hbal ⊢
+          rw [hf.2.2.2.2.2.2.1]
+          exact ih x hx hbal
+        · apply hRC src
+          intro x _ hx hbal
+          obtain ⟨-, -, g3, g4, g5, -, -⟩ := Group.recvCandBallot_fields src ((impl f).node st n).fast.grp
+          rw [g5] at hx
+          rw [g3] at hbal
+          obtain ⟨⟨s0, hs0⟩, ⟨w, hw⟩⟩ := ih x hx hbal
+          exact ⟨⟨s0, g4 ▸ hs0⟩, ⟨w, hw⟩⟩
+        · intro x hx hbal
+          obtain ⟨⟨c, hc⟩, ⟨w, hw⟩⟩ := ih x hx hbal
+          exact ⟨⟨c, hc⟩, ⟨w, (Lock.recv_fields src p _).2.2.2.1 hw⟩⟩
 
 theorem das_markSelfResolved {st : (impl f).State} (hv : (impl f).sem.ValidState st) (n : ℕ) :
     MarkSelfResolved ((impl f).node st n).fast.lock := by
@@ -520,49 +355,10 @@ theorem das_markSelfResolved {st : (impl f).State} (hv : (impl f).sem.ValidState
     · exact ih x hx hc
     · obtain ⟨w, hw⟩ := ih x hx hc
       exact ⟨w, List.mem_append_left _ hw⟩
-  have hRC : ∀ (src : ℕ) (F : Fast),
-      MarkSelfResolved F.lock → MarkSelfResolved (F.resolveConfirm src).lock := by
-    intro src F ih
-    unfold Fast.resolveConfirm
-    cases F.grp.ballotMsgs.find? (fun m => decide (m.1 = src)) with
-    | none => exact ih
-    | some p =>
-      dsimp only
-      split_ifs
-      · exact hCand src p.2.2 F.lock ih
-      · exact ih
-  have hRI : ∀ (src : ℕ) (F : Fast),
-      MarkSelfResolved F.lock → MarkSelfResolved (F.resolveInput src).lock := by
-    intro src F ih
-    unfold Fast.resolveInput
-    split
-    · exact hRC src { F with grp := F.grp.recvBallot src _ } ih
-    · exact ih
-  have hRVE : ∀ (src : ℕ) (F : Fast),
-      MarkSelfResolved F.lock → MarkSelfResolved (F.resolveVoteEarly src).lock := by
-    intro src F ih
-    unfold Fast.resolveVoteEarly
-    cases F.earlyMsgs.find? (fun m => decide (m.1 = src)) with
-    | none => exact ih
-    | some p =>
-      dsimp only
-      set F1 : Fast := if inNats src F.voteEarlyMsgs then F.recvVote src (some p.2) else F
-      have hF1l : F1.lock = F.lock := by
-        dsimp only [F1]; split_ifs
-        · unfold Fast.recvVote; split_ifs <;> rfl
-        · rfl
-      set L1 : Lock := if inNats src F1.lock.candEarlyMsgs then F1.lock.recvCand src p.2 else F1.lock
-      have hL1 : MarkSelfResolved L1 := by
-        dsimp only [L1]; rw [hF1l]; split_ifs
-        · exact hCand src p.2 F.lock ih
-        · exact ih
-      split
-      · exact hRC src _ hL1
-      · exact hL1
   induction hv with
   | init => intro src h; simp [node_init, Node.init] at h
   | @step st st' hv0 hstep ih =>
-    rcases step_lock hstep n with e | ⟨-, ⟨-, e⟩ | ⟨msg, -, e⟩⟩
+    rcases step_lock hstep n with e | ⟨-, ⟨-, e⟩ | ⟨msg, -, e⟩ | ⟨msg, -, b, -, -, e⟩⟩
     · rw [e]; exact ih
     · intro x hx hc
       have hms : ((((impl f).node st n).fast.lock.send
@@ -575,97 +371,45 @@ theorem das_markSelfResolved {st : (impl f).State} (hv : (impl f).sem.ValidState
       rw [e, (Lock.send_fields _ _ _).2.1]
       exact ih x hx hc
     · rw [e]
-      obtain ⟨src, p⟩ := msg
-      have hV : ∀ (o : Option ConsensusVal) (F : Fast), (F.recvVote src o).lock = F.lock := fun o F => by
-        unfold Fast.recvVote; split_ifs <;> rfl
-      unfold Node.handleMsg
+      unfold Lock.recv
       split
-      · exact ih
-      · simp only [Fast.recv]
-        split
-        · split
-          · exact hRI src _ (by unfold Fast.recvInput; split_ifs <;> exact ih)
-          · exact ih
-        · rw [(Fast.recvFlush_fields _ _).2.2.2.2.2.2.2.2]; exact ih
-        · rw [hV]; exact ih
-        · split
-          · rw [hV]; exact ih
-          · exact ih
-        · split
-          · exact hRC src _ (by change MarkSelfResolved (Fast.recvVote src none _).lock; rw [hV]; exact ih)
-          · exact ih
+      · split
+        · exact hCand _ _ _ ih
         · exact ih
-        · split <;> exact ih
-        · exact hRC src _ ih
-        · split
-          · unfold Fast.recvEarly; dsimp only
-            split_ifs
-            · exact hRVE src _ (by
-                change MarkSelfResolved (Fast.recvFlush src _).lock
-                rw [(Fast.recvFlush_fields _ _).2.2.2.2.2.2.2.2]; exact ih)
-            · exact hRVE src _ (by
-                change MarkSelfResolved (Fast.recvFlush src _).lock
-                rw [(Fast.recvFlush_fields _ _).2.2.2.2.2.2.2.2]; exact ih)
-          · exact ih
-        · unfold Fast.recvVoteEarly; dsimp only
-          split_ifs <;> exact hRVE src _ ih
-        · apply hRVE src
-          obtain ⟨-, -, -, c4, c5, c6, -, -, -⟩ := Lock.recvCandEarly_fields src ((impl f).node st n).fast.lock
-          intro x hx hc
-          change x ∈ (((impl f).node st n).fast.lock.recvCandEarly src).markSelfMsgs at hx
-          change ∃ v, (x, v) ∈ (((impl f).node st n).fast.lock.recvCandEarly src).candMsgs at hc
-          rw [c6] at hx; rw [c4] at hc
-          obtain ⟨w, hw⟩ := ih x hx hc
-          exact ⟨w, c5.symm ▸ hw⟩
-        · apply hRC src
-          obtain ⟨-, -, -, c4, c5, c6, -, -, -⟩ := Lock.recvCandBallot_fields src ((impl f).node st n).fast.lock
-          intro x hx hc
-          change x ∈ (((impl f).node st n).fast.lock.recvCandBallot src).markSelfMsgs at hx
-          change ∃ v, (x, v) ∈ (((impl f).node st n).fast.lock.recvCandBallot src).candMsgs at hc
-          rw [c6] at hx; rw [c4] at hc
-          obtain ⟨w, hw⟩ := ih x hx hc
-          exact ⟨w, c5.symm ▸ hw⟩
-        · split_ifs
-          · exact hRVE src _ (by change MarkSelfResolved (Fast.recvVote src none _).lock; rw [hV]; exact ih)
-          · exact ih
-        · split_ifs
-          · exact hRI src _ (by change MarkSelfResolved (Fast.recvVote src none _).lock; rw [hV]; exact ih)
-          · exact ih
-        · dsimp only
-          unfold Lock.recv
-          split
-          · split
-            · exact hCand _ _ _ ih
-            · exact ih
-          · exact hMark _ _ _ ih
-          · split
-            · exact hMark _ _ _ ih
-            · exact ih
-          · exact hSelf _ _ ih
-          · exact ih
+      · exact hMark _ _ _ ih
+      · split
+        · exact hMark _ _ _ ih
+        · exact ih
+      · exact hSelf _ _ ih
+      · exact ih
+    · rw [e]
+      exact hCand _ _ _ ih
 
 theorem das_voteEarlyResolved {st : (impl f).State} (hv : (impl f).sem.ValidState st) (n : ℕ) :
     VoteEarlyResolved ((impl f).node st n).fast := by
   have hRVE : ∀ (src : ℕ) (F : Fast),
-      src ∈ F.voteEarlyMsgs → (∃ v, (src, v) ∈ F.earlyMsgs) →
-      ∃ o, (src, o) ∈ (F.resolveVoteEarly src).voteMsgs := by
-    intro src F hve ⟨v, hv⟩
-    unfold Fast.resolveVoteEarly
-    cases hfind : F.earlyMsgs.find? (fun m => decide (m.1 = src)) with
-    | none => exact absurd (List.find?_eq_none.1 hfind (src, v) hv) (by simp)
-    | some p =>
-      dsimp only
-      have hF1 : ∃ o, (src, o) ∈ (if inNats src F.voteEarlyMsgs then F.recvVote src (some p.2) else F).voteMsgs := by
-        rw [if_pos ((inNats_iff _ _).2 hve)]
+      (∀ x, x ≠ src → x ∈ F.voteEarlyMsgs → (∃ v, (x, v) ∈ F.earlyMsgs) →
+        ∃ o, (x, o) ∈ F.voteMsgs) →
+      VoteEarlyResolved (F.resolveVoteEarly src) := by
+    intro src F ih x hx hearly
+    have hf := Fast.resolveVoteEarly_fields src F
+    rw [hf.2.2.2.2.2.1] at hx
+    rw [hf.2.2.2.2.1] at hearly
+    by_cases hxs : x = src
+    · subst hxs
+      obtain ⟨v, hv⟩ := hearly
+      unfold Fast.resolveVoteEarly
+      rw [ite_eq_left ((inNats_iff _ _).2 hx)]
+      cases hfind : F.earlyMsgs.find? (fun m => decide (m.1 = x)) with
+      | none => exact absurd (List.find?_eq_none.1 hfind (x, v) hv) (by simp)
+      | some p =>
         unfold Fast.recvVote
         split_ifs with h
         · obtain ⟨⟨a, w⟩, h1, rfl⟩ := List.mem_map.1 ((inNats_iff _ _).1 h)
           exact ⟨w, h1⟩
         · exact ⟨some p.2, List.mem_append_right _ (List.mem_singleton_self _)⟩
-      split
-      · rw [(Fast.resolveConfirm_fields _ _).2.1]
-        exact hF1
-      · exact hF1
+    · obtain ⟨o, ho⟩ := ih x hxs hx hearly
+      exact ⟨o, hf.2.2.2.2.2.2.2.2.1 ho⟩
   induction hv with
   | init => intro src h; simp [node_init, Node.init] at h
   | @step st st' hv0 hstep ih =>
@@ -678,270 +422,228 @@ theorem das_voteEarlyResolved {st : (impl f).State} (hv : (impl f).sem.ValidStat
       rw [e, hf.2.1]
       exact ih x hx hearly
     · rw [e]
-      intro x hx ⟨v, hv'⟩
-      rcases Node.handleMsg_voteEarlyMsgs hx with hx0 | rfl
-      · rcases Node.handleMsg_earlyMsgs hv' with hv0' | ⟨q, rfl, hdec⟩
-        · obtain ⟨o, ho⟩ := ih x hx0 ⟨v, hv0'⟩
-          exact ⟨o, (Node.handleMsg_fast _ _).2.2.1 ho⟩
-        · have heq : (((impl f).node st n).handleMsg (x, 13 :: q)).fast =
-              ((impl f).node st n).fast.recvEarly x v := by
-            simp [Node.handleMsg, decodeActivated, Fast.recv, hdec]
-          rw [heq]
-          unfold Fast.recvEarly; dsimp only
-          have hfl := Fast.recvFlush_fields x ((impl f).node st n).fast
-          split_ifs with hm
-          · apply hRVE x
-            · rw [hfl.2.2.2.2.2.2.1]; exact hx0
-            · obtain ⟨⟨a, w⟩, h1, h2⟩ := List.mem_map.1 ((inNats_iff _ _).1 hm)
-              dsimp only at h2; subst a; exact ⟨w, h1⟩
-          · apply hRVE x
-            · exact hfl.2.2.2.2.2.2.1.symm ▸ hx0
-            · exact ⟨v, List.mem_append_right _ (List.mem_singleton_self _)⟩
-      · rcases Node.handleMsg_earlyMsgs hv' with hv0' | ⟨q, hq, -⟩
-        · have heq : (((impl f).node st n).handleMsg (x, [14])).fast =
-              ((impl f).node st n).fast.recvVoteEarly x := by
-            simp [Node.handleMsg, decodeActivated, Fast.recv]
-          rw [heq]
-          unfold Fast.recvVoteEarly; dsimp only
-          split_ifs with hm
-          · exact hRVE x _ ((inNats_iff _ _).1 hm) ⟨v, hv0'⟩
-          · exact hRVE x _ List.mem_cons_self ⟨v, hv0'⟩
-        · simp at hq
+      obtain ⟨src, p⟩ := msg
+      unfold Node.handleMsg
+      split
+      · exact ih
+      · simp only [Fast.recv]
+        split
+        · split
+          · unfold Fast.recvInput; split_ifs <;> exact ih
+          · exact ih
+        · unfold Fast.recvFlush; split_ifs <;> exact ih
+        · intro x hx hearly
+          unfold Fast.recvVote at hx hearly ⊢
+          split_ifs at hx hearly ⊢
+          · exact ih x hx hearly
+          · obtain ⟨o, ho⟩ := ih x hx hearly
+            exact ⟨o, List.mem_append_left _ ho⟩
+        · split
+          · intro x hx hearly
+            unfold Fast.recvVote at hx hearly ⊢
+            split_ifs at hx hearly ⊢
+            · exact ih x hx hearly
+            · obtain ⟨o, ho⟩ := ih x hx hearly
+              exact ⟨o, List.mem_append_left _ ho⟩
+          · exact ih
+        · split
+          · next b _ =>
+            intro x hx hearly
+            have hr := Fast.resolveConfirm_fields src
+              { ((impl f).node st n).fast.recvVote src none with
+                grp := ((impl f).node st n).fast.grp.recvBallot src b }
+            rw [hr.2.2.2.2.2.2.1] at hx
+            rw [hr.2.2.2.2.2.1] at hearly
+            rw [hr.2.1]
+            change x ∈ (Fast.recvVote src none ((impl f).node st n).fast).voteEarlyMsgs at hx
+            change (∃ v, (x, v) ∈ (Fast.recvVote src none ((impl f).node st n).fast).earlyMsgs) at hearly
+            change ∃ o, (x, o) ∈ (Fast.recvVote src none ((impl f).node st n).fast).voteMsgs
+            unfold Fast.recvVote at hx hearly ⊢
+            split_ifs at hx hearly ⊢
+            · exact ih x hx hearly
+            · obtain ⟨o, ho⟩ := ih x hx hearly
+              exact ⟨o, List.mem_append_left _ ho⟩
+          · exact ih
+        · exact ih
+        · split <;> exact ih
+        · intro x hx hearly
+          have hr := Fast.resolveConfirm_fields src
+            { ((impl f).node st n).fast with grp := ((impl f).node st n).fast.grp.recvConfirm src }
+          rw [hr.2.2.2.2.2.2.1] at hx
+          rw [hr.2.2.2.2.2.1] at hearly
+          rw [hr.2.1]
+          exact ih x hx hearly
+        · split
+          · next v _ =>
+            unfold Fast.recvEarly; dsimp only
+            split_ifs
+            · apply hRVE src
+              intro x _ hx hearly
+              rw [(Fast.recvFlush_fields _ _).2.2.2.2.2.2.1] at hx
+              rw [(Fast.recvFlush_fields _ _).2.2.2.2.2.1] at hearly
+              rw [(Fast.recvFlush_fields _ _).2.1]
+              exact ih x hx hearly
+            · apply hRVE src
+              intro x hne hx ⟨w, hw⟩
+              rw [(Fast.recvFlush_fields _ _).2.2.2.2.2.2.1] at hx
+              rw [(Fast.recvFlush_fields _ _).2.1]
+              rcases List.mem_append.1 hw with hw | hw
+              · rw [(Fast.recvFlush_fields _ _).2.2.2.2.2.1] at hw
+                exact ih x hx ⟨w, hw⟩
+              · exact absurd (congrArg Prod.fst (List.mem_singleton.1 hw)) hne
+          · exact ih
+        · unfold Fast.recvVoteEarly; dsimp only
+          split_ifs
+          · apply hRVE src
+            intro x _ hx hearly
+            exact ih x hx hearly
+          · apply hRVE src
+            intro x hne hx hearly
+            rcases List.mem_cons.1 hx with rfl | hx
+            · exact absurd rfl hne
+            · exact ih x hx hearly
+        · intro x hx hearly
+          have hr := Fast.resolveConfirm_fields src
+            { ((impl f).node st n).fast with grp := ((impl f).node st n).fast.grp.recvCandBallot src }
+          rw [hr.2.2.2.2.2.2.1] at hx
+          rw [hr.2.2.2.2.2.1] at hearly
+          rw [hr.2.1]
+          exact ih x hx hearly
+        · exact ih
 
-theorem das_candEarlyResolved {st : (impl f).State} (hv : (impl f).sem.ValidState st) (n : ℕ) :
-    CandEarlyResolved ((impl f).node st n).fast := by
-  have hRC_cand : ∀ (src : ℕ) (v : ConsensusVal) (L : Lock),
-      ∃ w, (src, w) ∈ (L.recvCand src v).candMsgs := fun src v L => by
-    unfold Lock.recvCand; dsimp only
-    rw [(Lock.resolveMark_fields src _).2.2.2.1]
+/-- Invariant: whenever `src ∈ F.grp.candBallotMsgs` and `(src, b) ∈ F.grp.ballotMsgs`, the candidate
+from `src` has already been resolved. -/
+def CandBallotResolved (F : Fast) : Prop :=
+  ∀ src, src ∈ F.grp.candBallotMsgs → (∃ b, (src, b) ∈ F.grp.ballotMsgs) →
+    ∃ w, (src, w) ∈ F.lock.candMsgs
+
+theorem das_candBallotResolved {st : (impl f).State} (hv : (impl f).sem.ValidState st) (n : ℕ) :
+    CandBallotResolved ((impl f).node st n).fast := by
+  have hLC : ∀ (x : ℕ) v (L : Lock), ∃ w, (x, w) ∈ (L.recvCand x v).candMsgs := fun x v L => by
+    unfold Lock.recvCand
+    dsimp only
+    rw [(Lock.resolveMark_fields x _).2.2.2.1]
     split_ifs with h
-    · obtain ⟨⟨a, w⟩, h1, rfl⟩ := List.mem_map.1 ((inNats_iff _ _).1 h)
+    · rw [inNats_iff] at h
+      obtain ⟨⟨a, w⟩, h1, rfl⟩ := List.mem_map.1 h
       exact ⟨w, h1⟩
     · exact ⟨v, List.mem_append_right _ (List.mem_singleton_self _)⟩
-  have hRVE : ∀ (src : ℕ) (F : Fast),
-      src ∈ F.lock.candEarlyMsgs → (∃ v, (src, v) ∈ F.earlyMsgs) →
-      ∃ w, (src, w) ∈ (F.resolveVoteEarly src).lock.candMsgs := by
-    intro src F hce ⟨v, hv⟩
-    unfold Fast.resolveVoteEarly
-    cases hfind : F.earlyMsgs.find? (fun m => decide (m.1 = src)) with
-    | none => exact absurd (List.find?_eq_none.1 hfind (src, v) hv) (by simp)
-    | some p =>
-      dsimp only
-      set F1 : Fast := if inNats src F.voteEarlyMsgs then F.recvVote src (some p.2) else F
-      have hF1l : F1.lock = F.lock := by
-        dsimp only [F1]; split_ifs
-        · unfold Fast.recvVote; split_ifs <;> rfl
-        · rfl
-      have hL1 : ∃ w, (src, w) ∈ (if inNats src F1.lock.candEarlyMsgs then F1.lock.recvCand src p.2 else F1.lock).candMsgs := by
-        rw [hF1l, if_pos ((inNats_iff _ _).2 hce)]
-        exact hRC_cand src p.2 F.lock
-      split
-      · obtain ⟨w, hw⟩ := hL1
-        exact ⟨w, (Fast.resolveConfirm_lock src _).2.2.2.2.2.2.1 hw⟩
-      · exact hL1
+  have hRC : ∀ (src : ℕ) (F : Fast),
+      (∀ x, x ≠ src → x ∈ F.grp.candBallotMsgs → (∃ b, (x, b) ∈ F.grp.ballotMsgs) →
+        ∃ w, (x, w) ∈ F.lock.candMsgs) →
+      CandBallotResolved (F.resolveConfirm src) := by
+    intro src F ih x hx hbal
+    have hcm : F.lock.candMsgs ⊆ (F.resolveConfirm src).lock.candMsgs := by
+      unfold Fast.resolveConfirm
+      split_ifs
+      · split
+        · exact (Lock.recvCand_fields _ _ _).2.2.2.1
+        · exact List.Subset.refl _
+      · split
+        · exact (Lock.recvCand_fields _ _ _).2.2.2.1
+        · exact List.Subset.refl _
+      · exact List.Subset.refl _
+    rw [Fast.resolveConfirm_candBallotMsgs] at hx
+    rw [(Fast.resolveConfirm_fields src F).2.2.2.2.2.2.2.2.1] at hbal
+    by_cases hxs : x = src
+    · subst hxs
+      obtain ⟨b, hb⟩ := hbal
+      unfold Fast.resolveConfirm
+      split_ifs with h1 h2
+      · cases hf : F.grp.ballotMsgs.find? (fun m => decide (m.1 = x)) with
+        | none => exact absurd (List.find?_eq_none.1 hf (x, b) hb) (by simp)
+        | some p => exact hLC x p.2.2 F.lock
+      · cases hf : F.grp.ballotMsgs.find? (fun m => decide (m.1 = x)) with
+        | none => exact absurd (List.find?_eq_none.1 hf (x, b) hb) (by simp)
+        | some p => exact hLC x p.2.2 F.lock
+      · exact absurd ((inNats_iff _ _).2 hx) h2
+    · obtain ⟨w, hw⟩ := ih x hxs hx hbal
+      exact ⟨w, hcm hw⟩
   induction hv with
   | init => intro src h; simp [node_init, Node.init] at h
   | @step st st' hv0 hstep ih =>
     rcases step_fast hstep n with e | ⟨-, e | ⟨msg, -, e⟩⟩
     · rw [e]; exact ih
-    · intro x hx hearly
-      have hf := Node.fastSend_fast n ((impl f).node st n)
-      have hl := (Node.fastSend_lock n ((impl f).node st n)).1
-      have hce : (((impl f).node st n).fast.lock.send
-          (((impl f).node st n).fastSend n).1.candInput
-          (((impl f).node st n).troOutputs.lookup 0).isSome).1.candEarlyMsgs =
-          ((impl f).node st n).fast.lock.candEarlyMsgs := by
-        unfold Lock.send; dsimp only; rw [Lock.close_fields, Lock.sendMark_fields, Lock.sendCand_fields]
-      rw [e, hl, hce] at hx
-      rw [e, hf.2.2.2.2.2.2.1] at hearly
-      rw [e, hl, (Lock.send_fields _ _ _).1]
-      exact ih x hx hearly
+    · intro x hx hbal
+      have hgrp := (Node.fastSend_fast n ((impl f).node st n)).2.2.2.2.1
+      have hlock := (Node.fastSend_lock n ((impl f).node st n)).1
+      rw [e, hgrp] at hx hbal
+      rw [e, hlock, (Lock.send_fields _ _ _).1]
+      exact ih x hx hbal
     · rw [e]
-      intro x hx ⟨v, hv'⟩
-      have hml := Node.handleMsg_lock msg ((impl f).node st n)
-      rcases hml.2.2.2.2.2.2.2.2.2.2.1 x hx with hx0 | rfl
-      · rcases Node.handleMsg_earlyMsgs hv' with hv0' | ⟨q, rfl, hdec⟩
-        · obtain ⟨w, hw⟩ := ih x hx0 ⟨v, hv0'⟩
-          exact ⟨w, hml.2.2.2.1 hw⟩
-        · have heq : (((impl f).node st n).handleMsg (x, 13 :: q)).fast =
-              ((impl f).node st n).fast.recvEarly x v := by
-            simp [Node.handleMsg, decodeActivated, Fast.recv, hdec]
-          rw [heq]
-          unfold Fast.recvEarly; dsimp only
-          have hfl := Fast.recvFlush_fields x ((impl f).node st n).fast
-          split_ifs with hm
-          · apply hRVE x
-            · rw [hfl.2.2.2.2.2.2.2.2]; exact hx0
-            · obtain ⟨⟨a, w⟩, h1, h2⟩ := List.mem_map.1 ((inNats_iff _ _).1 hm)
-              dsimp only at h2; subst a; exact ⟨w, h1⟩
-          · apply hRVE x
-            · exact hfl.2.2.2.2.2.2.2.2.symm ▸ hx0
-            · exact ⟨v, List.mem_append_right _ (List.mem_singleton_self _)⟩
-      · rcases Node.handleMsg_earlyMsgs hv' with hv0' | ⟨q, hq, -⟩
-        · have heq : (((impl f).node st n).handleMsg (x, [15])).fast =
-              ({ ((impl f).node st n).fast with
-                lock := ((impl f).node st n).fast.lock.recvCandEarly x }).resolveVoteEarly x := by
-            simp [Node.handleMsg, decodeActivated, Fast.recv]
-          rw [heq]
-          apply hRVE x
-          · unfold Lock.recvCandEarly
-            split_ifs with hm
-            · exact (inNats_iff _ _).1 hm
-            · exact List.mem_cons_self
-          · exact ⟨v, hv0'⟩
-        · simp at hq
-
-theorem das_castEarlyResolved {st : (impl f).State} (hv : (impl f).sem.ValidState st) (n : ℕ) :
-    CastEarlyResolved ((impl f).node st n).fast := by
-  have hRB : ∀ (src : ℕ) (b : Ballot) (G : Group),
-      ∃ c, (src, c) ∈ (G.recvBallot src b).ballotMsgs := fun src b G => by
-    unfold Group.recvBallot
-    split_ifs with h
-    · obtain ⟨⟨a, w⟩, h1, rfl⟩ := List.mem_map.1 ((inNats_iff _ _).1 h)
-      exact ⟨w, h1⟩
-    · exact ⟨b, List.mem_append_right _ (List.mem_singleton_self _)⟩
-  have hRVE : ∀ (src : ℕ) (F : Fast),
-      (∃ S, (src, S) ∈ F.grp.castEarlyMsgs) → (∃ v, (src, v) ∈ F.earlyMsgs) →
-      ∃ b, (src, b) ∈ (F.resolveVoteEarly src).grp.ballotMsgs := by
-    intro src F ⟨S, hS⟩ ⟨v, hv⟩
-    unfold Fast.resolveVoteEarly
-    cases hfind : F.earlyMsgs.find? (fun m => decide (m.1 = src)) with
-    | none => exact absurd (List.find?_eq_none.1 hfind (src, v) hv) (by simp)
-    | some p =>
-      dsimp only
-      set F1 : Fast := if inNats src F.voteEarlyMsgs then F.recvVote src (some p.2) else F
-      have hF1g : F1.grp = F.grp := by
-        dsimp only [F1]; split_ifs
-        · unfold Fast.recvVote; split_ifs <;> rfl
-        · rfl
-      cases hc : F1.grp.castEarlyMsgs.find? (fun m => decide (m.1 = src)) with
-      | none =>
-        rw [hF1g] at hc
-        exact absurd (List.find?_eq_none.1 hc (src, S) hS) (by simp)
-      | some q =>
-        rw [(Fast.resolveConfirm_grp src _).2.2.1]
-        exact hRB src (q.2, p.2) F1.grp
-  induction hv with
-  | init => intro src S h; simp [node_init, Node.init] at h
-  | @step st st' hv0 hstep ih =>
-    rcases step_fast hstep n with e | ⟨-, e | ⟨msg, -, e⟩⟩
-    · rw [e]; exact ih
-    · intro x S hS hearly
-      have hf := Node.fastSend_fast n ((impl f).node st n)
-      rw [e, hf.2.2.2.2.1] at hS ⊢
-      rw [e, hf.2.2.2.2.2.2.1] at hearly
-      exact ih x S hS hearly
-    · rw [e]
-      intro x S hS ⟨v, hv'⟩
-      have hmg := Node.handleMsg_grp msg ((impl f).node st n)
-      rcases hmg.2.2.2.2.2.2.2.2.2.1 (x, S) hS with hS0 | ⟨b0, rfl, hlt, rfl⟩
-      · rcases Node.handleMsg_earlyMsgs hv' with hv0' | ⟨q, rfl, hdec⟩
-        · obtain ⟨b, hb⟩ := ih x S hS0 ⟨v, hv0'⟩
-          exact ⟨b, hmg.2.2.1 hb⟩
-        · have heq : (((impl f).node st n).handleMsg (x, 13 :: q)).fast =
-              ((impl f).node st n).fast.recvEarly x v := by
-            simp [Node.handleMsg, decodeActivated, Fast.recv, hdec]
-          rw [heq]
-          unfold Fast.recvEarly; dsimp only
-          have hfl := Fast.recvFlush_fields x ((impl f).node st n).fast
-          split_ifs with hm
-          · apply hRVE x
-            · rw [hfl.2.2.2.2.2.2.2.1]; exact ⟨S, hS0⟩
-            · obtain ⟨⟨a, w⟩, h1, h2⟩ := List.mem_map.1 ((inNats_iff _ _).1 hm)
-              dsimp only at h2; subst a; exact ⟨w, h1⟩
-          · apply hRVE x
-            · exact ⟨S, hfl.2.2.2.2.2.2.2.1.symm ▸ hS0⟩
-            · exact ⟨v, List.mem_append_right _ (List.mem_singleton_self _)⟩
-      · rcases Node.handleMsg_earlyMsgs hv' with hv0' | ⟨q, hq, -⟩
-        · by_cases hlen : (maskToList b0.toNat).length ≤ participants.length
-          · have heq : (((impl f).node st n).handleMsg (x, [18, b0])).fast =
-                ({ ((impl f).node st n).fast.recvVote x none with
-                  grp := ((impl f).node st n).fast.grp.recvCastEarly x (maskToList b0.toNat) }).resolveVoteEarly x := by
-              simp [Node.handleMsg, decodeActivated, Fast.recv, hlt, hlen]
-            have hVe : (((impl f).node st n).fast.recvVote x none).earlyMsgs =
-                ((impl f).node st n).fast.earlyMsgs := by
-              unfold Fast.recvVote; split_ifs <;> rfl
-            rw [heq]
-            apply hRVE x
-            · unfold Group.recvCastEarly
-              split_ifs with hm
-              · obtain ⟨⟨a, S'⟩, h1, rfl⟩ := List.mem_map.1 ((inNats_iff _ _).1 hm)
-                exact ⟨S', h1⟩
-              · exact ⟨maskToList b0.toNat, List.mem_append_right _ (List.mem_singleton_self _)⟩
-            · exact ⟨v, hVe.symm ▸ hv0'⟩
-          · have heq : (((impl f).node st n).handleMsg (x, [18, b0])).fast = ((impl f).node st n).fast := by
-              simp [Node.handleMsg, decodeActivated, Fast.recv, hlt, hlen]
-            rw [heq] at hS ⊢
-            exact ih x (maskToList b0.toNat) hS ⟨v, hv0'⟩
-        · simp at hq
-
-theorem das_castSelfResolved {st : (impl f).State} (hv : (impl f).sem.ValidState st) (n : ℕ) :
-    CastSelfResolved ((impl f).node st n).fast := by
-  have hRB : ∀ (src : ℕ) (b : Ballot) (G : Group),
-      ∃ c, (src, c) ∈ (G.recvBallot src b).ballotMsgs := fun src b G => by
-    unfold Group.recvBallot
-    split_ifs with h
-    · obtain ⟨⟨a, w⟩, h1, rfl⟩ := List.mem_map.1 ((inNats_iff _ _).1 h)
-      exact ⟨w, h1⟩
-    · exact ⟨b, List.mem_append_right _ (List.mem_singleton_self _)⟩
-  have hRI : ∀ (src : ℕ) (F : Fast),
-      (∃ S, (src, S) ∈ F.grp.castSelfMsgs) → (∃ v, (src, v) ∈ F.inMsgs) →
-      ∃ b, (src, b) ∈ (F.resolveInput src).grp.ballotMsgs := by
-    intro src F ⟨S, hS⟩ ⟨v, hv⟩
-    unfold Fast.resolveInput
-    cases hi : F.inMsgs.find? (fun m => decide (m.1 = src)) with
-    | none => exact absurd (List.find?_eq_none.1 hi (src, v) hv) (by simp)
-    | some pv =>
-      cases hs : F.grp.castSelfMsgs.find? (fun m => decide (m.1 = src)) with
-      | none => exact absurd (List.find?_eq_none.1 hs (src, S) hS) (by simp)
-      | some pS =>
-        dsimp only
-        rw [(Fast.resolveConfirm_grp src _).2.2.1]
-        exact hRB src (pS.2, pv.2) F.grp
-  induction hv with
-  | init => intro src S h; simp [node_init, Node.init] at h
-  | @step st st' hv0 hstep ih =>
-    rcases step_fast hstep n with e | ⟨-, e | ⟨msg, -, e⟩⟩
-    · rw [e]; exact ih
-    · intro x S hS hin
-      have hf := Node.fastSend_fast n ((impl f).node st n)
-      rw [e, hf.2.2.2.2.1] at hS ⊢
-      rw [e, hf.1] at hin
-      exact ih x S hS hin
-    · rw [e]
-      intro x S hS ⟨v, hv'⟩
-      have hmg := Node.handleMsg_grp msg ((impl f).node st n)
-      rcases hmg.2.2.2.2.2.2.2.2.2.2.1 (x, S) hS with hS0 | ⟨b0, rfl, hlt, rfl⟩
-      · rcases Node.handleMsg_inMsgs hv' with hv0' | ⟨q, rfl, hdec⟩
-        · obtain ⟨b, hb⟩ := ih x S hS0 ⟨v, hv0'⟩
-          exact ⟨b, hmg.2.2.1 hb⟩
-        · have heq : (((impl f).node st n).handleMsg (x, 1 :: q)).fast =
-              (((impl f).node st n).fast.recvInput x v).resolveInput x := by
-            simp [Node.handleMsg, decodeActivated, Fast.recv, hdec]
-          rw [heq]
-          apply hRI x
-          · have hIg : (((impl f).node st n).fast.recvInput x v).grp = ((impl f).node st n).fast.grp := by
-              unfold Fast.recvInput; split_ifs <;> rfl
-            rw [hIg]; exact ⟨S, hS0⟩
-          · exact (Fast.recvInput_bootstrap x v _).2
-      · rcases Node.handleMsg_inMsgs hv' with hv0' | ⟨q, hq, -⟩
-        · by_cases hlen : (maskToList b0.toNat).length ≤ participants.length
-          · have heq : (((impl f).node st n).handleMsg (x, [19, b0])).fast =
-                ({ ((impl f).node st n).fast.recvVote x none with
-                  grp := ((impl f).node st n).fast.grp.recvCastSelf x (maskToList b0.toNat) }).resolveInput x := by
-              simp [Node.handleMsg, decodeActivated, Fast.recv, hlt, hlen]
-            rw [heq]
-            apply hRI x
-            · unfold Group.recvCastSelf
-              split_ifs with hm
-              · obtain ⟨⟨a, S'⟩, h1, rfl⟩ := List.mem_map.1 ((inNats_iff _ _).1 hm)
-                exact ⟨S', h1⟩
-              · exact ⟨maskToList b0.toNat, List.mem_append_right _ (List.mem_singleton_self _)⟩
-            · exact ⟨v, (Fast.recvVote_inMsgs x none _).symm ▸ hv0'⟩
-          · have heq : (((impl f).node st n).handleMsg (x, [19, b0])).fast = ((impl f).node st n).fast := by
-              simp [Node.handleMsg, decodeActivated, Fast.recv, hlt, hlen]
-            rw [heq] at hS ⊢
-            exact ih x (maskToList b0.toNat) hS ⟨v, hv0'⟩
-        · simp at hq
+      obtain ⟨src, p⟩ := msg
+      have hBC : ∀ b (G : Group), (G.recvBallot src b).candBallotMsgs = G.candBallotMsgs :=
+        fun b G => by unfold Group.recvBallot; split_ifs <;> rfl
+      have hSC : ∀ o (G : Group), (G.recvState src o).candBallotMsgs = G.candBallotMsgs :=
+        fun o G => by unfold Group.recvState; split_ifs <;> rfl
+      have hCC : ∀ (G : Group), (G.recvConfirm src).candBallotMsgs = G.candBallotMsgs :=
+        fun G => by unfold Group.recvConfirm; split_ifs <;> rfl
+      unfold Node.handleMsg
+      split
+      · exact ih
+      · simp only [Fast.recv]
+        split
+        · split
+          · unfold Fast.recvInput; split_ifs <;> exact ih
+          · exact ih
+        · unfold Fast.recvFlush; split_ifs <;> exact ih
+        · unfold Fast.recvVote; split_ifs <;> exact ih
+        · split
+          · unfold Fast.recvVote; split_ifs <;> exact ih
+          · exact ih
+        · split
+          · next b _ =>
+            apply hRC src
+            intro x hne hx hbal
+            have hV : (((impl f).node st n).fast.recvVote src none).lock =
+                ((impl f).node st n).fast.lock := by unfold Fast.recvVote; split_ifs <;> rfl
+            obtain ⟨-, -, -, -, -, g6⟩ := (Group.recv_fields src ((impl f).node st n).fast.grp).1 b
+            rw [hBC] at hx
+            obtain ⟨c, hc⟩ := hbal
+            rcases g6 (x, c) hc with hc | hxc
+            · obtain ⟨w, hw⟩ := ih x hx ⟨c, hc⟩
+              exact ⟨w, hV.symm ▸ hw⟩
+            · exact absurd (congrArg Prod.fst hxc) hne
+          · exact ih
+        · intro x hx hbal
+          obtain ⟨-, -, g3, -, -, -⟩ := (Group.recv_fields src ((impl f).node st n).fast.grp).2.1 none
+          rw [hSC] at hx; rw [g3] at hbal
+          exact ih x hx hbal
+        · split
+          · next b _ =>
+            intro x hx hbal
+            obtain ⟨-, -, g3, -, -, -⟩ := (Group.recv_fields src ((impl f).node st n).fast.grp).2.1 (some b)
+            rw [hSC] at hx; rw [g3] at hbal
+            exact ih x hx hbal
+          · exact ih
+        · apply hRC src
+          intro x _ hx hbal
+          obtain ⟨-, -, g3, -, -, -⟩ := (Group.recv_fields src ((impl f).node st n).fast.grp).2.2
+          rw [hCC] at hx
+          rw [g3] at hbal
+          exact ih x hx hbal
+        · split
+          · next v _ =>
+            intro x hx hbal
+            have hf := Fast.recvEarly_fields src v ((impl f).node st n).fast
+            rw [hf.2.2.2.2.1] at hx hbal
+            rw [hf.2.2.2.2.2.1]
+            exact ih x hx hbal
+          · exact ih
+        · intro x hx hbal
+          have hf := Fast.recvVoteEarly_fields src ((impl f).node st n).fast
+          rw [hf.2.2.2.2.2.1] at hx hbal
+          rw [hf.2.2.2.2.2.2.1]
+          exact ih x hx hbal
+        · apply hRC src
+          intro x hne hx hbal
+          obtain ⟨-, -, g3, -, -, -, g7⟩ := Group.recvCandBallot_fields src ((impl f).node st n).fast.grp
+          rw [g3] at hbal
+          rcases g7 x hx with hx | rfl
+          · exact ih x hx hbal
+          · exact absurd rfl hne
+        · intro x hx hbal
+          obtain ⟨w, hw⟩ := ih x hx hbal
+          exact ⟨w, (Lock.recv_fields src p _).2.2.2.1 hw⟩
 
 end Das

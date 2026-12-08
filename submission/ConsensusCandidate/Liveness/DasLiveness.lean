@@ -106,10 +106,10 @@ abbrev sendMid (n : ℕ) (st : (Net f).State) : Node :=
   (sendRbcX (J := impl f) f n ((Net f).node st n)).1
 
 /-- The payload of the message `<Activated, r>` on the network. -/
-def actPayload (r : ℕ) : ByteString := protoFrame (protoFrame (encodeActivated r))
+def actPayload (r : ℕ) : ByteString := outerFrame (protoFrame (encodeActivated r))
 
 /-- The payload on the network of the message `q` of Das. -/
-def dasPayload (q : ByteString) : ByteString := protoFrame (protoFrame q)
+def dasPayload (q : ByteString) : ByteString := outerFrame (protoFrame q)
 
 theorem sameCore_rbcHandleDeliver (n : ℕ) (i : RbcId) (p : ByteString)
     (y : ((impl f).troX f).NodeState) :
@@ -234,7 +234,7 @@ theorem bracha_send_mem {J' : MvaImplWithRBC} (n : ℕ) (s : J'.withBracha.NodeS
     (h : q ∈ (J'.send n (((J'.sendPrep n s).1.collectOutputs.2).foldl
       (fun x o => J'.rbcHandleDeliver n o.1 o.2 x) (J'.rbcBroadcast n (J'.rbcActivate n
           s.1).1).1)).2) :
-    protoFrame q ∈ (J'.withBracha.send n s).2 :=
+    outerFrame q ∈ (J'.withBracha.send n s).2 :=
   List.mem_append_left _ (List.mem_map.2 ⟨q, h, rfl⟩)
 
 theorem icg_send_mem (n r : ℕ) (y : (((impl f).troX f).withIcg IndexCoverGather.impl).NodeState)
@@ -534,12 +534,13 @@ theorem dnode_doLocalStep {n : ℕ} {st : (Net f).State} {e : (Net f).NodeState 
 
 theorem handle_actPayload (n src r : ℕ) (s : (Net f).NodeState) :
     ((Net f).handleMsg n (src, actPayload r) s).1.1.1 = (s.1.1.1 : Node).recvActivated r src := by
-  have h1 : rbcPayload (actPayload r) = none := rbcPayload_protoFrame _
-  have h2 : protoPayload (actPayload r) = some (protoFrame (encodeActivated r)) :=
-    protoPayload_protoFrame _
-  have h3 : instPayload (protoFrame (encodeActivated r)) = none := instPayload_protoFrame _
-  have h4 : protoPayload (protoFrame (encodeActivated r)) = some (encodeActivated r) :=
-    protoPayload_protoFrame _
+  have h1 : rbcPayload (actPayload r) = none := by simp [actPayload]
+  have h2 : outerPayload (actPayload r) = some (protoFrame (encodeActivated r)) := by
+    simp [actPayload]
+  have h3 : instPayload (protoFrame (encodeActivated r)) = none := by
+    simp [instPayload, protoFrame]
+  have h4 : protoPayload (protoFrame (encodeActivated r)) = some (encodeActivated r) := by
+    simp [protoPayload, protoFrame]
   change (MvaImplWithRBC.brachaHandleMsg _ n (src, actPayload r) s).1.1.1 = _
   simp only [MvaImplWithRBC.brachaHandleMsg, h1, h2]
   change (MvaImplWithRbcIcg.icgHandleMsg _ _ n (src, protoFrame (encodeActivated r)) s.1).1.1 = _
@@ -549,10 +550,11 @@ theorem handle_actPayload (n src r : ℕ) (s : (Net f).NodeState) :
 
 theorem handle_dasPayload (n src : ℕ) (q : ByteString) (s : (Net f).NodeState) :
     ((Net f).handleMsg n (src, dasPayload q) s).1.1.1 = (s.1.1.1 : Node).handleMsg (src, q) := by
-  have h1 : rbcPayload (dasPayload q) = none := rbcPayload_protoFrame _
-  have h2 : protoPayload (dasPayload q) = some (protoFrame q) := protoPayload_protoFrame _
-  have h3 : instPayload (protoFrame q) = none := instPayload_protoFrame _
-  have h4 : protoPayload (protoFrame q) = some q := protoPayload_protoFrame _
+  have h1 : rbcPayload (dasPayload q) = none := by simp [dasPayload]
+  have h2 : outerPayload (dasPayload q) = some (protoFrame q) := by
+    simp [dasPayload]
+  have h3 : instPayload (protoFrame q) = none := by simp [instPayload, protoFrame]
+  have h4 : protoPayload (protoFrame q) = some q := by simp [protoPayload, protoFrame]
   change (MvaImplWithRBC.brachaHandleMsg _ n (src, dasPayload q) s).1.1.1 = _
   simp only [MvaImplWithRBC.brachaHandleMsg, h1, h2]
   change (MvaImplWithRbcIcg.icgHandleMsg _ _ n (src, protoFrame q) s.1).1.1 = _
@@ -610,8 +612,11 @@ theorem act_handleMsg (msg : Message) :
       generalize (s.1.1.1 : Node) = a
       have h1 : (a.handleMsg (msg.1, q)).actRound = a.actRound := by rw [Node.handleMsg_eq]
       have h2 : (a.handleMsg (msg.1, q)).fast.lock.cand = a.fast.lock.cand ∧
-          (a.handleMsg (msg.1, q)).fast.lock.mark = a.fast.lock.mark :=
-        ⟨(Node.handleMsg_lock (msg.1, q) a).1, (Node.handleMsg_lock (msg.1, q) a).2.1⟩
+          (a.handleMsg (msg.1, q)).fast.lock.mark = a.fast.lock.mark := by
+        rcases Node.handleMsg_lock (msg.1, q) a with h | h | ⟨b, -, -, h⟩ <;> rw [h]
+        · exact ⟨rfl, rfl⟩
+        · exact ⟨(Lock.recv_fields _ _ _).1, (Lock.recv_fields _ _ _).2.1⟩
+        · exact ⟨(Lock.recvCand_fields _ _ _).1, (Lock.recvCand_fields _ _ _).2.1⟩
       have h3 : (a.handleMsg (msg.1, q)).fast.grp.ballot = a.fast.grp.ballot ∧
           (a.handleMsg (msg.1, q)).fast.grp.state = a.fast.grp.state :=
         ⟨(Node.handleMsg_grp (msg.1, q) a).1, (Node.handleMsg_grp (msg.1, q) a).2.1⟩
@@ -1317,303 +1322,6 @@ theorem actInv_of_valid (RT : TroRefinement (DasRound.impl f)) {st : (Net f).Sta
         · exact (hmono k).2.2.2.2.1 (ih.recv k src r hd)
       · exact (hmono k).2.2.2.2.1 (ih.recv k src r hd)
 
-theorem dnode_bootstrap_mono (RT : TroRefinement (DasRound.impl f)) {st st' : (Net f).State}
-    (hv : (Net f).sem.ValidState st) (hr : (Net f).sem.Reachable st st') (n : ℕ) :
-    ((dnode f st n).fast.inSent = true → (dnode f st' n).fast.inSent = true) ∧
-    (dnode f st n).fast.inMsgs ⊆ (dnode f st' n).fast.inMsgs ∧
-    (dnode f st n).fast.flushMsgs ⊆ (dnode f st' n).fast.flushMsgs ∧
-    ((dnode f st n).fast.flushSent = true → (dnode f st' n).fast.flushSent = true) := by
-  obtain ⟨sJ, sJ', hvJ, hrJ, e, e'⟩ := dnode_reach RT hv hr
-  simp only [e, e']
-  exact das_bootstrap_mono hvJ hrJ n
-
-theorem dnode_ready_mono (RT : TroRefinement (DasRound.impl f)) {st st' : (Net f).State}
-    (hv : (Net f).sem.ValidState st) (hr : (Net f).sem.Reachable st st') (n : ℕ)
-    (h : (dnode f st n).fast.ready (dnode f st n).validVotes = true) :
-    (dnode f st' n).fast.ready (dnode f st' n).validVotes = true := by
-  obtain ⟨sJ, sJ', hvJ, hrJ, e, e'⟩ := dnode_reach RT hv hr
-  simp only [e, e'] at h ⊢
-  exact das_ready_mono hvJ hrJ n h
-
-theorem dnode_confirmResolved (RT : TroRefinement (DasRound.impl f)) {st : (Net f).State}
-    (hv : (Net f).sem.ValidState st) (n : ℕ) :
-    ConfirmResolved (dnode f st n).fast := by
-  obtain ⟨sX, sJ, σ, hc⟩ := exists_chain f RT hv
-  rw [chain_dnode hc]
-  exact das_confirmResolved hc.2.2.1 n
-
-theorem dnode_candBallotResolved (RT : TroRefinement (DasRound.impl f)) {st : (Net f).State}
-    (hv : (Net f).sem.ValidState st) (n : ℕ) :
-    CandBallotResolved (dnode f st n).fast := by
-  obtain ⟨sX, sJ, σ, hc⟩ := exists_chain f RT hv
-  rw [chain_dnode hc]
-  exact das_candBallotResolved hc.2.2.1 n
-
-theorem dnode_markSelfResolved (RT : TroRefinement (DasRound.impl f)) {st : (Net f).State}
-    (hv : (Net f).sem.ValidState st) (n : ℕ) :
-    MarkSelfResolved (dnode f st n).fast.lock := by
-  obtain ⟨sX, sJ, σ, hc⟩ := exists_chain f RT hv
-  rw [chain_dnode hc]
-  exact das_markSelfResolved hc.2.2.1 n
-
-theorem dnode_voteEarlyResolved (RT : TroRefinement (DasRound.impl f)) {st : (Net f).State}
-    (hv : (Net f).sem.ValidState st) (n : ℕ) :
-    VoteEarlyResolved (dnode f st n).fast := by
-  obtain ⟨sX, sJ, σ, hc⟩ := exists_chain f RT hv
-  rw [chain_dnode hc]
-  exact das_voteEarlyResolved hc.2.2.1 n
-
-theorem dnode_candEarlyResolved (RT : TroRefinement (DasRound.impl f)) {st : (Net f).State}
-    (hv : (Net f).sem.ValidState st) (n : ℕ) :
-    CandEarlyResolved (dnode f st n).fast := by
-  obtain ⟨sX, sJ, σ, hc⟩ := exists_chain f RT hv
-  rw [chain_dnode hc]
-  exact das_candEarlyResolved hc.2.2.1 n
-
-theorem dnode_castEarlyResolved (RT : TroRefinement (DasRound.impl f)) {st : (Net f).State}
-    (hv : (Net f).sem.ValidState st) (n : ℕ) :
-    CastEarlyResolved (dnode f st n).fast := by
-  obtain ⟨sX, sJ, σ, hc⟩ := exists_chain f RT hv
-  rw [chain_dnode hc]
-  exact das_castEarlyResolved hc.2.2.1 n
-
-theorem dnode_castSelfResolved (RT : TroRefinement (DasRound.impl f)) {st : (Net f).State}
-    (hv : (Net f).sem.ValidState st) (n : ℕ) :
-    CastSelfResolved (dnode f st n).fast := by
-  obtain ⟨sX, sJ, σ, hc⟩ := exists_chain f RT hv
-  rw [chain_dnode hc]
-  exact das_castSelfResolved hc.2.2.1 n
-
-theorem dnode_earlyMsgs_mono (RT : TroRefinement (DasRound.impl f)) {st st' : (Net f).State}
-    (hv : (Net f).sem.ValidState st) (hr : (Net f).sem.Reachable st st') (n : ℕ) :
-    (dnode f st n).fast.earlyMsgs ⊆ (dnode f st' n).fast.earlyMsgs ∧
-    (dnode f st n).fast.voteEarlyMsgs ⊆ (dnode f st' n).fast.voteEarlyMsgs := by
-  obtain ⟨sJ, sJ', -, hrJ, e, e'⟩ := dnode_reach RT hv hr
-  rw [e, e']
-  clear e e'
-  induction hrJ with
-  | refl => exact ⟨List.Subset.refl _, List.Subset.refl _⟩
-  | tail _ hs ih =>
-    exact ⟨List.Subset.trans ih.1 (step_earlyMsgs_mono hs n),
-      List.Subset.trans ih.2 (step_voteEarlyMsgs_mono hs n)⟩
-
-/-- A network send is a fast send of a node with the same bootstrap fields and proposal. -/
-theorem sendMid_bootstrap (n : ℕ) (st : (Net f).State) :
-    (sendMid f n st).activate.1.fast = (dnode f st n).fast ∧
-    (sendMid f n st).activate.1.proposal = (dnode f st n).proposal ∧
-    (sendMid f n st).activate.1.validVotes = (dnode f st n).validVotes := by
-  rw [(Node.activate_eq _).1]
-  have h := sameCore_sendMid f n st
-  exact ⟨h.fast.symm, h.proposal.symm, h.validVotes.symm⟩
-
-/-- Sent bootstrap state has corresponding wire messages, and delivered bootstrap messages are
-recorded. -/
-structure BootstrapNet (st : (Net f).State) : Prop where
-  inputSent : ∀ n, (dnode f st n).fast.inSent = true → ∃ v,
-    (dnode f st n).proposal = some v ∧ (n, dasPayload (encodeInput v)) ∈ st.sent
-  flushSent : ∀ n, (dnode f st n).fast.flushSent = true →
-    (n, dasPayload encodeFlush) ∈ st.sent ∨ ∃ v, (n, dasPayload (encodeEarly v)) ∈ st.sent
-  earlySent : ∀ n v, (dnode f st n).fast.early = some v →
-    (n, dasPayload (encodeEarly v)) ∈ st.sent
-  inputRecv : ∀ n src v, (n, (src, dasPayload (encodeInput v))) ∈ st.delivered →
-    ∃ w, (src, w) ∈ (dnode f st n).fast.inMsgs
-  flushRecv : ∀ n src, (n, (src, dasPayload encodeFlush)) ∈ st.delivered →
-    src ∈ (dnode f st n).fast.flushMsgs
-  earlyRecv : ∀ n src v, (n, (src, dasPayload (encodeEarly v))) ∈ st.delivered →
-    src ∈ (dnode f st n).fast.flushMsgs ∧ ∃ w, (src, w) ∈ (dnode f st n).fast.earlyMsgs
-  voteEarlyRecv : ∀ n src, (n, (src, dasPayload encodeVoteEarly)) ∈ st.delivered →
-    src ∈ (dnode f st n).fast.voteEarlyMsgs
-  voteSent : ∀ n, (dnode f st n).fast.vote ≠ none →
-    (∃ o, (n, dasPayload (encodeVote o)) ∈ st.sent) ∨
-      (∃ b, b.1.length ≤ participants.length ∧ (n, dasPayload (encodeCast b)) ∈ st.sent) ∨
-      (∃ m : UInt8, m.toNat < 128 ∧ (maskToList m.toNat).length ≤ participants.length ∧
-        (n, dasPayload (encodeCastEarly m)) ∈ st.sent) ∨
-      (∃ m : UInt8, m.toNat < 128 ∧ (maskToList m.toNat).length ≤ participants.length ∧
-        (n, dasPayload (encodeCastSelf m)) ∈ st.sent) ∨
-      (∃ v, (n, dasPayload (encodeEarly v)) ∈ st.sent ∧
-        (n, dasPayload encodeVoteEarly) ∈ st.sent)
-  voteRecv : ∀ n src p,
-    ((∃ o, p = encodeVote o) ∨
-      (∃ b, b.1.length ≤ participants.length ∧ p = encodeCast b) ∨
-      (∃ m : UInt8, m.toNat < 128 ∧ (maskToList m.toNat).length ≤ participants.length ∧
-        p = encodeCastEarly m) ∨
-      (∃ m : UInt8, m.toNat < 128 ∧ (maskToList m.toNat).length ≤ participants.length ∧
-        p = encodeCastSelf m)) →
-    (n, (src, dasPayload p)) ∈ st.delivered →
-    ∃ o, (src, o) ∈ (dnode f st n).fast.voteMsgs
-
-/-- Authenticated network delivery and the fast send handler maintain the bootstrap ledger. -/
-theorem bootstrapNet_of_valid (RT : TroRefinement (DasRound.impl f)) {st : (Net f).State}
-    (hv : (Net f).sem.ValidState st) : BootstrapNet st := by
-  induction hv with
-  | init =>
-    refine ⟨fun n h => ?_, fun n h => ?_, fun n v h => ?_, fun n src v h => ?_,
-      fun n src h => ?_, fun n src v h => ?_, fun n src h => ?_, fun n h => ?_,
-      fun n src p _ h => ?_⟩
-    · change false = true at h; cases h
-    · change false = true at h; cases h
-    · change (none : Option _) = some v at h; cases h
-    · change _ ∈ ([] : List _) at h; cases h
-    · change _ ∈ ([] : List _) at h; cases h
-    · change _ ∈ ([] : List _) at h; cases h
-    · change _ ∈ ([] : List _) at h; cases h
-    · change (none : Option _) ≠ none at h; exact absurd rfl h
-    · change _ ∈ ([] : List _) at h; cases h
-  | @step st st' hv0 hs ih =>
-    have hr : (Net f).sem.Reachable st st' := .single hs
-    have hsent : st.sent ⊆ st'.sent :=
-      (MvaImplWithRbcIcg.reach_grows (J := (impl f).troX f) hv0 hr).2.2
-    have M := dnode_bootstrap_mono RT hv0 hr
-    have Mv := dnode_voteMsgs_mono RT hv0 hr
-    have Me := dnode_earlyMsgs_mono RT hv0 hr
-    have hearlySent' : ∀ n v, (dnode f st' n).fast.early = some v →
-        (n, dasPayload (encodeEarly v)) ∈ st'.sent := fun n v h => by
-      rcases step_bootstrapOut f hs n with hsame | rfl
-      · have he : (dnode f st' n).fast.early = (dnode f st n).fast.early :=
-          congrArg (fun x => x.2.2.1) hsame
-        rw [he] at h
-        exact hsent (ih.earlySent n v h)
-      · cases hb : (dnode f st n).fast.early with
-        | some u =>
-          have hB := sendMid_bootstrap n st
-          rw [dnode_doSend] at h
-          have heq : (dnode f ((Net f).doSend n st) n).fast.early = some u := by
-            rw [dnode_doSend]
-            exact Node.fastSend_early_mono (by rw [hB.1]; exact hb)
-          rw [dnode_doSend] at heq
-          have huv : u = v := Option.some.inj (heq.symm.trans h)
-          subst huv
-          exact hsent (ih.earlySent n u hb)
-        | none =>
-          rw [dnode_doSend] at h
-          have hB := sendMid_bootstrap n st
-          have hm := Node.fastSend_early_new n (sendMid f n st).activate.1 h
-            (by rw [hB.1]; exact hb)
-          exact MvaImpl.mem_sent_doSend (send_dasPayload f n _ hm)
-    refine ⟨fun n h => ?_, fun n h => ?_, hearlySent', fun n src v hd => ?_,
-      fun n src hd => ?_, fun n src v hd => ?_, fun n src hd => ?_, fun n h => ?_,
-      fun n src p hp hd => ?_⟩
-    · rcases step_bootstrapOut f hs n with hsame | rfl
-      · have hi : (dnode f st' n).fast.inSent = (dnode f st n).fast.inSent :=
-          congrArg Prod.fst hsame
-        rw [hi] at h
-        obtain ⟨v, hp, hm⟩ := ih.inputSent n h
-        exact ⟨v, (dnode_mono RT hv0 hr n).2.2.2.2.2.2.2 v hp, hsent hm⟩
-      · cases hb : (dnode f st n).fast.inSent with
-        | true =>
-          obtain ⟨v, hp, hm⟩ := ih.inputSent n hb
-          exact ⟨v, (dnode_mono RT hv0 hr n).2.2.2.2.2.2.2 v hp, hsent hm⟩
-        | false =>
-          rw [dnode_doSend] at h
-          have hB := sendMid_bootstrap n st
-          obtain ⟨v, hp, hm⟩ := Node.fastSend_input_new n (sendMid f n st).activate.1 h
-            (by rw [hB.1]; exact hb)
-          rw [hB.2.1] at hp
-          exact ⟨v, (dnode_mono RT hv0 hr n).2.2.2.2.2.2.2 v hp,
-            MvaImpl.mem_sent_doSend (send_dasPayload f n _ hm)⟩
-    · rcases step_bootstrapOut f hs n with hsame | rfl
-      · have he : (dnode f st' n).fast.flushSent = (dnode f st n).fast.flushSent :=
-          congrArg (fun x => x.2.1) hsame
-        rw [he] at h
-        exact (ih.flushSent n h).imp (fun h => hsent h) fun ⟨v, hv⟩ => ⟨v, hsent hv⟩
-      · cases hb : (dnode f st n).fast.flushSent with
-        | true => exact (ih.flushSent n hb).imp (fun h => hsent h) fun ⟨v, hv⟩ => ⟨v, hsent hv⟩
-        | false =>
-          rw [dnode_doSend] at h
-          have hB := sendMid_bootstrap n st
-          rcases Node.fastSend_flush_new n (sendMid f n st).activate.1 h
-              (by rw [hB.1]; exact hb) with hm | ⟨v, hm⟩
-          · exact .inl (MvaImpl.mem_sent_doSend (send_dasPayload f n _ hm))
-          · exact .inr ⟨v, MvaImpl.mem_sent_doSend (send_dasPayload f n _ hm)⟩
-    · have hold : (n, (src, dasPayload (encodeInput v))) ∈ st.delivered →
-          ∃ w, (src, w) ∈ (dnode f st' n).fast.inMsgs := fun h =>
-        (ih.inputRecv n src v h).imp fun _ h => (M n).2.1 h
-      rcases MvaImplWithRBC.step_cases hs with ⟨-, -, hdl⟩ | ⟨nid, msg, rfl⟩ | ⟨nid, -, rfl⟩
-      · rw [hdl] at hd; exact hold hd
-      · change (n, (src, dasPayload (encodeInput v))) ∈ (nid, msg) :: st.delivered at hd
-        rcases List.mem_cons.1 hd with he | hd
-        · obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
-          rw [dnode_doDeliver_das]
-          exact Node.handleMsg_input _ _ _
-        · exact hold hd
-      · exact hold hd
-    · have hold : (n, (src, dasPayload encodeFlush)) ∈ st.delivered →
-          src ∈ (dnode f st' n).fast.flushMsgs := fun h =>
-        (M n).2.2.1 (ih.flushRecv n src h)
-      rcases MvaImplWithRBC.step_cases hs with ⟨-, -, hdl⟩ | ⟨nid, msg, rfl⟩ | ⟨nid, -, rfl⟩
-      · rw [hdl] at hd; exact hold hd
-      · change (n, (src, dasPayload encodeFlush)) ∈ (nid, msg) :: st.delivered at hd
-        rcases List.mem_cons.1 hd with hx | hd
-        · obtain ⟨rfl, rfl⟩ := Prod.mk.inj hx
-          rw [dnode_doDeliver_das]
-          exact Node.handleMsg_flush _ _
-        · exact hold hd
-      · exact hold hd
-    · have hold : (n, (src, dasPayload (encodeEarly v))) ∈ st.delivered →
-          src ∈ (dnode f st' n).fast.flushMsgs ∧ ∃ w, (src, w) ∈ (dnode f st' n).fast.earlyMsgs :=
-        fun h =>
-          ⟨(M n).2.2.1 (ih.earlyRecv n src v h).1,
-            (ih.earlyRecv n src v h).2.imp fun _ h => (Me n).1 h⟩
-      rcases MvaImplWithRBC.step_cases hs with ⟨-, -, hdl⟩ | ⟨nid, msg, rfl⟩ | ⟨nid, -, rfl⟩
-      · rw [hdl] at hd; exact hold hd
-      · change (n, (src, dasPayload (encodeEarly v))) ∈ (nid, msg) :: st.delivered at hd
-        rcases List.mem_cons.1 hd with hx | hd
-        · obtain ⟨rfl, rfl⟩ := Prod.mk.inj hx
-          rw [dnode_doDeliver_das]
-          exact Node.handleMsg_early _ _ _
-        · exact hold hd
-      · exact hold hd
-    · have hold : (n, (src, dasPayload encodeVoteEarly)) ∈ st.delivered →
-          src ∈ (dnode f st' n).fast.voteEarlyMsgs := fun h =>
-        (Me n).2 (ih.voteEarlyRecv n src h)
-      rcases MvaImplWithRBC.step_cases hs with ⟨-, -, hdl⟩ | ⟨nid, msg, rfl⟩ | ⟨nid, -, rfl⟩
-      · rw [hdl] at hd; exact hold hd
-      · change (n, (src, dasPayload encodeVoteEarly)) ∈ (nid, msg) :: st.delivered at hd
-        rcases List.mem_cons.1 hd with hx | hd
-        · obtain ⟨rfl, rfl⟩ := Prod.mk.inj hx
-          rw [dnode_doDeliver_das]
-          exact Node.handleMsg_voteEarly _ _
-        · exact hold hd
-      · exact hold hd
-    · by_cases hold : (dnode f st n).fast.vote ≠ none
-      · exact (ih.voteSent n hold).imp
-          (fun ⟨o, hm⟩ => ⟨o, hsent hm⟩)
-          (Or.imp (fun ⟨b, hb, hm⟩ => ⟨b, hb, hsent hm⟩)
-            (Or.imp (fun ⟨m, h1, h2, hm⟩ => ⟨m, h1, h2, hsent hm⟩)
-              (Or.imp (fun ⟨m, h1, h2, hm⟩ => ⟨m, h1, h2, hsent hm⟩)
-                (fun ⟨v, h1, h2⟩ => ⟨v, hsent h1, hsent h2⟩))))
-      · rcases step_bootstrapOut f hs n with hsame | rfl
-        · have hv' : (dnode f st' n).fast.vote = (dnode f st n).fast.vote :=
-            congrArg (fun x => x.2.2.2) hsame
-          exact absurd (hv' ▸ h) hold
-        · rw [dnode_doSend] at h
-          have hB := sendMid_bootstrap n st
-          rcases Node.fastSend_vote_new n (sendMid f n st).activate.1 h
-              (by rw [hB.1]; exact not_not.1 hold) with
-              ⟨o, hm⟩ | ⟨b, hb, hm⟩ | ⟨m, h1, h2, hm⟩ | ⟨m, h1, h2, hm⟩ | ⟨⟨v, hev⟩, hm⟩
-          · exact .inl ⟨o, MvaImpl.mem_sent_doSend (send_dasPayload f n _ hm)⟩
-          · exact .inr (.inl ⟨b, hb, MvaImpl.mem_sent_doSend (send_dasPayload f n _ hm)⟩)
-          · exact .inr (.inr (.inl ⟨m, h1, h2, MvaImpl.mem_sent_doSend (send_dasPayload f n _ hm)⟩))
-          · exact .inr (.inr (.inr (.inl ⟨m, h1, h2, MvaImpl.mem_sent_doSend (send_dasPayload f n _ hm)⟩)))
-          · refine .inr (.inr (.inr (.inr ⟨v, ?_, MvaImpl.mem_sent_doSend (send_dasPayload f n _ hm)⟩)))
-            exact hearlySent' n v (by rw [dnode_doSend]; exact hev)
-    · have hold : (n, (src, dasPayload p)) ∈ st.delivered →
-          ∃ o, (src, o) ∈ (dnode f st' n).fast.voteMsgs := fun h =>
-        (ih.voteRecv n src p hp h).imp fun _ h => Mv n h
-      rcases MvaImplWithRBC.step_cases hs with ⟨-, -, hdl⟩ | ⟨nid, msg, rfl⟩ | ⟨nid, -, rfl⟩
-      · rw [hdl] at hd; exact hold hd
-      · change (n, (src, dasPayload p)) ∈ (nid, msg) :: st.delivered at hd
-        rcases List.mem_cons.1 hd with hx | hd
-        · obtain ⟨rfl, rfl⟩ := Prod.mk.inj hx
-          rw [dnode_doDeliver_das]
-          rcases hp with ⟨o, rfl⟩ | ⟨b, hb, rfl⟩ | ⟨m, h1, h2, rfl⟩ | ⟨m, h1, h2, rfl⟩
-          · exact Node.handleMsg_vote _ _ _
-          · exact Node.handleMsg_cast_vote _ _ _ hb
-          · exact Node.handleMsg_castEarly_vote _ _ _ h1 h2
-          · exact Node.handleMsg_castSelf_vote _ _ _ h1 h2
-        · exact hold hd
-      · exact hold hd
-
 /-- The candidate, the mark, the locked value and the recorded messages of a node are kept. -/
 theorem dnode_lock_mono (RT : TroRefinement (DasRound.impl f)) {st st' : (Net f).State}
     (hv : (Net f).sem.ValidState st) (hr : (Net f).sem.Reachable st st') (n : ℕ) :
@@ -1622,23 +1330,19 @@ theorem dnode_lock_mono (RT : TroRefinement (DasRound.impl f)) {st st' : (Net f)
     (∀ u, (dnode f st n).fast.lock.value = some u → (dnode f st' n).fast.lock.value = some u) ∧
     (dnode f st n).fast.lock.candMsgs ⊆ (dnode f st' n).fast.lock.candMsgs ∧
     (dnode f st n).fast.lock.markMsgs ⊆ (dnode f st' n).fast.lock.markMsgs ∧
-    (dnode f st n).fast.lock.markSelfMsgs ⊆ (dnode f st' n).fast.lock.markSelfMsgs ∧
-    (dnode f st n).fast.lock.candEarlyMsgs ⊆ (dnode f st' n).fast.lock.candEarlyMsgs ∧
-    (dnode f st n).fast.lock.candBallotMsgs ⊆ (dnode f st' n).fast.lock.candBallotMsgs := by
+    (dnode f st n).fast.lock.markSelfMsgs ⊆ (dnode f st' n).fast.lock.markSelfMsgs := by
   obtain ⟨sJ, sJ', -, hrJ, e, e'⟩ := dnode_reach RT hv hr
   simp only [e, e']
   clear e e'
   induction hrJ with
   | refl =>
     exact ⟨fun _ h => h, fun _ h => h, fun _ h => h,
-      List.Subset.refl _, List.Subset.refl _, List.Subset.refl _,
-      List.Subset.refl _, List.Subset.refl _⟩
+      List.Subset.refl _, List.Subset.refl _, List.Subset.refl _⟩
   | tail _ hs ih =>
-    obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8⟩ := ih
-    obtain ⟨g1, g2, g3, g4, g5, g6, g7, g8⟩ := step_lock_mono hs n
+    obtain ⟨h1, h2, h3, h4, h5, h6⟩ := ih
+    obtain ⟨g1, g2, g3, g4, g5, g6⟩ := step_lock_mono hs n
     exact ⟨fun v h => g1 v (h1 v h), fun v h => g2 v (h2 v h), fun v h => g3 v (h3 v h),
-      fun _ h => g4 (h4 h), fun _ h => g5 (h5 h), fun _ h => g6 (h6 h),
-      fun _ h => g7 (h7 h), fun _ h => g8 (h8 h)⟩
+      fun _ h => g4 (h4 h), fun _ h => g5 (h5 h), fun _ h => g6 (h6 h)⟩
 
 omit [ConsensusValSerial] [ConsensusParticipant] [ConsensusNodeAssump] [ConsensusCommittee]
   [ConsensusAssump] [AsksConfig] [TroConfig] in
@@ -1660,9 +1364,6 @@ theorem dnode_doSend_lock (n : ℕ) (st : (Net f).State) :
         (∃ b, (dnode f ((Net f).doSend n st) n).fast.grp.state = some (some b) ∧
           (dnode f ((Net f).doSend n st) n).fast.lock.cand = some b.2 ∧
           q = encodeCand b.2 ∧ (n, dasPayload encodeStateConfirm) ∈ ((Net f).doSend n st).sent) ∨
-        (∃ v, (dnode f ((Net f).doSend n st) n).fast.early = some v ∧
-          (dnode f ((Net f).doSend n st) n).fast.lock.cand = some v ∧
-          q = encodeCand v ∧ (n, dasPayload encodeCandEarly) ∈ ((Net f).doSend n st).sent) ∨
         (∃ b, (dnode f ((Net f).doSend n st) n).fast.grp.ballot = some b ∧
           (dnode f ((Net f).doSend n st) n).fast.lock.cand = some b.2 ∧
           q = encodeCand b.2 ∧ (n, dasPayload encodeCandBallot) ∈ ((Net f).doSend n st).sent) := by
@@ -1678,15 +1379,12 @@ theorem dnode_doSend_lock (n : ℕ) (st : (Net f).State) :
   rw [hF, hT] at h1 h2
   refine ⟨((sendMid f n st).activate.1.fastSend n).1.candInput, ?_, by rw [dnode_doSend], fun q hq => ?_⟩
   · rw [dnode_doSend]; exact h1
-  · rcases h2 q hq with hm | ⟨b, hst, hc, hqe, hconf⟩ | ⟨v, hear, hc, hqe, hce⟩ | ⟨b, hbal, hc, hqe, hcb⟩
+  · rcases h2 q hq with hm | ⟨b, hst, hc, hqe, hconf⟩ | ⟨b, hbal, hc, hqe, hcb⟩
     · exact .inl (MvaImpl.mem_sent_doSend (send_dasPayload f n _ hm))
     · refine .inr (.inl ⟨b, ?_, ?_, hqe, MvaImpl.mem_sent_doSend (send_dasPayload f n _ hconf)⟩)
       · rw [dnode_doSend]; exact hst
       · rw [dnode_doSend]; exact hc
-    · refine .inr (.inr (.inl ⟨v, ?_, ?_, hqe, MvaImpl.mem_sent_doSend (send_dasPayload f n _ hce)⟩))
-      · rw [dnode_doSend]; exact hear
-      · rw [dnode_doSend]; exact hc
-    · refine .inr (.inr (.inr ⟨b, ?_, ?_, hqe, MvaImpl.mem_sent_doSend (send_dasPayload f n _ hcb)⟩))
+    · refine .inr (.inr ⟨b, ?_, ?_, hqe, MvaImpl.mem_sent_doSend (send_dasPayload f n _ hcb)⟩)
       · rw [dnode_doSend]; exact hbal
       · rw [dnode_doSend]; exact hc
 
@@ -1695,13 +1393,7 @@ node has the TRO output of round `0`. -/
 theorem dnode_doSend_grp (n : ℕ) (st : (Net f).State) :
     (∀ b, (dnode f ((Net f).doSend n st) n).fast.grp.ballot = some b →
       (dnode f st n).fast.grp.ballot = some b ∨
-        (n, dasPayload (encodeCast b)) ∈ ((Net f).doSend n st).sent ∨
-        (∃ m : UInt8, m.toNat < 128 ∧ b.1 = maskToList m.toNat ∧
-          (dnode f ((Net f).doSend n st) n).fast.early = some b.2 ∧
-          (n, dasPayload (encodeCastEarly m)) ∈ ((Net f).doSend n st).sent) ∨
-        (∃ m : UInt8, m.toNat < 128 ∧ b.1 = maskToList m.toNat ∧
-          (dnode f ((Net f).doSend n st) n).fast.inSent = true ∧
-          (n, dasPayload (encodeCastSelf m)) ∈ ((Net f).doSend n st).sent)) ∧
+        (n, dasPayload (encodeCast b)) ∈ ((Net f).doSend n st).sent) ∧
     (∀ o, (dnode f ((Net f).doSend n st) n).fast.grp.state = some o →
       (dnode f st n).fast.grp.state = some o ∨
         (n, dasPayload (encodeState o)) ∈ ((Net f).doSend n st).sent ∨
@@ -1719,11 +1411,7 @@ theorem dnode_doSend_grp (n : ℕ) (st : (Net f).State) :
   obtain ⟨h1, h2⟩ := Node.fastSend_grp_new (nid := n) (s := (sendMid f n st).activate.1)
   rw [hF] at h1 h2
   rw [dnode_doSend]
-  refine ⟨fun b h => (h1 b h).imp id fun h => h.imp
-      (fun h => MvaImpl.mem_sent_doSend (send_dasPayload f n _ h))
-      (Or.imp
-        (fun ⟨m, h1', h2', h3', h4'⟩ => ⟨m, h1', h2', h3', MvaImpl.mem_sent_doSend (send_dasPayload f n _ h4')⟩)
-        (fun ⟨m, h1', h2', h3', h4'⟩ => ⟨m, h1', h2', h3', MvaImpl.mem_sent_doSend (send_dasPayload f n _ h4')⟩)),
+  refine ⟨fun b h => (h1 b h).imp id fun h => MvaImpl.mem_sent_doSend (send_dasPayload f n _ h),
     fun o h => (h2 o h).imp id fun h => h.imp
       (fun h => MvaImpl.mem_sent_doSend (send_dasPayload f n _ h))
       (fun ⟨b, hb, hc⟩ => ⟨b, hb, MvaImpl.mem_sent_doSend (send_dasPayload f n _ hc)⟩), fun h => ?_⟩
@@ -1737,50 +1425,30 @@ theorem dnode_grp_mono (RT : TroRefinement (DasRound.impl f)) {st st' : (Net f).
     (∀ o, (dnode f st n).fast.grp.state = some o → (dnode f st' n).fast.grp.state = some o) ∧
     (dnode f st n).fast.grp.ballotMsgs ⊆ (dnode f st' n).fast.grp.ballotMsgs ∧
     (dnode f st n).fast.grp.stateMsgs ⊆ (dnode f st' n).fast.grp.stateMsgs ∧
-    (dnode f st n).fast.grp.confirmMsgs ⊆ (dnode f st' n).fast.grp.confirmMsgs ∧
-    (dnode f st n).fast.grp.castEarlyMsgs ⊆ (dnode f st' n).fast.grp.castEarlyMsgs ∧
-    (dnode f st n).fast.grp.castSelfMsgs ⊆ (dnode f st' n).fast.grp.castSelfMsgs ∧
-    (∀ b, (dnode f st n).fast.grp.ballot = some b → (dnode f st' n).fast.grp.ballot = some b) := by
+    (dnode f st n).fast.grp.confirmMsgs ⊆ (dnode f st' n).fast.grp.confirmMsgs := by
   obtain ⟨sJ, sJ', hvJ, hrJ, e, e'⟩ := dnode_reach RT hv hr
   simp only [e, e']
   clear e e'
   induction hrJ with
-  | refl =>
-    exact ⟨fun _ h => h, List.Subset.refl _, List.Subset.refl _, List.Subset.refl _,
-      List.Subset.refl _, List.Subset.refl _, fun _ h => h⟩
+  | refl => exact ⟨fun _ h => h, List.Subset.refl _, List.Subset.refl _, List.Subset.refl _⟩
   | tail hr1 hs ih =>
-    obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := ih
-    obtain ⟨g0, g1, g2, g3, g4, g5, g6⟩ := step_grp_mono hs n fun b hb => by
+    obtain ⟨h1, h2, h3, h4⟩ := ih
+    obtain ⟨-, g1, g2, g3, g4⟩ := step_grp_mono hs n fun b hb => by
       rw [((das_groupInv (valid_reach_valid hvJ hr1)).ballot n b hb).1]
       simp
-    exact ⟨fun o h => g1 o (h1 o h), fun _ h => g2 (h2 h), fun _ h => g3 (h3 h),
-      fun _ h => g4 (h4 h), fun _ h => g5 (h5 h), fun _ h => g6 (h6 h), fun b h => g0 b (h7 b h)⟩
+    exact ⟨fun o h => g1 o (h1 o h), fun _ h => g2 (h2 h), fun _ h => g3 (h3 h), fun _ h => g4 (h4 h)⟩
 
 /-- Invariants of the messages of the group decision: honest nodes have broadcast their ballot and their
-state (or compact forms `CastEarly`, `CastSelf`, `StateConfirm`), and delivered ones are recorded. -/
+state (or `StateConfirm` for a committed ballot), and one is recorded for each sender of a delivered one. -/
 structure GroupNet (st : (Net f).State) : Prop where
   castSent : ∀ k b, (dnode f st k).fast.grp.ballot = some b →
-    (k, dasPayload (encodeCast b)) ∈ st.sent ∨
-    (∃ m : UInt8, m.toNat < 128 ∧ b.1 = maskToList m.toNat ∧
-      (k, dasPayload (encodeEarly b.2)) ∈ st.sent ∧
-      (k, dasPayload (encodeCastEarly m)) ∈ st.sent) ∨
-    (∃ m : UInt8, m.toNat < 128 ∧ b.1 = maskToList m.toNat ∧
-      (∃ v, (k, dasPayload (encodeInput v)) ∈ st.sent) ∧
-      (k, dasPayload (encodeCastSelf m)) ∈ st.sent)
+    (k, dasPayload (encodeCast b)) ∈ st.sent
   stateSent : ∀ k o, (dnode f st k).fast.grp.state = some o →
     (k, dasPayload (encodeState o)) ∈ st.sent ∨
     (∃ b, o = some b ∧ (k, dasPayload encodeStateConfirm) ∈ st.sent)
   castRecv : ∀ k src b, b.1.length ≤ participants.length →
     (k, (src, dasPayload (encodeCast b))) ∈ st.delivered →
     ∃ c, (src, c) ∈ (dnode f st k).fast.grp.ballotMsgs
-  castEarlyRecv : ∀ k src (m : UInt8), m.toNat < 128 →
-    (maskToList m.toNat).length ≤ participants.length →
-    (k, (src, dasPayload (encodeCastEarly m))) ∈ st.delivered →
-    ∃ S, (src, S) ∈ (dnode f st k).fast.grp.castEarlyMsgs
-  castSelfRecv : ∀ k src (m : UInt8), m.toNat < 128 →
-    (maskToList m.toNat).length ≤ participants.length →
-    (k, (src, dasPayload (encodeCastSelf m))) ∈ st.delivered →
-    ∃ S, (src, S) ∈ (dnode f st k).fast.grp.castSelfMsgs
   stateRecv : ∀ k src o, (∀ b : Ballot, o = some b → b.1.length ≤ participants.length) →
     (k, (src, dasPayload (encodeState o))) ∈ st.delivered →
     ∃ c, (src, c) ∈ (dnode f st k).fast.grp.stateMsgs
@@ -1792,7 +1460,6 @@ theorem groupNet_of_valid (RT : TroRefinement (DasRound.impl f)) {st : (Net f).S
   induction hv with
   | init =>
     refine ⟨fun k v h => ?_, fun k v h => ?_, fun k src v _ hd => ?_,
-      fun k src m _ _ hd => ?_, fun k src m _ _ hd => ?_,
       fun k src v _ hd => ?_, fun k src hd => ?_⟩
     · have : (dnode f (Net f).sem.init k).fast.grp.ballot = none := rfl
       rw [this] at h; cases h
@@ -1801,33 +1468,22 @@ theorem groupNet_of_valid (RT : TroRefinement (DasRound.impl f)) {st : (Net f).S
     · change _ ∈ ([] : List _) at hd; cases hd
     · change _ ∈ ([] : List _) at hd; cases hd
     · change _ ∈ ([] : List _) at hd; cases hd
-    · change _ ∈ ([] : List _) at hd; cases hd
-    · change _ ∈ ([] : List _) at hd; cases hd
   | @step st st' hv0 hstep ih =>
-    have hv' : (Net f).sem.ValidState st' := .step hv0 hstep
     have hr1 : (Net f).sem.Reachable st st' := .single hstep
     have hsent : st.sent ⊆ st'.sent :=
       (MvaImplWithRbcIcg.reach_grows (J := (impl f).troX f) hv0 hr1).2.2
     have M := dnode_grp_mono RT hv0 hr1
     refine ⟨fun k v h => ?_, fun k v h => ?_, fun k src v hl hd => ?_,
-      fun k src m hlt hlen hd => ?_, fun k src m hlt hlen hd => ?_,
       fun k src v hl hd => ?_, fun k src hd => ?_⟩
     · rcases step_out f hstep k with e | e
       · have e1 : (dnode f st' k).fast.grp.ballot = (dnode f st k).fast.grp.ballot :=
           congrArg (fun x => x.2.2.2.1) e
         rw [e1] at h
-        exact (ih.castSent k v h).imp (fun h => hsent h)
-          (Or.imp (fun ⟨m, h1, h2, h3, h4⟩ => ⟨m, h1, h2, hsent h3, hsent h4⟩)
-            (fun ⟨m, h1, h2, ⟨u, hu⟩, h4⟩ => ⟨m, h1, h2, ⟨u, hsent hu⟩, hsent h4⟩))
+        exact hsent (ih.castSent k v h)
       · subst e
-        rcases (dnode_doSend_grp k st).1 v h with h | h | ⟨m, hlt, hml, hear, hce⟩ | ⟨m, hlt, hml, hin, hcs⟩
-        · exact (ih.castSent k v h).imp (fun h => hsent h)
-            (Or.imp (fun ⟨m, h1, h2, h3, h4⟩ => ⟨m, h1, h2, hsent h3, hsent h4⟩)
-              (fun ⟨m, h1, h2, ⟨u, hu⟩, h4⟩ => ⟨m, h1, h2, ⟨u, hsent hu⟩, hsent h4⟩))
-        · exact .inl h
-        · exact .inr (.inl ⟨m, hlt, hml, (bootstrapNet_of_valid RT hv').earlySent k v.2 hear, hce⟩)
-        · obtain ⟨u, -, hu⟩ := (bootstrapNet_of_valid RT hv').inputSent k hin
-          exact .inr (.inr ⟨m, hlt, hml, ⟨u, hu⟩, hcs⟩)
+        rcases (dnode_doSend_grp k st).1 v h with h | h
+        · exact hsent (ih.castSent k v h)
+        · exact h
     · rcases step_out f hstep k with e | e
       · have e1 : (dnode f st' k).fast.grp.state = (dnode f st k).fast.grp.state :=
           congrArg (fun x => x.2.2.2.2) e
@@ -1850,30 +1506,6 @@ theorem groupNet_of_valid (RT : TroRefinement (DasRound.impl f)) {st : (Net f).S
           exact (Node.handleMsg_grp_rec src _).1 v hl
         · exact hold hd
       · exact hold hd
-    · have hold : (k, (src, dasPayload (encodeCastEarly m))) ∈ st.delivered →
-          ∃ S, (src, S) ∈ (dnode f st' k).fast.grp.castEarlyMsgs := fun hd =>
-        (ih.castEarlyRecv k src m hlt hlen hd).imp fun _ h => (M k).2.2.2.2.1 h
-      rcases MvaImplWithRBC.step_cases hstep with ⟨-, -, hdl⟩ | ⟨nid, msg, rfl⟩ | ⟨nid, -, rfl⟩
-      · rw [hdl] at hd; exact hold hd
-      · change (k, (src, dasPayload (encodeCastEarly m))) ∈ (nid, msg) :: st.delivered at hd
-        rcases List.mem_cons.1 hd with he | hd
-        · obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
-          rw [dnode_doDeliver_das]
-          exact Node.handleMsg_castEarly_rec src _ m hlt hlen
-        · exact hold hd
-      · exact hold hd
-    · have hold : (k, (src, dasPayload (encodeCastSelf m))) ∈ st.delivered →
-          ∃ S, (src, S) ∈ (dnode f st' k).fast.grp.castSelfMsgs := fun hd =>
-        (ih.castSelfRecv k src m hlt hlen hd).imp fun _ h => (M k).2.2.2.2.2.1 h
-      rcases MvaImplWithRBC.step_cases hstep with ⟨-, -, hdl⟩ | ⟨nid, msg, rfl⟩ | ⟨nid, -, rfl⟩
-      · rw [hdl] at hd; exact hold hd
-      · change (k, (src, dasPayload (encodeCastSelf m))) ∈ (nid, msg) :: st.delivered at hd
-        rcases List.mem_cons.1 hd with he | hd
-        · obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
-          rw [dnode_doDeliver_das]
-          exact Node.handleMsg_castSelf_rec src _ m hlt hlen
-        · exact hold hd
-      · exact hold hd
     · have hold : (k, (src, dasPayload (encodeState v))) ∈ st.delivered →
           ∃ w, (src, w) ∈ (dnode f st' k).fast.grp.stateMsgs := fun hd =>
         (ih.stateRecv k src v hl hd).imp fun _ h => (M k).2.2.1 h
@@ -1888,7 +1520,7 @@ theorem groupNet_of_valid (RT : TroRefinement (DasRound.impl f)) {st : (Net f).S
       · exact hold hd
     · have hold : (k, (src, dasPayload encodeStateConfirm)) ∈ st.delivered →
           src ∈ (dnode f st' k).fast.grp.confirmMsgs := fun hd =>
-        (M k).2.2.2.1 (ih.confirmRecv k src hd)
+        (M k).2.2.2 (ih.confirmRecv k src hd)
       rcases MvaImplWithRBC.step_cases hstep with ⟨-, -, hdl⟩ | ⟨nid, msg, rfl⟩ | ⟨nid, -, rfl⟩
       · rw [hdl] at hd; exact hold hd
       · change (k, (src, dasPayload encodeStateConfirm)) ∈ (nid, msg) :: st.delivered at hd
@@ -1906,42 +1538,16 @@ theorem dnode_groupInv (RT : TroRefinement (DasRound.impl f)) {st : (Net f).Stat
   obtain ⟨sX, sJ, σ, hc⟩ := exists_chain f RT hv
   exact ⟨sJ, das_groupInv hc.2.2.1, chain_dnode hc⟩
 
-/-- Once all messages sent by `s` have been delivered to `n` by `t`, any ballot cast by an honest
-node `k` in `s` is recorded in `n`'s `ballotMsgs` in `t`. -/
-theorem dnode_ballotAt (RT : TroRefinement (DasRound.impl f)) {s t : (Net f).State} {n k : ℕ}
-    {b : Ballot} (hv : (Net f).sem.ValidState s) (hst : (Net f).sem.Reachable s t)
-    (hdel : ∀ msg ∈ s.sent, msg.1 ∈ participants → nodeIsByz msg.1 = false → (n, msg) ∈ t.delivered)
-    (hk1 : k ∈ participants) (hk2 : nodeIsByz k = false)
-    (hbal : (dnode f s k).fast.grp.ballot = some b) :
-    ∃ c, (k, c) ∈ (dnode f t n).fast.grp.ballotMsgs := by
-  have hvt := valid_reach_valid hv hst
-  obtain ⟨sJ, G, e⟩ := dnode_groupInv RT hv
-  have hblen : b.1.length ≤ participants.length := (G.ballot k b ((e k) ▸ hbal)).2.1
-  have hgt := groupNet_of_valid RT hvt
-  have hbt := bootstrapNet_of_valid RT hvt
-  rcases (groupNet_of_valid RT hv).castSent k b hbal with
-      hcast | ⟨m, hlt, hml, hear, hce⟩ | ⟨m, hlt, hml, ⟨v, hin⟩, hcs⟩
-  · exact hgt.castRecv n k b hblen (hdel _ hcast hk1 hk2)
-  · have hmlen : (maskToList m.toNat).length ≤ participants.length := hml ▸ hblen
-    obtain ⟨S, hS⟩ := hgt.castEarlyRecv n k m hlt hmlen (hdel _ hce hk1 hk2)
-    have he := (hbt.earlyRecv n k b.2 (hdel _ hear hk1 hk2)).2
-    exact dnode_castEarlyResolved RT hvt n k S hS he
-  · have hmlen : (maskToList m.toNat).length ≤ participants.length := hml ▸ hblen
-    obtain ⟨S, hS⟩ := hgt.castSelfRecv n k m hlt hmlen (hdel _ hcs hk1 hk2)
-    have hi := hbt.inputRecv n k v (hdel _ hin hk1 hk2)
-    exact dnode_castSelfResolved RT hvt n k S hS hi
-
 /-- Invariants of the messages of the lock: honest nodes have broadcast their candidate and their
-mark (or compact forms `StateConfirm`, `CandEarly`, `CandBallot`, `MarkSelf`), and delivered ones
-are recorded. -/
+mark (or coalesced `StateConfirm` / `MarkSelf`), and delivered ones are recorded. -/
 structure LockNet (st : (Net f).State) : Prop where
   candSent : ∀ k v, (dnode f st k).fast.lock.cand = some v →
     (k, dasPayload (encodeCand v)) ∈ st.sent ∨
-    (∃ b, (dnode f st k).fast.grp.ballot = some b ∧
+    (∃ b, b.2 = v ∧ b.1.length ≤ participants.length ∧
+      (k, dasPayload (encodeCast b)) ∈ st.sent ∧
       (k, dasPayload encodeStateConfirm) ∈ st.sent) ∨
-    (∃ u, (k, dasPayload (encodeEarly u)) ∈ st.sent ∧
-      (k, dasPayload encodeCandEarly) ∈ st.sent) ∨
-    (∃ b, (dnode f st k).fast.grp.ballot = some b ∧
+    (∃ b, b.2 = v ∧ b.1.length ≤ participants.length ∧
+      (k, dasPayload (encodeCast b)) ∈ st.sent ∧
       (k, dasPayload encodeCandBallot) ∈ st.sent)
   markSent : ∀ k m, (dnode f st k).fast.lock.mark = some m →
     (k, dasPayload (encodeMark m)) ∈ st.sent ∨
@@ -1949,10 +1555,6 @@ structure LockNet (st : (Net f).State) : Prop where
       (k, dasPayload encodeMarkSelf) ∈ st.sent)
   candRecv : ∀ k src v, (k, (src, dasPayload (encodeCand v))) ∈ st.delivered →
     ∃ w, (src, w) ∈ (dnode f st k).fast.lock.candMsgs
-  candEarlyRecv : ∀ k src, (k, (src, dasPayload encodeCandEarly)) ∈ st.delivered →
-    src ∈ (dnode f st k).fast.lock.candEarlyMsgs
-  candBallotRecv : ∀ k src, (k, (src, dasPayload encodeCandBallot)) ∈ st.delivered →
-    src ∈ (dnode f st k).fast.lock.candBallotMsgs
   markRecv : ∀ k src m, (k, (src, dasPayload (encodeMark m))) ∈ st.delivered →
     ∃ w, (src, w) ∈ (dnode f st k).fast.lock.markMsgs
   markSelfRecv : ∀ k src, (k, (src, dasPayload encodeMarkSelf)) ∈ st.delivered →
@@ -1963,13 +1565,11 @@ theorem lockNet_of_valid (RT : TroRefinement (DasRound.impl f)) {st : (Net f).St
   induction hv with
   | init =>
     refine ⟨fun k v h => ?_, fun k v h => ?_, fun k src v hd => ?_,
-      fun k src hd => ?_, fun k src hd => ?_, fun k src v hd => ?_, fun k src hd => ?_⟩
+      fun k src v hd => ?_, fun k src hd => ?_⟩
     · have : (dnode f (Net f).sem.init k).fast.lock.cand = none := rfl
       rw [this] at h; cases h
     · have : (dnode f (Net f).sem.init k).fast.lock.mark = none := rfl
       rw [this] at h; cases h
-    · change _ ∈ ([] : List _) at hd; cases hd
-    · change _ ∈ ([] : List _) at hd; cases hd
     · change _ ∈ ([] : List _) at hd; cases hd
     · change _ ∈ ([] : List _) at hd; cases hd
     · change _ ∈ ([] : List _) at hd; cases hd
@@ -1979,38 +1579,50 @@ theorem lockNet_of_valid (RT : TroRefinement (DasRound.impl f)) {st : (Net f).St
     have hsent : st.sent ⊆ st'.sent :=
       (MvaImplWithRbcIcg.reach_grows (J := (impl f).troX f) hv0 hr1).2.2
     have M := dnode_lock_mono RT hv0 hr1
-    have MG := dnode_grp_mono RT hv0 hr1
-    have hcandMono : ∀ k v, (dnode f st k).fast.lock.cand = some v →
-        (k, dasPayload (encodeCand v)) ∈ st'.sent ∨
-        (∃ b, (dnode f st' k).fast.grp.ballot = some b ∧
-          (k, dasPayload encodeStateConfirm) ∈ st'.sent) ∨
-        (∃ u, (k, dasPayload (encodeEarly u)) ∈ st'.sent ∧
-          (k, dasPayload encodeCandEarly) ∈ st'.sent) ∨
-        (∃ b, (dnode f st' k).fast.grp.ballot = some b ∧
-          (k, dasPayload encodeCandBallot) ∈ st'.sent) := fun k v h =>
-      (ih.candSent k v h).imp (fun h => hsent h)
-        (Or.imp (fun ⟨b, h1, h2⟩ => ⟨b, (MG k).2.2.2.2.2.2 b h1, hsent h2⟩)
-          (Or.imp (fun ⟨u, h1, h2⟩ => ⟨u, hsent h1, hsent h2⟩)
-            (fun ⟨b, h1, h2⟩ => ⟨b, (MG k).2.2.2.2.2.2 b h1, hsent h2⟩)))
     refine ⟨fun k v h => ?_, fun k m h => ?_, fun k src v hd => ?_,
-      fun k src hd => ?_, fun k src hd => ?_, fun k src m hd => ?_, fun k src hd => ?_⟩
-    · rcases step_out f hstep k with e | e
+      fun k src m hd => ?_, fun k src hd => ?_⟩
+    · have hcs : (dnode f st k).fast.lock.cand = some v →
+          (k, dasPayload (encodeCand v)) ∈ st'.sent ∨
+          (∃ b, b.2 = v ∧ b.1.length ≤ participants.length ∧
+            (k, dasPayload (encodeCast b)) ∈ st'.sent ∧
+            (k, dasPayload encodeStateConfirm) ∈ st'.sent) ∨
+          (∃ b, b.2 = v ∧ b.1.length ≤ participants.length ∧
+            (k, dasPayload (encodeCast b)) ∈ st'.sent ∧
+            (k, dasPayload encodeCandBallot) ∈ st'.sent) := fun h =>
+        (ih.candSent k v h).imp (fun h => hsent h) fun h => h.imp
+          (fun ⟨b, h1, h2, h3, h4⟩ => ⟨b, h1, h2, hsent h3, hsent h4⟩)
+          (fun ⟨b, h1, h2, h3, h4⟩ => ⟨b, h1, h2, hsent h3, hsent h4⟩)
+      rcases step_out f hstep k with e | e
       · have e1 : (dnode f st' k).fast.lock.cand = (dnode f st k).fast.lock.cand :=
           congrArg (fun x => x.2.1) e
         rw [e1] at h
-        exact hcandMono k v h
+        exact hcs h
       · subst e
         obtain ⟨o, h1, -, h3⟩ := dnode_doSend_lock k st
         rw [h1] at h
         rcases Lock.send_new.1 v h with h | h
-        · exact hcandMono k v h
-        · rcases h3 _ h with hm | ⟨b, hst, -, -, hconf⟩ | ⟨u, hear, -, -, hce⟩ | ⟨b, hbal, -, -, hcb⟩
+        · exact hcs h
+        · rcases h3 _ h with hm | ⟨b, hst, hc, hqe, hconf⟩ | ⟨b, hbal, hc, hqe, hcb⟩
           · exact .inl hm
-          · obtain ⟨sJ', G', e'⟩ := dnode_groupInv RT hv'
-            have hbalJ := (G'.commit k b ((e' k) ▸ hst)).2.1
-            exact .inr (.inl ⟨b, (e' k).symm ▸ hbalJ, hconf⟩)
-          · exact .inr (.inr (.inl ⟨u, (bootstrapNet_of_valid RT hv').earlySent k u hear, hce⟩))
-          · exact .inr (.inr (.inr ⟨b, hbal, hcb⟩))
+          · have hbv : b.2 = v := by
+              simp only [encodeCand, List.cons.injEq, true_and] at hqe
+              exact (encode_inj_iff.1 hqe).symm
+            obtain ⟨sJ', G', e'⟩ := dnode_groupInv RT hv'
+            have hstJ : ((impl f).node sJ' k).fast.grp.state = some (some b) := by
+              rw [← e']; exact hst
+            have hbalJ := (G'.commit k b hstJ).2.1
+            have hblen := (G'.ballot k b hbalJ).2.1
+            have hcast := (groupNet_of_valid RT hv').castSent k b (by rw [e']; exact hbalJ)
+            exact .inr (.inl ⟨b, hbv, hblen, hcast, hconf⟩)
+          · have hbv : b.2 = v := by
+              simp only [encodeCand, List.cons.injEq, true_and] at hqe
+              exact (encode_inj_iff.1 hqe).symm
+            obtain ⟨sJ', G', e'⟩ := dnode_groupInv RT hv'
+            have hbalJ : ((impl f).node sJ' k).fast.grp.ballot = some b := by
+              rw [← e']; exact hbal
+            have hblen := (G'.ballot k b hbalJ).2.1
+            have hcast := (groupNet_of_valid RT hv').castSent k b hbal
+            exact .inr (.inr ⟨b, hbv, hblen, hcast, hcb⟩)
     · rcases step_out f hstep k with e | e
       · have e1 : (dnode f st' k).fast.lock.mark = (dnode f st k).fast.lock.mark :=
           congrArg (fun x => x.2.2.1) e
@@ -2023,14 +1635,12 @@ theorem lockNet_of_valid (RT : TroRefinement (DasRound.impl f)) {st : (Net f).St
         rcases Lock.send_new.2 m h with h | h | ⟨v, rfl, hcand, hms⟩
         · exact (ih.markSent k m h).imp (fun h => hsent h)
             fun ⟨v, h1, h2, h3⟩ => ⟨v, h1, (M k).1 v h2, hsent h3⟩
-        · rcases h3 _ h with hm | ⟨b, -, -, hqe, -⟩ | ⟨u, -, -, hqe, -⟩ | ⟨b, -, -, hqe, -⟩
+        · rcases h3 _ h with hm | ⟨b, -, -, hqe, -⟩ | ⟨b, -, -, hqe, -⟩
           · exact .inl hm
           · cases m <;> simp [encodeMark, encodeCand] at hqe
           · cases m <;> simp [encodeMark, encodeCand] at hqe
-          · cases m <;> simp [encodeMark, encodeCand] at hqe
-        · rcases h3 _ hms with hm | ⟨b, -, -, hqe, -⟩ | ⟨u, -, -, hqe, -⟩ | ⟨b, -, -, hqe, -⟩
+        · rcases h3 _ hms with hm | ⟨b, -, -, hqe, -⟩ | ⟨b, -, -, hqe, -⟩
           · exact .inr ⟨v, rfl, h1 ▸ hcand, hm⟩
-          · simp [encodeMarkSelf, encodeCand] at hqe
           · simp [encodeMarkSelf, encodeCand] at hqe
           · simp [encodeMarkSelf, encodeCand] at hqe
     · have hold : (k, (src, dasPayload (encodeCand v))) ∈ st.delivered →
@@ -2043,30 +1653,6 @@ theorem lockNet_of_valid (RT : TroRefinement (DasRound.impl f)) {st : (Net f).St
         · obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
           rw [dnode_doDeliver_das]
           exact (Node.handleMsg_lock_rec src _).1 v
-        · exact hold hd
-      · exact hold hd
-    · have hold : (k, (src, dasPayload encodeCandEarly)) ∈ st.delivered →
-          src ∈ (dnode f st' k).fast.lock.candEarlyMsgs := fun hd =>
-        (M k).2.2.2.2.2.2.1 (ih.candEarlyRecv k src hd)
-      rcases MvaImplWithRBC.step_cases hstep with ⟨-, -, hdl⟩ | ⟨nid, msg, rfl⟩ | ⟨nid, -, rfl⟩
-      · rw [hdl] at hd; exact hold hd
-      · change (k, (src, dasPayload encodeCandEarly)) ∈ (nid, msg) :: st.delivered at hd
-        rcases List.mem_cons.1 hd with he | hd
-        · obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
-          rw [dnode_doDeliver_das]
-          exact Node.handleMsg_candEarly_rec src _
-        · exact hold hd
-      · exact hold hd
-    · have hold : (k, (src, dasPayload encodeCandBallot)) ∈ st.delivered →
-          src ∈ (dnode f st' k).fast.lock.candBallotMsgs := fun hd =>
-        (M k).2.2.2.2.2.2.2 (ih.candBallotRecv k src hd)
-      rcases MvaImplWithRBC.step_cases hstep with ⟨-, -, hdl⟩ | ⟨nid, msg, rfl⟩ | ⟨nid, -, rfl⟩
-      · rw [hdl] at hd; exact hold hd
-      · change (k, (src, dasPayload encodeCandBallot)) ∈ (nid, msg) :: st.delivered at hd
-        rcases List.mem_cons.1 hd with he | hd
-        · obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
-          rw [dnode_doDeliver_das]
-          exact Node.handleMsg_candBallot_rec src _
         · exact hold hd
       · exact hold hd
     · have hold : (k, (src, dasPayload (encodeMark m))) ∈ st.delivered →
@@ -2083,7 +1669,7 @@ theorem lockNet_of_valid (RT : TroRefinement (DasRound.impl f)) {st : (Net f).St
       · exact hold hd
     · have hold : (k, (src, dasPayload encodeMarkSelf)) ∈ st.delivered →
           src ∈ (dnode f st' k).fast.lock.markSelfMsgs := fun hd =>
-        (M k).2.2.2.2.2.1 (ih.markSelfRecv k src hd)
+        (M k).2.2.2.2.2 (ih.markSelfRecv k src hd)
       rcases MvaImplWithRBC.step_cases hstep with ⟨-, -, hdl⟩ | ⟨nid, msg, rfl⟩ | ⟨nid, -, rfl⟩
       · rw [hdl] at hd; exact hold hd
       · change (k, (src, dasPayload encodeMarkSelf)) ∈ (nid, msg) :: st.delivered at hd
@@ -2421,6 +2007,308 @@ theorem AllVoted.reach {s s' : (Net f).State} (hv : (Net f).sem.ValidState s)
     (hr : (Net f).sem.Reachable s s') (h : AllVoted f s) : AllVoted f s' :=
   fun n hn1 hn2 => dnode_gate_mono RT hv hr (h n hn1 hn2)
 
+include RT in
+/-- Input, flush and sent flags grow monotonically along network executions. -/
+theorem dnode_bootstrap_mono {st st' : (Net f).State} (hv : (Net f).sem.ValidState st)
+    (hr : (Net f).sem.Reachable st st') (n : ℕ) :
+    ((dnode f st n).fast.inSent = true → (dnode f st' n).fast.inSent = true) ∧
+    (dnode f st n).fast.inMsgs ⊆ (dnode f st' n).fast.inMsgs ∧
+    (dnode f st n).fast.flushMsgs ⊆ (dnode f st' n).fast.flushMsgs ∧
+    ((dnode f st n).fast.flushSent = true → (dnode f st' n).fast.flushSent = true) := by
+  obtain ⟨sJ, sJ', hvJ, hrJ, e, e'⟩ := dnode_reach RT hv hr
+  simp only [e, e']
+  exact das_bootstrap_mono hvJ hrJ n
+
+include RT in
+/-- Once a node has the valid inputs of a quorum, it keeps them. -/
+theorem dnode_ready_mono {st st' : (Net f).State} (hv : (Net f).sem.ValidState st)
+    (hr : (Net f).sem.Reachable st st') (n : ℕ)
+    (h : (dnode f st n).fast.ready (dnode f st n).validVotes = true) :
+    (dnode f st' n).fast.ready (dnode f st' n).validVotes = true := by
+  obtain ⟨sJ, sJ', hvJ, hrJ, e, e'⟩ := dnode_reach RT hv hr
+  simp only [e, e'] at h ⊢
+  exact das_ready_mono hvJ hrJ n h
+
+include RT in
+theorem dnode_confirmResolved {st : (Net f).State} (hv : (Net f).sem.ValidState st) (n : ℕ) :
+    ConfirmResolved (dnode f st n).fast := by
+  obtain ⟨sX, sJ, σ, hc⟩ := exists_chain f RT hv
+  rw [chain_dnode hc]
+  exact das_confirmResolved hc.2.2.1 n
+
+include RT in
+theorem dnode_candBallotResolved {st : (Net f).State} (hv : (Net f).sem.ValidState st) (n : ℕ) :
+    CandBallotResolved (dnode f st n).fast := by
+  obtain ⟨sX, sJ, σ, hc⟩ := exists_chain f RT hv
+  rw [chain_dnode hc]
+  exact das_candBallotResolved hc.2.2.1 n
+
+include RT in
+theorem dnode_candBallot_mono {st st' : (Net f).State} (hv : (Net f).sem.ValidState st)
+    (hr : (Net f).sem.Reachable st st') (n : ℕ) :
+    (dnode f st n).fast.grp.candBallotMsgs ⊆ (dnode f st' n).fast.grp.candBallotMsgs := by
+  obtain ⟨sJ, sJ', -, hrJ, e, e'⟩ := dnode_reach RT hv hr
+  simp only [e, e']
+  clear e e'
+  induction hrJ with
+  | refl => exact List.Subset.refl _
+  | tail _ hs ih => exact fun _ h => step_candBallot_mono hs n (ih h)
+
+include RT in
+/-- A delivered `CandBallot` is recorded. -/
+theorem candBallotNet_of_valid {st : (Net f).State} (hv : (Net f).sem.ValidState st) :
+    ∀ k src, (k, (src, dasPayload encodeCandBallot)) ∈ st.delivered →
+      src ∈ (dnode f st k).fast.grp.candBallotMsgs := by
+  induction hv with
+  | init =>
+    intro k src hd
+    change _ ∈ ([] : List _) at hd; cases hd
+  | @step st st' hv0 hstep ih =>
+    intro k src hd
+    have hr1 : (Net f).sem.Reachable st st' := .single hstep
+    have hold : (k, (src, dasPayload encodeCandBallot)) ∈ st.delivered →
+        src ∈ (dnode f st' k).fast.grp.candBallotMsgs := fun hd =>
+      dnode_candBallot_mono RT hv0 hr1 k (ih k src hd)
+    rcases MvaImplWithRBC.step_cases hstep with ⟨-, -, hdl⟩ | ⟨nid, msg, rfl⟩ | ⟨nid, -, rfl⟩
+    · rw [hdl] at hd; exact hold hd
+    · change (k, (src, dasPayload encodeCandBallot)) ∈ (nid, msg) :: st.delivered at hd
+      rcases List.mem_cons.1 hd with he | hd
+      · obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
+        rw [dnode_doDeliver_das]
+        exact Node.handleMsg_candBallot_rec src _
+      · exact hold hd
+    · exact hold hd
+
+include RT in
+theorem dnode_markSelfResolved {st : (Net f).State} (hv : (Net f).sem.ValidState st) (n : ℕ) :
+    MarkSelfResolved (dnode f st n).fast.lock := by
+  obtain ⟨sX, sJ, σ, hc⟩ := exists_chain f RT hv
+  rw [chain_dnode hc]
+  exact das_markSelfResolved hc.2.2.1 n
+
+include RT in
+theorem dnode_voteEarlyResolved {st : (Net f).State} (hv : (Net f).sem.ValidState st) (n : ℕ) :
+    VoteEarlyResolved (dnode f st n).fast := by
+  obtain ⟨sX, sJ, σ, hc⟩ := exists_chain f RT hv
+  rw [chain_dnode hc]
+  exact das_voteEarlyResolved hc.2.2.1 n
+
+include RT in
+theorem dnode_earlyMsgs_mono {st st' : (Net f).State} (hv : (Net f).sem.ValidState st)
+    (hr : (Net f).sem.Reachable st st') (n : ℕ) :
+    (dnode f st n).fast.earlyMsgs ⊆ (dnode f st' n).fast.earlyMsgs ∧
+    (dnode f st n).fast.voteEarlyMsgs ⊆ (dnode f st' n).fast.voteEarlyMsgs := by
+  obtain ⟨sJ, sJ', -, hrJ, e, e'⟩ := dnode_reach RT hv hr
+  rw [e, e']
+  clear e e'
+  induction hrJ with
+  | refl => exact ⟨List.Subset.refl _, List.Subset.refl _⟩
+  | tail _ hs ih =>
+    exact ⟨List.Subset.trans ih.1 (step_earlyMsgs_mono hs n),
+      List.Subset.trans ih.2 (step_voteEarlyMsgs_mono hs n)⟩
+
+/-- A network send is a fast send of a node with the same bootstrap fields and proposal. -/
+theorem sendMid_bootstrap (n : ℕ) (st : (Net f).State) :
+    (sendMid f n st).activate.1.fast = (dnode f st n).fast ∧
+    (sendMid f n st).activate.1.proposal = (dnode f st n).proposal ∧
+    (sendMid f n st).activate.1.validVotes = (dnode f st n).validVotes := by
+  rw [(Node.activate_eq _).1]
+  have h := sameCore_sendMid f n st
+  exact ⟨h.fast.symm, h.proposal.symm, h.validVotes.symm⟩
+
+/-- Sent bootstrap state has corresponding wire messages, and delivered bootstrap messages are
+recorded. -/
+structure BootstrapNet (st : (Net f).State) : Prop where
+  inputSent : ∀ n, (dnode f st n).fast.inSent = true → ∃ v,
+    (dnode f st n).proposal = some v ∧ (n, dasPayload (encodeInput v)) ∈ st.sent
+  flushSent : ∀ n, (dnode f st n).fast.flushSent = true →
+    (n, dasPayload encodeFlush) ∈ st.sent ∨ ∃ v, (n, dasPayload (encodeEarly v)) ∈ st.sent
+  earlySent : ∀ n v, (dnode f st n).fast.early = some v →
+    (n, dasPayload (encodeEarly v)) ∈ st.sent
+  inputRecv : ∀ n src v, (n, (src, dasPayload (encodeInput v))) ∈ st.delivered →
+    ∃ w, (src, w) ∈ (dnode f st n).fast.inMsgs
+  flushRecv : ∀ n src, (n, (src, dasPayload encodeFlush)) ∈ st.delivered →
+    src ∈ (dnode f st n).fast.flushMsgs
+  earlyRecv : ∀ n src v, (n, (src, dasPayload (encodeEarly v))) ∈ st.delivered →
+    src ∈ (dnode f st n).fast.flushMsgs ∧ ∃ w, (src, w) ∈ (dnode f st n).fast.earlyMsgs
+  voteEarlyRecv : ∀ n src, (n, (src, dasPayload encodeVoteEarly)) ∈ st.delivered →
+    src ∈ (dnode f st n).fast.voteEarlyMsgs
+  voteSent : ∀ n, (dnode f st n).fast.vote ≠ none →
+    (∃ o, (n, dasPayload (encodeVote o)) ∈ st.sent) ∨
+      (∃ b, b.1.length ≤ participants.length ∧ (n, dasPayload (encodeCast b)) ∈ st.sent) ∨
+      (∃ v, (n, dasPayload (encodeEarly v)) ∈ st.sent ∧
+        (n, dasPayload encodeVoteEarly) ∈ st.sent)
+  voteRecv : ∀ n src p,
+    ((∃ o, p = encodeVote o) ∨ (∃ b, b.1.length ≤ participants.length ∧ p = encodeCast b)) →
+    (n, (src, dasPayload p)) ∈ st.delivered →
+    ∃ o, (src, o) ∈ (dnode f st n).fast.voteMsgs
+
+include RT in
+/-- Authenticated network delivery and the fast send handler maintain the bootstrap ledger. -/
+theorem bootstrapNet_of_valid {st : (Net f).State} (hv : (Net f).sem.ValidState st) :
+    BootstrapNet st := by
+  induction hv with
+  | init =>
+    refine ⟨fun n h => ?_, fun n h => ?_, fun n v h => ?_, fun n src v h => ?_,
+      fun n src h => ?_, fun n src v h => ?_, fun n src h => ?_, fun n h => ?_,
+      fun n src p _ h => ?_⟩
+    · change false = true at h; cases h
+    · change false = true at h; cases h
+    · change (none : Option _) = some v at h; cases h
+    · change _ ∈ ([] : List _) at h; cases h
+    · change _ ∈ ([] : List _) at h; cases h
+    · change _ ∈ ([] : List _) at h; cases h
+    · change _ ∈ ([] : List _) at h; cases h
+    · change (none : Option _) ≠ none at h; exact absurd rfl h
+    · change _ ∈ ([] : List _) at h; cases h
+  | @step st st' hv0 hs ih =>
+    have hr : (Net f).sem.Reachable st st' := .single hs
+    have hsent : st.sent ⊆ st'.sent :=
+      (MvaImplWithRbcIcg.reach_grows (J := (impl f).troX f) hv0 hr).2.2
+    have M := dnode_bootstrap_mono RT hv0 hr
+    have Mv := dnode_voteMsgs_mono RT hv0 hr
+    have Me := dnode_earlyMsgs_mono RT hv0 hr
+    have hearlySent' : ∀ n v, (dnode f st' n).fast.early = some v →
+        (n, dasPayload (encodeEarly v)) ∈ st'.sent := fun n v h => by
+      rcases step_bootstrapOut f hs n with hsame | rfl
+      · have he : (dnode f st' n).fast.early = (dnode f st n).fast.early :=
+          congrArg (fun x => x.2.2.1) hsame
+        rw [he] at h
+        exact hsent (ih.earlySent n v h)
+      · cases hb : (dnode f st n).fast.early with
+        | some u =>
+          have hB := sendMid_bootstrap n st
+          rw [dnode_doSend] at h
+          have heq : (dnode f ((Net f).doSend n st) n).fast.early = some u := by
+            rw [dnode_doSend]
+            exact Node.fastSend_early_mono (by rw [hB.1]; exact hb)
+          rw [dnode_doSend] at heq
+          have huv : u = v := Option.some.inj (heq.symm.trans h)
+          subst huv
+          exact hsent (ih.earlySent n u hb)
+        | none =>
+          rw [dnode_doSend] at h
+          have hB := sendMid_bootstrap n st
+          have hm := Node.fastSend_early_new n (sendMid f n st).activate.1 h
+            (by rw [hB.1]; exact hb)
+          exact MvaImpl.mem_sent_doSend (send_dasPayload f n _ hm)
+    refine ⟨fun n h => ?_, fun n h => ?_, hearlySent', fun n src v hd => ?_,
+      fun n src hd => ?_, fun n src v hd => ?_, fun n src hd => ?_, fun n h => ?_,
+      fun n src p hp hd => ?_⟩
+    · rcases step_bootstrapOut f hs n with hsame | rfl
+      · have hi : (dnode f st' n).fast.inSent = (dnode f st n).fast.inSent :=
+          congrArg Prod.fst hsame
+        rw [hi] at h
+        obtain ⟨v, hp, hm⟩ := ih.inputSent n h
+        exact ⟨v, (dnode_mono RT hv0 hr n).2.2.2.2.2.2.2 v hp, hsent hm⟩
+      · cases hb : (dnode f st n).fast.inSent with
+        | true =>
+          obtain ⟨v, hp, hm⟩ := ih.inputSent n hb
+          exact ⟨v, (dnode_mono RT hv0 hr n).2.2.2.2.2.2.2 v hp, hsent hm⟩
+        | false =>
+          rw [dnode_doSend] at h
+          have hB := sendMid_bootstrap n st
+          obtain ⟨v, hp, hm⟩ := Node.fastSend_input_new n (sendMid f n st).activate.1 h
+            (by rw [hB.1]; exact hb)
+          rw [hB.2.1] at hp
+          exact ⟨v, (dnode_mono RT hv0 hr n).2.2.2.2.2.2.2 v hp,
+            MvaImpl.mem_sent_doSend (send_dasPayload f n _ hm)⟩
+    · rcases step_bootstrapOut f hs n with hsame | rfl
+      · have he : (dnode f st' n).fast.flushSent = (dnode f st n).fast.flushSent :=
+          congrArg (fun x => x.2.1) hsame
+        rw [he] at h
+        exact (ih.flushSent n h).imp (fun h => hsent h) fun ⟨v, hv⟩ => ⟨v, hsent hv⟩
+      · cases hb : (dnode f st n).fast.flushSent with
+        | true => exact (ih.flushSent n hb).imp (fun h => hsent h) fun ⟨v, hv⟩ => ⟨v, hsent hv⟩
+        | false =>
+          rw [dnode_doSend] at h
+          have hB := sendMid_bootstrap n st
+          rcases Node.fastSend_flush_new n (sendMid f n st).activate.1 h
+              (by rw [hB.1]; exact hb) with hm | ⟨v, hm⟩
+          · exact .inl (MvaImpl.mem_sent_doSend (send_dasPayload f n _ hm))
+          · exact .inr ⟨v, MvaImpl.mem_sent_doSend (send_dasPayload f n _ hm)⟩
+    · have hold : (n, (src, dasPayload (encodeInput v))) ∈ st.delivered →
+          ∃ w, (src, w) ∈ (dnode f st' n).fast.inMsgs := fun h =>
+        (ih.inputRecv n src v h).imp fun _ h => (M n).2.1 h
+      rcases MvaImplWithRBC.step_cases hs with ⟨-, -, hdl⟩ | ⟨nid, msg, rfl⟩ | ⟨nid, -, rfl⟩
+      · rw [hdl] at hd; exact hold hd
+      · change (n, (src, dasPayload (encodeInput v))) ∈ (nid, msg) :: st.delivered at hd
+        rcases List.mem_cons.1 hd with he | hd
+        · obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
+          rw [dnode_doDeliver_das]
+          exact Node.handleMsg_input _ _ _
+        · exact hold hd
+      · exact hold hd
+    · have hold : (n, (src, dasPayload encodeFlush)) ∈ st.delivered →
+          src ∈ (dnode f st' n).fast.flushMsgs := fun h =>
+        (M n).2.2.1 (ih.flushRecv n src h)
+      rcases MvaImplWithRBC.step_cases hs with ⟨-, -, hdl⟩ | ⟨nid, msg, rfl⟩ | ⟨nid, -, rfl⟩
+      · rw [hdl] at hd; exact hold hd
+      · change (n, (src, dasPayload encodeFlush)) ∈ (nid, msg) :: st.delivered at hd
+        rcases List.mem_cons.1 hd with hx | hd
+        · obtain ⟨rfl, rfl⟩ := Prod.mk.inj hx
+          rw [dnode_doDeliver_das]
+          exact Node.handleMsg_flush _ _
+        · exact hold hd
+      · exact hold hd
+    · have hold : (n, (src, dasPayload (encodeEarly v))) ∈ st.delivered →
+          src ∈ (dnode f st' n).fast.flushMsgs ∧ ∃ w, (src, w) ∈ (dnode f st' n).fast.earlyMsgs :=
+        fun h =>
+          ⟨(M n).2.2.1 (ih.earlyRecv n src v h).1,
+            (ih.earlyRecv n src v h).2.imp fun _ h => (Me n).1 h⟩
+      rcases MvaImplWithRBC.step_cases hs with ⟨-, -, hdl⟩ | ⟨nid, msg, rfl⟩ | ⟨nid, -, rfl⟩
+      · rw [hdl] at hd; exact hold hd
+      · change (n, (src, dasPayload (encodeEarly v))) ∈ (nid, msg) :: st.delivered at hd
+        rcases List.mem_cons.1 hd with hx | hd
+        · obtain ⟨rfl, rfl⟩ := Prod.mk.inj hx
+          rw [dnode_doDeliver_das]
+          exact Node.handleMsg_early _ _ _
+        · exact hold hd
+      · exact hold hd
+    · have hold : (n, (src, dasPayload encodeVoteEarly)) ∈ st.delivered →
+          src ∈ (dnode f st' n).fast.voteEarlyMsgs := fun h =>
+        (Me n).2 (ih.voteEarlyRecv n src h)
+      rcases MvaImplWithRBC.step_cases hs with ⟨-, -, hdl⟩ | ⟨nid, msg, rfl⟩ | ⟨nid, -, rfl⟩
+      · rw [hdl] at hd; exact hold hd
+      · change (n, (src, dasPayload encodeVoteEarly)) ∈ (nid, msg) :: st.delivered at hd
+        rcases List.mem_cons.1 hd with hx | hd
+        · obtain ⟨rfl, rfl⟩ := Prod.mk.inj hx
+          rw [dnode_doDeliver_das]
+          exact Node.handleMsg_voteEarly _ _
+        · exact hold hd
+      · exact hold hd
+    · by_cases hold : (dnode f st n).fast.vote ≠ none
+      · exact (ih.voteSent n hold).imp
+          (fun ⟨o, hm⟩ => ⟨o, hsent hm⟩)
+          (Or.imp (fun ⟨b, hb, hm⟩ => ⟨b, hb, hsent hm⟩)
+            (fun ⟨v, h1, h2⟩ => ⟨v, hsent h1, hsent h2⟩))
+      · rcases step_bootstrapOut f hs n with hsame | rfl
+        · have hv' : (dnode f st' n).fast.vote = (dnode f st n).fast.vote :=
+            congrArg (fun x => x.2.2.2) hsame
+          exact absurd (hv' ▸ h) hold
+        · rw [dnode_doSend] at h
+          have hB := sendMid_bootstrap n st
+          rcases Node.fastSend_vote_new n (sendMid f n st).activate.1 h
+              (by rw [hB.1]; exact not_not.1 hold) with ⟨o, hm⟩ | ⟨b, hb, hm⟩ | ⟨⟨v, hev⟩, hm⟩
+          · exact .inl ⟨o, MvaImpl.mem_sent_doSend (send_dasPayload f n _ hm)⟩
+          · exact .inr (.inl ⟨b, hb, MvaImpl.mem_sent_doSend (send_dasPayload f n _ hm)⟩)
+          · refine .inr (.inr ⟨v, ?_, MvaImpl.mem_sent_doSend (send_dasPayload f n _ hm)⟩)
+            exact hearlySent' n v (by rw [dnode_doSend]; exact hev)
+    · have hold : (n, (src, dasPayload p)) ∈ st.delivered →
+          ∃ o, (src, o) ∈ (dnode f st' n).fast.voteMsgs := fun h =>
+        (ih.voteRecv n src p hp h).imp fun _ h => Mv n h
+      rcases MvaImplWithRBC.step_cases hs with ⟨-, -, hdl⟩ | ⟨nid, msg, rfl⟩ | ⟨nid, -, rfl⟩
+      · rw [hdl] at hd; exact hold hd
+      · change (n, (src, dasPayload p)) ∈ (nid, msg) :: st.delivered at hd
+        rcases List.mem_cons.1 hd with hx | hd
+        · obtain ⟨rfl, rfl⟩ := Prod.mk.inj hx
+          rw [dnode_doDeliver_das]
+          rcases hp with ⟨o, rfl⟩ | ⟨b, hb, rfl⟩
+          · exact Node.handleMsg_vote _ _ _
+          · exact Node.handleMsg_cast_vote _ _ _ hb
+        · exact hold hd
+      · exact hold hd
+
 omit [ConsensusNodeAssump] [ConsensusAssump] [AsksConfig] [TroConfig] [StandardConfig f] in
 theorem Node.fastSend_wait_step (nid : ℕ) (s : Node)
     (hv : s.fast.vote ≠ none) (hq : IsQuorum (s.fast.voters fun _ => true)) :
@@ -2674,15 +2562,10 @@ theorem phase_bootstrap (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
         obtain ⟨hk1, hk2⟩ := MvaImplWithRbcIcg.mem_honestSet hk
         have hbn4 := bootstrapNet_of_valid RT hv4
         have hbnt := bootstrapNet_of_valid RT hvt
-        rcases hbn4.voteSent k (hA hp k hk1 hk2) with
-            ⟨o, hs⟩ | ⟨b, hb, hs⟩ | ⟨m, h1, h2, hs⟩ | ⟨m, h1, h2, hs⟩ | ⟨v, hsE, hsVE⟩
+        rcases hbn4.voteSent k (hA hp k hk1 hk2) with ⟨o, hs⟩ | ⟨b, hb, hs⟩ | ⟨v, hsE, hsVE⟩
         · obtain ⟨w, hw⟩ := hbnt.voteRecv n k (encodeVote o) (.inl ⟨o, rfl⟩) (hdel _ hs hk1 hk2)
           exact Fast.mem_voters.2 ⟨hk1, w, hw, rfl⟩
-        · obtain ⟨w, hw⟩ := hbnt.voteRecv n k (encodeCast b) (.inr (.inl ⟨b, hb, rfl⟩)) (hdel _ hs hk1 hk2)
-          exact Fast.mem_voters.2 ⟨hk1, w, hw, rfl⟩
-        · obtain ⟨w, hw⟩ := hbnt.voteRecv n k (encodeCastEarly m) (.inr (.inr (.inl ⟨m, h1, h2, rfl⟩))) (hdel _ hs hk1 hk2)
-          exact Fast.mem_voters.2 ⟨hk1, w, hw, rfl⟩
-        · obtain ⟨w, hw⟩ := hbnt.voteRecv n k (encodeCastSelf m) (.inr (.inr (.inr ⟨m, h1, h2, rfl⟩))) (hdel _ hs hk1 hk2)
+        · obtain ⟨w, hw⟩ := hbnt.voteRecv n k (encodeCast b) (.inr ⟨b, hb, rfl⟩) (hdel _ hs hk1 hk2)
           exact Fast.mem_voters.2 ⟨hk1, w, hw, rfl⟩
         · have he := (hbnt.earlyRecv n k v (hdel _ hsE hk1 hk2)).2
           have hve := hbnt.voteEarlyRecv n k (hdel _ hsVE hk1 hk2)
@@ -3170,8 +3053,10 @@ theorem phase_lock (hcore : coreSize = 2 * f + 1)
           exact ⟨c, hmT.2.2.1 hc⟩
         · have hoJ : ((impl f).node s1J k).fast.grp.state = some (some b) := by rw [← e1]; exact ho
           have hbalJ := (G1.commit k b hoJ).2.1
+          have hblen := (G1.ballot k b hbalJ).2.1
+          have hcast := N1.castSent k b (by rw [e1]; exact hbalJ)
           have hcm := Nt.confirmRecv n k (hdel _ hconf hk1 hk2)
-          have hbm := dnode_ballotAt RT hv1 hst hdel hk1 hk2 (by rw [e1]; exact hbalJ)
+          have hbm := Nt.castRecv n k b hblen (hdel _ hcast hk1 hk2)
           obtain ⟨⟨c, hc⟩, -⟩ := dnode_confirmResolved RT hvt n k hcm hbm
           exact ⟨c, hmT.2.2.1 hc⟩
       -- and the ballots to which they have committed
@@ -3189,7 +3074,8 @@ theorem phase_lock (hcore : coreSize = 2 * f + 1)
         have e3 : o = some b := Option.some.inj (e2.symm.trans h)
         rw [e3, e1] at ho
         have hb := G1.castRecv j _ ((G1.commit j b ho).2.2.2 k hk) hk2
-        obtain ⟨c, hc⟩ := dnode_ballotAt RT hv1 hst hdel hk1 hk2 (by rw [e1]; exact hb)
+        obtain ⟨c, hc⟩ := Nt.castRecv n k b (G1.ballot k b hb).2.1
+          (hdel _ (N1.castSent k b (by rw [e1]; exact hb)) hk1 hk2)
         exact ⟨c, hmT.2.1 hc⟩
       have key : (dnode f ((Net f).doSend n t) n).candInput ≠ none := by
         have hs := (dnode_doSend_grp n t).2.2 hout'
@@ -3213,18 +3099,16 @@ theorem phase_lock (hcore : coreSize = 2 * f + 1)
         ∃ w, (k, w) ∈ (dnode f t n).fast.lock.candMsgs := fun {s t n} hv hst hdel hc k hk1 hk2 => by
     have hvt := valid_reach_valid hv hst
     obtain ⟨v, hv'⟩ := Option.ne_none_iff_exists'.1 (hc k hk1 hk2)
-    rcases (lockNet_of_valid RT hv).candSent k v hv' with
-        hsc | ⟨b, hbal, hconf⟩ | ⟨u, hear, hce⟩ | ⟨b, hbal, hcb⟩
+    rcases (lockNet_of_valid RT hv).candSent k v hv' with hsc | ⟨b, -, hbl, hcast, hconf⟩ |
+        ⟨b, -, hbl, hcast, hcb⟩
     · exact (lockNet_of_valid RT hvt).candRecv n k v (hdel _ hsc hk1 hk2)
     · have hgt := groupNet_of_valid RT hvt
       exact (dnode_confirmResolved RT hvt n k (hgt.confirmRecv n k (hdel _ hconf hk1 hk2))
-        (dnode_ballotAt RT hv hst hdel hk1 hk2 hbal)).2
-    · exact dnode_candEarlyResolved RT hvt n k
-        ((lockNet_of_valid RT hvt).candEarlyRecv n k (hdel _ hce hk1 hk2))
-        ((bootstrapNet_of_valid RT hvt).earlyRecv n k u (hdel _ hear hk1 hk2)).2
-    · exact dnode_candBallotResolved RT hvt n k
-        ((lockNet_of_valid RT hvt).candBallotRecv n k (hdel _ hcb hk1 hk2))
-        (dnode_ballotAt RT hv hst hdel hk1 hk2 hbal)
+        (hgt.castRecv n k b hbl (hdel _ hcast hk1 hk2))).2
+    · have hgt := groupNet_of_valid RT hvt
+      exact dnode_candBallotResolved RT hvt n k
+        (candBallotNet_of_valid RT hvt n k (hdel _ hcb hk1 hk2))
+        (hgt.castRecv n k b hbl (hdel _ hcast hk1 hk2))
   let Pre : (Net f).State → Prop := fun s => ∀ n, n ∈ participants → nodeIsByz n = false →
       (dnode f s n).troOutputs.lookup 0 ≠ none
   have hM := bounded_eventual_bounded_eventual hfair.sgt (C := fun s s' => Pre s →

@@ -696,34 +696,41 @@ theorem troInstId_eq_ownId (r : TroId) (x : ℕ × ByteString) : troInstId r x =
   rfl
 
 /-- The owner of a tag, and the tag it frames. -/
-def tagOwner (p : ByteString) : Option (Option TroId × ByteString) :=
-  match protoPayload p with
-  | some t => if protoFrame t = p then some (none, t) else none
-  | none =>
-    match instPayload p with
-    | some (r, t') => if instFrame r t' = p then some (some r, t') else none
-    | none => none
+def tagOwner : ByteString → Option (Option TroId × ByteString)
+  | [] => none
+  | b :: t =>
+    if b = 1 then some (none, t)
+    else match instPayload (b :: t) with
+      | some (r, t') => if instFrame r t' = b :: t then some (some r, t') else none
+      | none => none
 
 theorem tagOwner_ownerFrame (o : Option TroId) (t : ByteString) :
     tagOwner (ownerFrame o t) = some (o, t) := by
   cases o with
-  | none => simp [ownerFrame, tagOwner, protoPayload_protoFrame]
-  | some r => simp [ownerFrame, tagOwner, protoPayload_instFrame, instPayload_instFrame]
+  | none => simp [ownerFrame, protoFrame, tagOwner]
+  | some r =>
+    have h := instPayload_instFrame r t
+    simp only [ownerFrame, instFrame] at h ⊢
+    simp only [tagOwner, h]
+    rw [ite_eq_right (by decide)]
+    exact ite_eq_left rfl
 
 theorem ownerFrame_of_tagOwner {tag : ByteString} {o : Option TroId} {t : ByteString}
     (h : tagOwner tag = some (o, t)) : tag = ownerFrame o t := by
-  unfold tagOwner at h
-  split at h
-  · split_ifs at h with he
-    simp only [Option.some.injEq, Prod.mk.injEq] at h
-    obtain ⟨rfl, rfl⟩ := h
-    exact he.symm
-  · split at h
-    · split_ifs at h with he
-      simp only [Option.some.injEq, Prod.mk.injEq] at h
+  match tag with
+  | [] => simp [tagOwner] at h
+  | b :: rest =>
+    simp only [tagOwner] at h
+    split_ifs at h with hb
+    · simp only [Option.some.injEq, Prod.mk.injEq] at h
       obtain ⟨rfl, rfl⟩ := h
-      exact he.symm
-    · cases h
+      simp [ownerFrame, protoFrame, hb]
+    · split at h
+      · split_ifs at h with he
+        simp only [Option.some.injEq, Prod.mk.injEq] at h
+        obtain ⟨rfl, rfl⟩ := h
+        exact he.symm
+      · cases h
 
 theorem ownerFrame_inj {o o' : Option TroId} {t t' : ByteString}
     (h : ownerFrame o t = ownerFrame o' t') : o = o' ∧ t = t' := by

@@ -826,7 +826,7 @@ abbrev inode (st : J.icgM.State) (n : ℕ) (i : IcgId) : Node :=
 
 /-- The message of ICG instance `i` carried by the payload `p` of the network, if any. -/
 def decI (i : IcgId) (p : ByteString) : Option Msg :=
-  match protoPayload p with
+  match outerPayload p with
   | some q =>
     match instPayload q with
     | some (j, q') => if j = i then Msg.decode q' else none
@@ -844,26 +844,26 @@ omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusNodeAssump] [Consen
 
 omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusNodeAssump] [ConsensusCommittee]
   [AsksConfig] in
-@[simp] theorem decI_protoFrame_protoFrame (i : IcgId) (q : ByteString) :
-    decI i (protoFrame (protoFrame q)) = none := by
+@[simp] theorem decI_outerFrame_protoFrame (i : IcgId) (q : ByteString) :
+    decI i (outerFrame (protoFrame q)) = none := by
   simp [decI]
 
 omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusNodeAssump] [ConsensusCommittee]
   [AsksConfig] in
-theorem decI_protoFrame_instFrame (i j : IcgId) (q : ByteString) :
-    decI i (protoFrame (instFrame j q)) = if j = i then Msg.decode q else none := by
+theorem decI_outerFrame_instFrame (i j : IcgId) (q : ByteString) :
+    decI i (outerFrame (instFrame j q)) = if j = i then Msg.decode q else none := by
   simp [decI]
 
 omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusNodeAssump] [ConsensusCommittee]
   [AsksConfig] in
 theorem decI_encode (i : IcgId) (m : Msg) :
-    decI i (protoFrame (instFrame i m.encode)) = some m := by
-  rw [decI_protoFrame_instFrame, ite_eq_left rfl, Msg.decode_encode]
+    decI i (outerFrame (instFrame i m.encode)) = some m := by
+  rw [decI_outerFrame_instFrame, ite_eq_left rfl, Msg.decode_encode]
 
 omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusNodeAssump] [ConsensusCommittee]
   [AsksConfig] in
-theorem protoPayload_of_decI {i : IcgId} {p : ByteString} {m : Msg} (h : decI i p = some m) :
-    ∃ q, protoPayload p = some q ∧ ∃ q', instPayload q = some (i, q') ∧ Msg.decode q' = some m := by
+theorem outerPayload_of_decI {i : IcgId} {p : ByteString} {m : Msg} (h : decI i p = some m) :
+    ∃ q, outerPayload p = some q ∧ ∃ q', instPayload q = some (i, q') ∧ Msg.decode q' = some m := by
   unfold decI at h
   split at h
   · next q hq =>
@@ -892,7 +892,7 @@ theorem inode_doDeliver (nid : ℕ) (msg : Message) (st : J.icgM.State) (n : ℕ
     change impl.instOf n ((J.withIcg impl).brachaHandleMsg n msg (J.icgM.node st n)).1.2 i = _
     unfold MvaImplWithRBC.brachaHandleMsg recvI
     rcases hr : rbcPayload msg.2 with _ | bm
-    · rcases hp : protoPayload msg.2 with _ | q
+    · rcases hp : outerPayload msg.2 with _ | q
       · have : decI i msg.2 = none := by simp [decI, hp]
         rw [this]
       · change impl.instOf n (J.icgHandleMsg impl n (msg.1, q) (J.icgM.node st n).1).2 i = _
@@ -911,7 +911,7 @@ theorem inode_doDeliver (nid : ℕ) (msg : Message) (st : J.icgM.State) (n : ℕ
             simp only [impl, Node.handleMsg]
             rcases Msg.decode q' <;> rfl
           · rw [ite_eq_right hij, ite_eq_right (Ne.symm hij)]
-    · have : decI i msg.2 = none := by simp [decI, protoPayload_eq_none_of_rbcPayload hr]
+    · have : decI i msg.2 = none := by simp [decI, outerPayload_eq_none_of_rbcPayload hr]
       rw [this]
   · rw [ite_eq_right hn]
     simp only [inode, MvaImpl.node_doDeliver, ite_eq_right hn]
@@ -926,7 +926,7 @@ theorem activated_doDeliver (nid : ℕ) (msg : Message) (st : J.icgM.State) (n :
   · subst hn
     simp only [MvaImplWithRBC.brachaHandleMsg]
     rcases rbcPayload msg.2 with _ | bm
-    · rcases hp : protoPayload msg.2 with _ | q
+    · rcases hp : outerPayload msg.2 with _ | q
       · rfl
       · simp only [icgHandleMsg]
         rcases instPayload q with _ | ⟨j, q'⟩
@@ -994,7 +994,7 @@ theorem doSend_spec (nid : ℕ) (st : J.icgM.State) :
         (impl.sendAll nid (impl.voteAll nid reqs ((J.icgM.node st nid).1.2.activateAll acts))).1 ∧
       (J.icgM.doSend nid st).sent =
         ((ps.map protoFrame ++ (impl.sendAll nid (impl.voteAll nid reqs
-          ((J.icgM.node st nid).1.2.activateAll acts))).2).map protoFrame ++
+          ((J.icgM.node st nid).1.2.activateAll acts))).2).map outerFrame ++
           rb.map rbcFrame).map (nid, ·) ++ st.sent := by
   have hf : ∀ (l : List (RbcId × ByteString)) (y : (J.withIcg impl).NodeState),
       (l.foldl (fun s o => (J.withIcg impl).rbcHandleDeliver nid o.1 o.2 s) y).2 = y.2 := by
@@ -1016,7 +1016,7 @@ theorem doSend_spec (nid : ℕ) (st : J.icgM.State) :
     rw [MvaImpl.node_doSend, ite_eq_left rfl]
     rfl
   have hsent : (J.icgM.doSend nid st).sent =
-      (((J.withIcg impl).send nid y).2.map protoFrame ++ p.2.map rbcFrame).map (nid, ·) ++
+      (((J.withIcg impl).send nid y).2.map outerFrame ++ p.2.map rbcFrame).map (nid, ·) ++
         st.sent := rfl
   rw [hsend] at hnode hsent
   exact ⟨_, _, _, p.2, by rw [hnode]; rfl, by rw [hsent]; rfl⟩
@@ -1079,7 +1079,7 @@ theorem inode_doSend (nid : ℕ) (st : J.icgM.State)
             obtain ⟨q, hq, rfl⟩ := List.mem_map.1 hy
             simp only [impl, Node.send, List.mem_map, List.mem_reverse] at hq
             obtain ⟨m', hm', rfl⟩ := hq
-            rw [decI_protoFrame_instFrame] at hdec
+            rw [decI_outerFrame_instFrame] at hdec
             split_ifs at hdec with hji
             subst hji
             rw [Msg.decode_encode] at hdec
@@ -1090,7 +1090,7 @@ theorem inode_doSend (nid : ℕ) (st : J.icgM.State)
       · exact .inl ⟨p, hp, hdec⟩
     · rintro (⟨p, hp, hdec⟩ | ⟨rfl, hi, hm⟩)
       · exact ⟨p, List.mem_append_right _ hp, hdec⟩
-      · refine ⟨protoFrame (instFrame i m.encode), List.mem_append_left _ ?_, decI_encode i m⟩
+      · refine ⟨outerFrame (instFrame i m.encode), List.mem_append_left _ ?_, decI_encode i m⟩
         refine List.mem_map.2 ⟨_, List.mem_append_left _ (List.mem_map.2
           ⟨instFrame i m.encode, List.mem_append_right _ ?_, rfl⟩), rfl⟩
         rw [IcgImpl.sendAll_msgs impl _ w2 hnd2]

@@ -51,22 +51,14 @@ theorem castVote_ready {F : Fast} {nid : ℕ} {votes : List ConsensusVal} {tro :
     (hr : F.ready votes = true) (hs : F.flushSent = true) (hf : F.flushed nid = true) :
     (F.castVote nid votes tro).1.vote ≠ none := by
   unfold castVote
-  cases hv : F.vote with
-  | some o => simp [hv]
-  | none =>
-    dsimp only
-    by_cases h1 : tro = true
-    · rw [if_pos h1]; simp
-    · rw [if_neg h1]
-      by_cases h2 : (decide ((F.validInputs votes).length = participants.length) ||
-          (decide (6 ≤ participants.length) && decide ((F.validInputs votes).length + 1 = participants.length))) = true
-      · rw [if_pos h2]; simp
-      · rw [if_neg h2]
-        have h3 : (F.ready votes &&
-            (decide (F.inMsgs.length = participants.length) || (F.flushSent && F.flushed nid))) = true := by
-          simp [hr, hs, hf]
-        rw [if_pos h3]
-        cases (F.validInputs votes).head? <;> simp
+  split
+  · next o hv => simp [hv]
+  · dsimp only
+    split_ifs with h1 h2 h3
+    · simp
+    · simp
+    · split <;> simp
+    · exact absurd (by rw [hr, hs, hf]; rfl) h3
 
 /-- Sending an early vote preserves a previously set `flushSent` flag. -/
 theorem sendEarly_flush_mono (F : Fast) (votes : List ConsensusVal) (h : F.flushSent = true) :
@@ -132,8 +124,15 @@ theorem sendFlush_ready (F : Fast) (votes : List ConsensusVal)
   | none =>
     right
     cases hs : F.flushSent
-    · unfold sendFlush
-      simp [hs, hr, hv]
+    · have hne : F.inMsgs ≠ [] := by
+        intro he
+        have hq : IsQuorum (((F.inMsgs.filter fun m => isValid votes m.2)).map Prod.fst) := by
+          simpa [ready, isQuorumB_eq] using hr
+        rw [he] at hq
+        exact hnil hq
+      have he : F.inMsgs.isEmpty = false := by simpa using hne
+      unfold sendFlush
+      simp [hs, he, hr, hv]
     · exact sendFlush_mono F votes hs
 
 /-- A newly set `flushSent` flag is backed by an emitted `encodeFlush` message. -/
@@ -164,52 +163,17 @@ theorem handleMsg_bootstrap (msg : Message) (s : Node) :
       (F.resolveConfirm src).inMsgs = F.inMsgs ∧
       (F.resolveConfirm src).flushMsgs = F.flushMsgs := fun src F => by
     unfold Fast.resolveConfirm
-    split <;> exact ⟨rfl, rfl, rfl, rfl⟩
-  have hRI : ∀ (src : ℕ) (F : Fast),
-      (F.resolveInput src).inSent = F.inSent ∧
-      (F.resolveInput src).flushSent = F.flushSent ∧
-      (F.resolveInput src).inMsgs = F.inMsgs ∧
-      (F.resolveInput src).flushMsgs = F.flushMsgs := fun src F => by
-    unfold Fast.resolveInput
-    split
-    · exact hRC src _
+    split_ifs
+    · split <;> exact ⟨rfl, rfl, rfl, rfl⟩
+    · split <;> exact ⟨rfl, rfl, rfl, rfl⟩
     · exact ⟨rfl, rfl, rfl, rfl⟩
-  have hV : ∀ (src : ℕ) (o : Option ConsensusVal) (F : Fast),
-      (F.recvVote src o).inSent = F.inSent ∧
-      (F.recvVote src o).flushSent = F.flushSent ∧
-      (F.recvVote src o).inMsgs = F.inMsgs ∧
-      (F.recvVote src o).flushMsgs = F.flushMsgs := fun src o F => by
-    unfold Fast.recvVote; split_ifs <;> exact ⟨rfl, rfl, rfl, rfl⟩
-  have hRVE : ∀ (src : ℕ) (F : Fast),
-      (F.resolveVoteEarly src).inSent = F.inSent ∧
-      (F.resolveVoteEarly src).flushSent = F.flushSent ∧
-      (F.resolveVoteEarly src).inMsgs = F.inMsgs ∧
-      (F.resolveVoteEarly src).flushMsgs = F.flushMsgs := fun src F => by
-    unfold Fast.resolveVoteEarly
-    cases F.earlyMsgs.find? (fun m => decide (m.1 = src)) with
-    | none => exact ⟨rfl, rfl, rfl, rfl⟩
-    | some p =>
-      dsimp only
-      set F1 : Fast := if inNats src F.voteEarlyMsgs then F.recvVote src (some p.2) else F
-      have hF1 : F1.inSent = F.inSent ∧ F1.flushSent = F.flushSent ∧
-          F1.inMsgs = F.inMsgs ∧ F1.flushMsgs = F.flushMsgs := by
-        dsimp only [F1]
-        split_ifs
-        · exact hV src (some p.2) F
-        · exact ⟨rfl, rfl, rfl, rfl⟩
-      split
-      · obtain ⟨r1, r2, r3, r4⟩ := hRC src _
-        exact ⟨r1.trans hF1.1, r2.trans hF1.2.1, r3.trans hF1.2.2.1, r4.trans hF1.2.2.2⟩
-      · exact hF1
   unfold handleMsg
   split
   · exact ⟨rfl, rfl, List.Subset.refl _, List.Subset.refl _⟩
   · simp only [Fast.recv]
     split
     · split
-      · obtain ⟨r1, r2, r3, r4⟩ := hRI msg.1 (s.fast.recvInput msg.1 _)
-        rw [r1, r2, r3, r4]
-        exact ⟨by unfold Fast.recvInput; split_ifs <;> rfl,
+      · exact ⟨by unfold Fast.recvInput; split_ifs <;> rfl,
           by unfold Fast.recvInput; split_ifs <;> rfl,
           (Fast.recvInput_bootstrap _ _ _).1,
           by unfold Fast.recvInput; split_ifs <;> exact List.Subset.refl _⟩
@@ -218,17 +182,21 @@ theorem handleMsg_bootstrap (msg : Message) (s : Node) :
       split_ifs
       · exact ⟨rfl, rfl, List.Subset.refl _, List.Subset.refl _⟩
       · exact ⟨rfl, rfl, List.Subset.refl _, List.subset_cons_self _ _⟩
-    · obtain ⟨v1, v2, v3, v4⟩ := hV msg.1 none s.fast
-      exact ⟨v1, v2, v3 ▸ List.Subset.refl _, v4 ▸ List.Subset.refl _⟩
+    · unfold Fast.recvVote
+      split_ifs <;> exact ⟨rfl, rfl, List.Subset.refl _, List.Subset.refl _⟩
     · split
-      · obtain ⟨v1, v2, v3, v4⟩ := hV msg.1 (some _) s.fast
-        exact ⟨v1, v2, v3 ▸ List.Subset.refl _, v4 ▸ List.Subset.refl _⟩
+      · unfold Fast.recvVote
+        split_ifs <;> exact ⟨rfl, rfl, List.Subset.refl _, List.Subset.refl _⟩
       · exact ⟨rfl, rfl, List.Subset.refl _, List.Subset.refl _⟩
     · split
       · obtain ⟨r1, r2, r3, r4⟩ := hRC msg.1 { s.fast.recvVote msg.1 none with grp := s.fast.grp.recvBallot msg.1 _ }
-        obtain ⟨v1, v2, v3, v4⟩ := hV msg.1 none s.fast
-        exact ⟨r1.trans v1, r2.trans v2, (r3.trans v3) ▸ List.Subset.refl _,
-          (r4.trans v4) ▸ List.Subset.refl _⟩
+        have hV : (s.fast.recvVote msg.1 none).inSent = s.fast.inSent ∧
+            (s.fast.recvVote msg.1 none).flushSent = s.fast.flushSent ∧
+            (s.fast.recvVote msg.1 none).inMsgs = s.fast.inMsgs ∧
+            (s.fast.recvVote msg.1 none).flushMsgs = s.fast.flushMsgs := by
+          unfold Fast.recvVote; split_ifs <;> exact ⟨rfl, rfl, rfl, rfl⟩
+        exact ⟨r1.trans hV.1, r2.trans hV.2.1, (r3.trans hV.2.2.1) ▸ List.Subset.refl _,
+          (r4.trans hV.2.2.2) ▸ List.Subset.refl _⟩
       · exact ⟨rfl, rfl, List.Subset.refl _, List.Subset.refl _⟩
     · exact ⟨rfl, rfl, List.Subset.refl _, List.Subset.refl _⟩
     · split <;> exact ⟨rfl, rfl, List.Subset.refl _, List.Subset.refl _⟩
@@ -236,6 +204,17 @@ theorem handleMsg_bootstrap (msg : Message) (s : Node) :
       exact ⟨r1, r2, by rw [r3], by rw [r4]⟩
     · split
       · next v _ =>
+        have hRVE : ∀ (F : Fast),
+            (F.resolveVoteEarly msg.1).inSent = F.inSent ∧
+            (F.resolveVoteEarly msg.1).flushSent = F.flushSent ∧
+            (F.resolveVoteEarly msg.1).inMsgs = F.inMsgs ∧
+            (F.resolveVoteEarly msg.1).flushMsgs = F.flushMsgs := fun F => by
+          unfold Fast.resolveVoteEarly
+          split_ifs
+          · split
+            · unfold Fast.recvVote; split_ifs <;> exact ⟨rfl, rfl, rfl, rfl⟩
+            · exact ⟨rfl, rfl, rfl, rfl⟩
+          · exact ⟨rfl, rfl, rfl, rfl⟩
         unfold Fast.recvEarly; dsimp only
         have hfl : (s.fast.recvFlush msg.1).inSent = s.fast.inSent ∧
             (s.fast.recvFlush msg.1).flushSent = s.fast.flushSent ∧
@@ -245,44 +224,46 @@ theorem handleMsg_bootstrap (msg : Message) (s : Node) :
           split_ifs
           · exact ⟨rfl, rfl, rfl, List.Subset.refl _⟩
           · exact ⟨rfl, rfl, rfl, List.subset_cons_self _ _⟩
-        rw [(hRVE msg.1 _).1, (hRVE msg.1 _).2.1, (hRVE msg.1 _).2.2.1, (hRVE msg.1 _).2.2.2]
+        rw [(hRVE _).1, (hRVE _).2.1, (hRVE _).2.2.1, (hRVE _).2.2.2]
         split_ifs
         · exact ⟨hfl.1, hfl.2.1, by rw [hfl.2.2.1], hfl.2.2.2⟩
         · exact ⟨hfl.1, hfl.2.1, by rw [hfl.2.2.1], hfl.2.2.2⟩
       · exact ⟨rfl, rfl, List.Subset.refl _, List.Subset.refl _⟩
-    · unfold Fast.recvVoteEarly; dsimp only
-      rw [(hRVE msg.1 _).1, (hRVE msg.1 _).2.1, (hRVE msg.1 _).2.2.1, (hRVE msg.1 _).2.2.2]
+    · have hRVE : ∀ (F : Fast),
+          (F.resolveVoteEarly msg.1).inSent = F.inSent ∧
+          (F.resolveVoteEarly msg.1).flushSent = F.flushSent ∧
+          (F.resolveVoteEarly msg.1).inMsgs = F.inMsgs ∧
+          (F.resolveVoteEarly msg.1).flushMsgs = F.flushMsgs := fun F => by
+        unfold Fast.resolveVoteEarly
+        split_ifs
+        · split
+          · unfold Fast.recvVote; split_ifs <;> exact ⟨rfl, rfl, rfl, rfl⟩
+          · exact ⟨rfl, rfl, rfl, rfl⟩
+        · exact ⟨rfl, rfl, rfl, rfl⟩
+      unfold Fast.recvVoteEarly; dsimp only
+      rw [(hRVE _).1, (hRVE _).2.1, (hRVE _).2.2.1, (hRVE _).2.2.2]
       split_ifs <;> exact ⟨rfl, rfl, List.Subset.refl _, List.Subset.refl _⟩
-    · obtain ⟨r1, r2, r3, r4⟩ := hRVE msg.1 { s.fast with lock := s.fast.lock.recvCandEarly msg.1 }
+    · obtain ⟨r1, r2, r3, r4⟩ := hRC msg.1 { s.fast with grp := s.fast.grp.recvCandBallot msg.1 }
       exact ⟨r1, r2, by rw [r3], by rw [r4]⟩
-    · obtain ⟨r1, r2, r3, r4⟩ := hRC msg.1 { s.fast with lock := s.fast.lock.recvCandBallot msg.1 }
-      exact ⟨r1, r2, by rw [r3], by rw [r4]⟩
-    · split_ifs
-      · obtain ⟨r1, r2, r3, r4⟩ := hRVE msg.1 _
-        obtain ⟨v1, v2, v3, v4⟩ := hV msg.1 none s.fast
-        exact ⟨r1.trans v1, r2.trans v2, (r3.trans v3) ▸ List.Subset.refl _,
-          (r4.trans v4) ▸ List.Subset.refl _⟩
-      · exact ⟨rfl, rfl, List.Subset.refl _, List.Subset.refl _⟩
-    · split_ifs
-      · obtain ⟨r1, r2, r3, r4⟩ := hRI msg.1 _
-        obtain ⟨v1, v2, v3, v4⟩ := hV msg.1 none s.fast
-        exact ⟨r1.trans v1, r2.trans v2, (r3.trans v3) ▸ List.Subset.refl _,
-          (r4.trans v4) ▸ List.Subset.refl _⟩
-      · exact ⟨rfl, rfl, List.Subset.refl _, List.Subset.refl _⟩
     · exact ⟨rfl, rfl, List.Subset.refl _, List.Subset.refl _⟩
 
 /-- Reception preserves the unique-sender invariant of the input list. -/
 theorem handleMsg_nodup (msg : Message) (s : Node)
     (h : (s.fast.inMsgs.map Prod.fst).Nodup) :
     ((s.handleMsg msg).fast.inMsgs.map Prod.fst).Nodup := by
+  have hRC : ∀ (src : ℕ) (F : Fast), (F.resolveConfirm src).inMsgs = F.inMsgs := fun src F => by
+    unfold Fast.resolveConfirm
+    split_ifs
+    · split <;> rfl
+    · split <;> rfl
+    · rfl
   unfold handleMsg
   split
   · exact h
   · simp only [Fast.recv]
     split
     · split
-      · rw [(Fast.resolveInput_fast _ _).1]
-        exact Fast.recvInput_nodup _ _ _ h
+      · exact Fast.recvInput_nodup _ _ _ h
       · exact h
     · rw [(Fast.recvFlush_fields _ _).1]
       exact h
@@ -293,37 +274,23 @@ theorem handleMsg_nodup (msg : Message) (s : Node)
         exact h
       · exact h
     · split
-      · rw [(Fast.resolveConfirm_fields _ _).1]
+      · rw [hRC]
         change ((Fast.recvVote msg.1 none s.fast).inMsgs.map Prod.fst).Nodup
         rw [Fast.recvVote_inMsgs]
         exact h
       · exact h
     · exact h
     · split <;> exact h
-    · rw [(Fast.resolveConfirm_fields _ _).1]
+    · rw [hRC]
       exact h
     · split
-      · rw [(Fast.recvEarly_fast _ _ _).1]
+      · rw [(Fast.recvEarly_fields _ _ _).1]
         exact h
       · exact h
-    · rw [(Fast.recvVoteEarly_fast _ _).1]
+    · rw [(Fast.recvVoteEarly_fields _ _).1]
       exact h
-    · rw [(Fast.resolveVoteEarly_fast _ _).1]
+    · rw [hRC]
       exact h
-    · rw [(Fast.resolveConfirm_fields _ _).1]
-      exact h
-    · split_ifs
-      · rw [(Fast.resolveVoteEarly_fast _ _).1]
-        change ((Fast.recvVote msg.1 none s.fast).inMsgs.map Prod.fst).Nodup
-        rw [Fast.recvVote_inMsgs]
-        exact h
-      · exact h
-    · split_ifs
-      · rw [(Fast.resolveInput_fast _ _).1]
-        change ((Fast.recvVote msg.1 none s.fast).inMsgs.map Prod.fst).Nodup
-        rw [Fast.recvVote_inMsgs]
-        exact h
-      · exact h
     · exact h
 
 /-- Reception records only participant senders if the delivered sender is a participant. -/
@@ -339,10 +306,9 @@ theorem handleMsg_input_part (msg : Message) (s : Node)
 /-- Handling an input ensures an input from its sender has been recorded. -/
 theorem handleMsg_input (s : Node) (src : ℕ) (v : ConsensusVal) :
     ∃ w, (src, w) ∈ (s.handleMsg (src, encodeInput v)).fast.inMsgs := by
-  rw [handleMsg, decodeActivated_encodeInput]
-  simp only [Fast.recv, encodeInput, ConsensusValSerial.decode_encode]
-  rw [(Fast.resolveInput_fast _ _).1]
-  exact (Fast.recvInput_bootstrap src v s.fast).2
+  simp only [handleMsg, decodeActivated_encodeInput]
+  simpa only [Fast.recv, encodeInput, ConsensusValSerial.decode_encode] using
+    (Fast.recvInput_bootstrap src v s.fast).2
 
 /-- Handling a 1-byte flush message records its sender. -/
 theorem handleMsg_flush (s : Node) (src : ℕ) :
@@ -356,27 +322,20 @@ theorem handleMsg_flush (s : Node) (src : ℕ) :
 theorem handleMsg_early (s : Node) (src : ℕ) (v : ConsensusVal) :
     src ∈ (s.handleMsg (src, encodeEarly v)).fast.flushMsgs ∧
     ∃ w, (src, w) ∈ (s.handleMsg (src, encodeEarly v)).fast.earlyMsgs := by
-  have hRC_fl : ∀ (F : Fast), (F.resolveConfirm src).flushMsgs = F.flushMsgs := fun F => by
-    unfold Fast.resolveConfirm
-    split <;> rfl
-  have hRVE_fl : ∀ (F : Fast), (F.resolveVoteEarly src).flushMsgs = F.flushMsgs := fun F => by
+  have hRVE : ∀ (F : Fast),
+      (F.resolveVoteEarly src).flushMsgs = F.flushMsgs ∧
+      (F.resolveVoteEarly src).earlyMsgs = F.earlyMsgs := fun F => by
     unfold Fast.resolveVoteEarly
-    cases F.earlyMsgs.find? (fun m => decide (m.1 = src)) with
-    | none => rfl
-    | some p =>
-      dsimp only
-      have hF1 : (if inNats src F.voteEarlyMsgs then F.recvVote src (some p.2) else F).flushMsgs = F.flushMsgs := by
-        split_ifs
-        · unfold Fast.recvVote; split_ifs <;> rfl
-        · rfl
-      split
-      · exact (hRC_fl _).trans hF1
-      · exact hF1
+    split_ifs
+    · split
+      · unfold Fast.recvVote; split_ifs <;> exact ⟨rfl, rfl⟩
+      · exact ⟨rfl, rfl⟩
+    · exact ⟨rfl, rfl⟩
   rw [handleMsg, decodeActivated_encodeEarly]
   simp only [Fast.recv, encodeEarly, ConsensusValSerial.decode_encode]
   unfold Fast.recvEarly
   dsimp only
-  rw [hRVE_fl, (Fast.resolveVoteEarly_fast src _).2.2.2.2.1]
+  rw [(hRVE _).1, (hRVE _).2]
   have hfl : src ∈ (s.fast.recvFlush src).flushMsgs := by
     unfold Fast.recvFlush
     split_ifs with h
@@ -393,11 +352,18 @@ theorem handleMsg_early (s : Node) (src : ℕ) (v : ConsensusVal) :
 /-- Handling a 1-byte vote-early message records its sender in `voteEarlyMsgs`. -/
 theorem handleMsg_voteEarly (s : Node) (src : ℕ) :
     src ∈ (s.handleMsg (src, encodeVoteEarly)).fast.voteEarlyMsgs := by
+  have hRVE : ∀ (F : Fast), (F.resolveVoteEarly src).voteEarlyMsgs = F.voteEarlyMsgs := fun F => by
+    unfold Fast.resolveVoteEarly
+    split_ifs
+    · split
+      · unfold Fast.recvVote; split_ifs <;> rfl
+      · rfl
+    · rfl
   rw [handleMsg, decodeActivated_encodeVoteEarly]
   simp only [Fast.recv, encodeVoteEarly]
   unfold Fast.recvVoteEarly
   dsimp only
-  rw [(Fast.resolveVoteEarly_fast src _).2.2.2.2.2.1]
+  rw [hRVE]
   split_ifs with h
   · exact (inNats_iff _ _).1 h
   · exact List.mem_cons_self
@@ -583,6 +549,12 @@ theorem handleMsg_cast_vote (s : Node) (src : ℕ) (b : Ballot)
     ∃ w, (src, w) ∈ (s.handleMsg (src, encodeCast b)).fast.voteMsgs := by
   have h1 : decodeActivated (encodeCast b) = none := by
     simp [encodeCast, decodeActivated]
+  have hRC : ∀ (F : Fast), (F.resolveConfirm src).voteMsgs = F.voteMsgs := fun F => by
+    unfold Fast.resolveConfirm
+    split_ifs
+    · split <;> rfl
+    · split <;> rfl
+    · rfl
   have hV : ∀ (o' : Option ConsensusVal) (F : Fast),
       ∃ w, (src, w) ∈ (F.recvVote src o').voteMsgs := fun o' F => by
     unfold Fast.recvVote
@@ -593,54 +565,14 @@ theorem handleMsg_cast_vote (s : Node) (src : ℕ) (b : Ballot)
       exact ⟨w, hm⟩
     · exact ⟨o', List.mem_append_right _ (List.mem_singleton_self _)⟩
   rw [handleMsg, h1]
-  simp only [Fast.recv, encodeCast, decodeBallot_encodeBallot hb, (Fast.resolveConfirm_fields _ _).2.1]
+  simp only [Fast.recv, encodeCast, decodeBallot_encodeBallot hb, hRC]
   exact hV none s.fast
 
-/-- Handling a `CastEarly` message records a vote from its sender. -/
-theorem handleMsg_castEarly_vote (s : Node) (src : ℕ) (m : UInt8)
-    (hlt : m.toNat < 128) (hlen : (maskToList m.toNat).length ≤ participants.length) :
-    ∃ w, (src, w) ∈ (s.handleMsg (src, encodeCastEarly m)).fast.voteMsgs := by
-  have hV : ∃ w, (src, w) ∈ (s.fast.recvVote src none).voteMsgs := by
-    unfold Fast.recvVote
-    split_ifs with h
-    · obtain ⟨⟨a, w⟩, hm, he⟩ := List.mem_map.1 ((inNats_iff _ _).1 h)
-      dsimp only at he; subst a; exact ⟨w, hm⟩
-    · exact ⟨none, List.mem_append_right _ (List.mem_singleton_self _)⟩
-  have h2 : (s.handleMsg (src, encodeCastEarly m)).fast =
-      ({ s.fast.recvVote src none with
-        grp := s.fast.grp.recvCastEarly src (maskToList m.toNat) }).resolveVoteEarly src := by
-    simp [handleMsg, decodeActivated, encodeCastEarly, Fast.recv, hlt, hlen]
-  rw [h2]
-  obtain ⟨w, hw⟩ := hV
-  exact ⟨w, (Fast.resolveVoteEarly_fast src _).2.2.2.2.2.2.1 hw⟩
-
-/-- Handling a `CastSelf` message records a vote from its sender. -/
-theorem handleMsg_castSelf_vote (s : Node) (src : ℕ) (m : UInt8)
-    (hlt : m.toNat < 128) (hlen : (maskToList m.toNat).length ≤ participants.length) :
-    ∃ w, (src, w) ∈ (s.handleMsg (src, encodeCastSelf m)).fast.voteMsgs := by
-  have hV : ∃ w, (src, w) ∈ (s.fast.recvVote src none).voteMsgs := by
-    unfold Fast.recvVote
-    split_ifs with h
-    · obtain ⟨⟨a, w⟩, hm, he⟩ := List.mem_map.1 ((inNats_iff _ _).1 h)
-      dsimp only at he; subst a; exact ⟨w, hm⟩
-    · exact ⟨none, List.mem_append_right _ (List.mem_singleton_self _)⟩
-  have h2 : (s.handleMsg (src, encodeCastSelf m)).fast =
-      ({ s.fast.recvVote src none with
-        grp := s.fast.grp.recvCastSelf src (maskToList m.toNat) }).resolveInput src := by
-    simp [handleMsg, decodeActivated, encodeCastSelf, Fast.recv, hlt, hlen]
-  rw [h2, (Fast.resolveInput_fast src _).2.1]
-  exact hV
-
-/-- A newly cast vote is backed by an outgoing `encodeVote`, `encodeCast`, `encodeCastEarly`,
-`encodeCastSelf`, or `encodeVoteEarly` message. -/
+/-- A newly cast vote is backed by an outgoing `encodeVote`, `encodeCast`, or `encodeVoteEarly` message. -/
 theorem fastSend_vote_new (nid : ℕ) (s : Node)
     (hnew : (s.fastSend nid).1.fast.vote ≠ none) (hold : s.fast.vote = none) :
     (∃ o, encodeVote o ∈ (s.fastSend nid).2) ∨
       (∃ b, b.1.length ≤ participants.length ∧ encodeCast b ∈ (s.fastSend nid).2) ∨
-      (∃ m : UInt8, m.toNat < 128 ∧ (maskToList m.toNat).length ≤ participants.length ∧
-        encodeCastEarly m ∈ (s.fastSend nid).2) ∨
-      (∃ m : UInt8, m.toNat < 128 ∧ (maskToList m.toNat).length ≤ participants.length ∧
-        encodeCastSelf m ∈ (s.fastSend nid).2) ∨
       ((∃ v, (s.fastSend nid).1.fast.early = some v) ∧ encodeVoteEarly ∈ (s.fastSend nid).2) := by
   have hfix : { s.fast with
       grp := (s.fast.grp.fix s.fast.pick.isNone (s.troOutputs.lookup 0).isSome).1 } = s.fixed := rfl
@@ -658,81 +590,41 @@ theorem fastSend_vote_new (nid : ℕ) (s : Node)
     dsimp only
     rw [hfix]
     exact List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hq))
-  by_cases h1 : (s.troOutputs.lookup 0).isSome = true
+  split_ifs at hnew with h1 h2 h3
   · left
     refine ⟨none, hmem _ ?_⟩
     simp [Fast.castVote, hFv, h1]
-  · rw [if_neg h1] at hnew
-    by_cases h2 : (decide ((F.validInputs s.validVotes).length = participants.length) ||
-        (decide (6 ≤ participants.length) && decide ((F.validInputs s.validVotes).length + 1 = participants.length))) = true
-    · cases he : F.early with
+  · cases he : F.early with
+    | none =>
+      left
+      refine ⟨((F.validInputs s.validVotes).head?.map Prod.snd), hmem _ ?_⟩
+      simp [Fast.castVote, hFv, h1, h2, he]
+    | some e =>
+      cases ho : (F.validInputs s.validVotes).head?.map Prod.snd with
       | none =>
         left
-        refine ⟨((F.validInputs s.validVotes).head?.map Prod.snd), hmem _ ?_⟩
-        simp [Fast.castVote, hFv, h1, h2, he]
-      | some e =>
-        cases ho : (F.validInputs s.validVotes).head?.map Prod.snd with
-        | none =>
-          left
-          refine ⟨none, hmem _ ?_⟩
-          simp [Fast.castVote, hFv, h1, h2, he, ho]
-        | some v =>
-          by_cases hbe : bytesEqual (ConsensusValSerial.encode e) (ConsensusValSerial.encode v) = true
-          · right; right; right; right
-            refine ⟨⟨e, (fastSend_fast nid s).2.2.2.2.2.1.trans he⟩, hmem _ ?_⟩
-            simp [Fast.castVote, hFv, h1, h2, he, ho, hbe]
-          · left
-            refine ⟨some v, hmem _ ?_⟩
-            simp [Fast.castVote, hFv, h1, h2, he, ho, hbe]
-    · rw [if_neg h2] at hnew
-      by_cases h3 : (F.ready s.validVotes &&
-          (decide (F.inMsgs.length = participants.length) || (F.flushSent && F.flushed nid))) = true
-      · cases hc : (F.validInputs s.validVotes).head? with
-        | none =>
-          left
-          refine ⟨none, hmem _ ?_⟩
-          simp [Fast.castVote, hFv, h1, h2, h3, hc]
-        | some m =>
-          set S := (F.validInputs s.validVotes).map Prod.fst
-          set mask := listToMask S
-          have hSlen : S.length ≤ participants.length := by
-            dsimp only [S]
-            rw [List.length_map]
-            exact List.length_filterMap_le _ _
-          have hcast_eq : (F.castVote nid s.validVotes (s.troOutputs.lookup 0).isSome).2 =
-              [if decide (S = maskToList mask) then
-                if F.early.any (fun e => bytesEqual (ConsensusValSerial.encode e) (ConsensusValSerial.encode m.2)) then
-                  encodeCastEarly mask.toUInt8
-                else if F.inSent && decide (m.1 = nid) then
-                  encodeCastSelf mask.toUInt8
-                else encodeCast (S, m.2)
-              else encodeCast (S, m.2)] := by
-            simp [Fast.castVote, hFv, h1, h2, h3, hc, S, mask]
-          by_cases hsm : decide (S = maskToList mask) = true
-          · have hlt : mask.toUInt8.toNat < 128 := by rw [listToMask_toUInt8_toNat]; exact listToMask_lt S
-            have hml : S = maskToList mask.toUInt8.toNat := by
-              rw [listToMask_toUInt8_toNat]; exact of_decide_eq_true hsm
-            have hmlen : (maskToList mask.toUInt8.toNat).length ≤ participants.length := hml ▸ hSlen
-            by_cases hear : F.early.any (fun e => bytesEqual (ConsensusValSerial.encode e) (ConsensusValSerial.encode m.2)) = true
-            · right; right; left
-              refine ⟨mask.toUInt8, hlt, hmlen, hmem _ ?_⟩
-              rw [hcast_eq, if_pos hsm, if_pos hear]
-              exact List.mem_singleton_self _
-            · by_cases hself : (F.inSent && decide (m.1 = nid)) = true
-              · right; right; right; left
-                refine ⟨mask.toUInt8, hlt, hmlen, hmem _ ?_⟩
-                rw [hcast_eq, if_pos hsm, if_neg hear, if_pos hself]
-                exact List.mem_singleton_self _
-              · right; left
-                refine ⟨(S, m.2), hSlen, hmem _ ?_⟩
-                rw [hcast_eq, if_pos hsm, if_neg hear, if_neg hself]
-                exact List.mem_singleton_self _
-          · right; left
-            refine ⟨(S, m.2), hSlen, hmem _ ?_⟩
-            rw [hcast_eq, if_neg hsm]
-            exact List.mem_singleton_self _
-      · rw [if_neg h3] at hnew
-        exact absurd hFv hnew
+        refine ⟨none, hmem _ ?_⟩
+        simp [Fast.castVote, hFv, h1, h2, he, ho]
+      | some v =>
+        by_cases hbe : bytesEqual (ConsensusValSerial.encode e) (ConsensusValSerial.encode v) = true
+        · right; right
+          refine ⟨⟨e, (fastSend_fast nid s).2.2.2.2.2.1.trans he⟩, hmem _ ?_⟩
+          simp [Fast.castVote, hFv, h1, h2, he, ho, hbe]
+        · left
+          refine ⟨some v, hmem _ ?_⟩
+          simp [Fast.castVote, hFv, h1, h2, he, ho, hbe]
+  · cases hc : (F.validInputs s.validVotes).head? with
+    | none =>
+      left
+      refine ⟨none, hmem _ ?_⟩
+      simp [Fast.castVote, hFv, h1, h2, h3, hc]
+    | some m =>
+      right; left
+      refine ⟨((F.validInputs s.validVotes).map Prod.fst, m.2), ?_, hmem _ ?_⟩
+      · rw [List.length_map]
+        exact List.length_filterMap_le _ _
+      · simp [Fast.castVote, hFv, h1, h2, h3, hc]
+  · exact absurd hFv hnew
 
 end Node
 end Das
