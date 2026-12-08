@@ -796,7 +796,7 @@ theorem das_rbc_value_encoded {st : (impl f).State} (hval : (impl f).sem.ValidSt
   | init => simp [RbcState.valueOf, MvaImplWithRbcTro.sem, MvaImplWithRbcTro.init,
       MvaImplWithRBC.init, RbcState.init] at h
   | @step s0 s1 _ hstep ih =>
-    rcases step_rbc_new_value hstep h with h | ⟨hm, -⟩ | hb
+    rcases step_rbc_new_value hstep h with h | ⟨-, hm, -⟩ | hb
     · exact ih h
     · obtain ⟨r, w, -, hw⟩ := mem_rbcBroadcast hm
       exact ⟨w, hw⟩
@@ -1095,7 +1095,7 @@ theorem Node.activate_mem_le {s : Node} {r : ℕ} (h : r ∈ s.activate.2) :
     omega
   · cases h
 
-omit [ConsensusAssump] [ConsensusCommittee] [ConsensusNodeAssump] [AsksConfig] [TroConfig] in
+omit [ConsensusAssump] [ConsensusNodeAssump] [AsksConfig] [TroConfig] in
 theorem Node.handleMsg_actMsgs_mem {s : Node} {msg : Message} {ρ src : ℕ}
     (h : (ρ, src) ∈ (s.handleMsg msg).actMsgs) :
     (ρ, src) ∈ s.actMsgs ∨ (src = msg.1 ∧ decodeActivated msg.2 = some ρ) := by
@@ -1134,8 +1134,7 @@ theorem das_netInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : N
     have hact := fun n => step_actRound_mono hstep n
     have htm := fun n => step_troMaxRound_mono hstep n
     refine ⟨fun msg hm hh ρ hρ => ?_, fun n ρ src h => ?_, fun n hn => ?_, fun n => ?_⟩
-    · rcases step_sent hstep msg hm with hm | hb | ⟨r, hr, he, hn'⟩ | ⟨v, -, he⟩ | ⟨l, he⟩ |
-          ⟨o, -, he⟩
+    · rcases step_sent hstep msg hm with hm | hb | ⟨r, hr, he, hn'⟩ | ⟨v, -, he⟩ | ⟨v, -, he⟩
       · exact le_trans (ih.sent msg hm hh ρ hρ) (hact _)
       · rw [hh] at hb
         cases hb
@@ -1145,9 +1144,7 @@ theorem das_netInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : N
         exact Node.activate_mem_le hr
       · rw [he, decodeActivated_encodeInput] at hρ
         cases hρ
-      · rw [he, decodeActivated_encodeSupport] at hρ
-        cases hρ
-      · rw [he, decodeActivated_encodeVote] at hρ
+      · rw [he, decodeActivated_encodeBosco] at hρ
         cases hρ
     · rcases step_actMsgs_cases hstep n with hs | ⟨msg, hm, hn'⟩
       · obtain ⟨p, hp, hd⟩ := ih.recv n ρ src (hs h)

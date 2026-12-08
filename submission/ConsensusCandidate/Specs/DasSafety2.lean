@@ -45,7 +45,7 @@ sender. -/
 theorem step_rbc_new_value {st st' : (impl f).State} (hstep : (impl f).sem.step st st')
     {i : RbcId} {p : ByteString} (h : st'.1.2.valueOf i = some p) :
     st.1.2.valueOf i = some p ∨
-      ((i.2, p) ∈ ((impl f).rbcBroadcast i.1 ((impl f).node st i.1)).2 ∧
+      (i.1 ∈ participants ∧ (i.2, p) ∈ ((impl f).rbcBroadcast i.1 ((impl f).node st i.1)).2 ∧
         ∀ n, (impl f).node st' n = (impl f).node st n) ∨
       nodeIsByz i.1 = true := by
   cases step_cases hstep with
@@ -59,12 +59,12 @@ theorem step_rbc_new_value {st st' : (impl f).State} (hstep : (impl f).sem.step 
   | rbcActivate _ _ _ hr =>
     rw [hr, RbcState.valueOf_activateAll] at h
     exact .inl h
-  | @rbcBroadcast m _ _ hn hr =>
+  | @rbcBroadcast m hm _ hn hr =>
     rw [hr] at h
     rcases RbcState.valueOf_broadcastAll h with h | ⟨h1, h2⟩
     · exact .inl h
     · subst h1
-      exact .inr (.inl ⟨h2, hn⟩)
+      exact .inr (.inl ⟨hm, h2, hn⟩)
   | @rbcByz m tag q _ hb _ _ hr =>
     rw [hr, RbcState.valueOf_broadcast] at h
     split_ifs at h with hi
@@ -79,7 +79,7 @@ theorem step_rbc1_new {st st' : (impl f).State} (hstep : (impl f).sem.step st st
       (((impl f).node st nid).rbc1Input r = some v ∧
         ∀ n, (impl f).node st' n = (impl f).node st n) := by
   obtain ⟨p, hp, hd⟩ := rbcValue_eq_some.1 h
-  rcases step_rbc_new_value hstep hp with h0 | ⟨hb, hn⟩ | hb
+  rcases step_rbc_new_value hstep hp with h0 | ⟨-, hb, hn⟩ | hb
   · exact .inl (rbcValue_eq_some.2 ⟨p, h0, hd⟩)
   · obtain ⟨r', w, ⟨ht, hw⟩ | ⟨ht, -⟩, hpw⟩ := mem_rbcBroadcast hb
     · have ht' : r = r' := (rbc1Id_tag_inj (s := nid) (s' := nid)).1 ht
@@ -96,10 +96,10 @@ theorem step_rbc2_new {st st' : (impl f).State} (hstep : (impl f).sem.step st st
     {v : ConsensusVal} (hh : nodeAssump nid = .honest)
     (h : rbcValue st'.1.2 (rbc2Id nid r) = some v) :
     rbcValue st.1.2 (rbc2Id nid r) = some v ∨
-      (((impl f).node st nid).rbc2Input r = some v ∧
+      (nid ∈ participants ∧ ((impl f).node st nid).rbc2Input r = some v ∧
         ∀ n, (impl f).node st' n = (impl f).node st n) := by
   obtain ⟨p, hp, hd⟩ := rbcValue_eq_some.1 h
-  rcases step_rbc_new_value hstep hp with h0 | ⟨hb, hn⟩ | hb
+  rcases step_rbc_new_value hstep hp with h0 | ⟨hm, hb, hn⟩ | hb
   · exact .inl (rbcValue_eq_some.2 ⟨p, h0, hd⟩)
   · obtain ⟨r', w, ⟨ht, -⟩ | ⟨ht, hw⟩, hpw⟩ := mem_rbcBroadcast hb
     · exact (rbc1Id_tag_ne_rbc2Id (s := nid) (s' := nid) ht.symm).elim
@@ -108,7 +108,7 @@ theorem step_rbc2_new {st st' : (impl f).State} (hstep : (impl f).sem.step st st
       subst ht' hpw'
       rw [ConsensusValSerial.decode_encode, Option.some.injEq] at hd
       subst hd
-      exact .inr ⟨hw, hn⟩
+      exact .inr ⟨hm, hw, hn⟩
   · rw [rbc2Id_fst, node_is_byz_true, hh] at hb
     cases hb
 
@@ -436,74 +436,69 @@ theorem das_tro_propose_inv {st : (impl f).State} (hval : (impl f).sem.ValidStat
 
 omit [ConsensusAssump] in
 /-- The RBC2 value of an honest node comes from its TRO output, or in round `0` from its fast
-choice or its vote. -/
+choice or Bosco vote. -/
 theorem das_rbc2_input_inv {st : (impl f).State} (hval : (impl f).sem.ValidState st)
     (r nid : ℕ) (v : ConsensusVal) (hh : nodeAssump nid = .honest)
     (h : rbcValue st.1.2 (rbc2Id nid r) = some v) :
-    (∃ out, ((impl f).node st nid).troOutputs.lookup r = some out ∧
-      ∃ e ∈ out, e.2.1 = v ∧ ∀ e' ∈ out, e'.2.2 ≤ e.2.2) ∨
-    (r = 0 ∧ (((impl f).node st nid).fast.pick = some v ∨
-      ((impl f).node st nid).fast.vote = some (some v))) := by
+    nid ∈ participants ∧
+      ((∃ out, ((impl f).node st nid).troOutputs.lookup r = some out ∧
+          (r = 0 → ((impl f).node st nid).fast.boscoSent = none) ∧
+          ∃ e ∈ out, e.2.1 = v ∧ ∀ e' ∈ out, e'.2.2 ≤ e.2.2) ∨
+        (r = 0 ∧ (((impl f).node st nid).fast.pick = some v ∨
+          ((impl f).node st nid).fast.boscoSent = some v))) := by
   induction hval with
   | init => simp [rbcValue, RbcState.valueOf, MvaImplWithRbcTro.sem, MvaImplWithRbcTro.init,
       MvaImplWithRBC.init, RbcState.init] at h
   | @step s0 s1 hv hstep ih =>
-    rcases step_rbc2_new hstep hh h with h0 | ⟨hin, hn⟩
-    · rcases ih h0 with ⟨out, h1, h2⟩ | ⟨h1, h2⟩
-      · exact .inl ⟨out, step_troOutputs_mono hv hstep h1, h2⟩
-      · exact .inr ⟨h1, h2.imp (step_pick_mono hstep) (step_vote_mono hstep)⟩
-    · rw [hn]
+    rcases step_rbc2_new hstep hh h with h0 | ⟨hm, hin, hn⟩
+    · obtain ⟨hmem, hi⟩ := ih h0
+      refine ⟨hmem, ?_⟩
+      rcases hi with ⟨out, h1, hnone, h2⟩ | ⟨h1, h2 | h2⟩
+      · refine .inl ⟨out, step_troOutputs_mono hv hstep h1, fun hr => ?_, h2⟩
+        subst hr
+        exact step_boscoSent_none_of_tro0 hstep (by rw [h1]; simp) (hnone rfl)
+      · exact .inr ⟨h1, .inl (step_pick_mono hstep h2)⟩
+      · exact .inr ⟨h1, .inr (step_boscoSent_mono hstep h2)⟩
+    · refine ⟨hm, ?_⟩
+      rw [hn]
       unfold Node.rbc2Input at hin
-      split at hin
-      · next w hw =>
-        cases hin
-        exact .inr ⟨rfl, .inl hw⟩
-      · next w _ hw =>
-        obtain ⟨-, -, rfl⟩ := Option.map_eq_some_iff.1 hin
-        exact .inr ⟨rfl, .inr hw⟩
-      simp only [Node.troInput, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hin
-      obtain ⟨out, hout, e, he, rfl⟩ := hin
-      refine .inl ⟨out, hout, e, List.mem_of_find?_eq_some he, rfl, fun e' he' => ?_⟩
-      have := List.find?_some he
-      simp only [List.all_eq_true, decide_eq_true_eq] at this
-      exact this e' he'
-
-omit [ConsensusAssump] in
-/-- An honest node that has voted for `w` broadcasts `w` in RBC2 of round `0`, unless a weak quorum
-has voted otherwise. -/
-theorem das_rbc2_vote {st : (impl f).State} (hval : (impl f).sem.ValidState st)
-    (nid : ℕ) (v w : ConsensusVal) (hh : nodeAssump nid = .honest)
-    (h : rbcValue st.1.2 (rbc2Id nid 0) = some v)
-    (hw : ((impl f).node st nid).fast.vote = some (some w)) :
-    v = w ∨ ((impl f).node st nid).fast.Against w := by
-  induction hval with
-  | init => simp [rbcValue, RbcState.valueOf, MvaImplWithRbcTro.sem, MvaImplWithRbcTro.init,
-      MvaImplWithRBC.init, RbcState.init] at h
-  | @step s0 s1 hv hstep ih =>
-    rcases step_rbc2_new hstep hh h with h0 | ⟨hin, hn⟩
-    · rcases step_vote_new hstep hw with hw0 | ⟨-, hw0, ht0, -⟩
-      · exact (ih h0 hw0).imp id fun h => h.mono (step_voteMsgs_mono hstep nid)
-      · exfalso
-        rcases das_rbc2_input_inv hv 0 nid v hh h0 with ⟨out, h1, -⟩ | ⟨-, h1 | h1⟩
-        · rw [ht0] at h1
-          cases h1
-        · obtain ⟨o, h2, -⟩ := (das_fastInv hv).pickVote nid v h1
-          rw [hw0] at h2
-          cases h2
-        · rw [hw0] at h1
-          cases h1
-    · rw [hn] at hw ⊢
-      unfold Node.rbc2Input at hin
-      rw [hw] at hin
-      rcases hp : ((impl f).node s0 nid).fast.pick with _ | u
-      · rw [hp] at hin
-        obtain ⟨-, -, e⟩ := Option.map_eq_some_iff.1 hin
-        exact .inl e.symm
-      · rw [hp] at hin
-        cases hin
-        obtain ⟨o, h2, h3⟩ := (das_fastInv hv).pickVote nid v hp
-        rw [hw] at h2
-        exact h3 w (Option.some.inj h2).symm
+      cases r with
+      | zero =>
+        simp only at hin
+        cases hp : ((impl f).node s0 nid).fast.pick with
+        | some w =>
+          rw [hp] at hin
+          cases hin
+          exact .inr ⟨rfl, .inl rfl⟩
+        | none =>
+          rw [hp] at hin
+          cases ht : ((impl f).node s0 nid).troInput 0 with
+          | none => rw [ht] at hin; cases hin
+          | some w =>
+            rw [ht] at hin
+            cases hb : ((impl f).node s0 nid).fast.boscoSent with
+            | some b =>
+              rw [hb] at hin
+              cases hin
+              exact .inr ⟨rfl, .inr rfl⟩
+            | none =>
+              rw [hb] at hin
+              cases hin
+              simp only [Node.troInput, Option.bind_eq_some_iff, Option.map_eq_some_iff] at ht
+              obtain ⟨out, hout, e, he, rfl⟩ := ht
+              refine .inl ⟨out, hout, fun _ => rfl, e, List.mem_of_find?_eq_some he, rfl,
+                fun e' he' => ?_⟩
+              have := List.find?_some he
+              simp only [List.all_eq_true, decide_eq_true_eq] at this
+              exact this e' he'
+      | succ r' =>
+        simp only [Node.troInput, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hin
+        obtain ⟨out, hout, e, he, rfl⟩ := hin
+        refine .inl ⟨out, hout, (fun h0 => by cases h0), e, List.mem_of_find?_eq_some he, rfl,
+          fun e' he' => ?_⟩
+        have := List.find?_some he
+        simp only [List.all_eq_true, decide_eq_true_eq] at this
+        exact this e' he'
 
 omit [ConsensusAssump] in
 /-- Port of `das_tro_rbc2_input_inv` (`Das.v:1772`), for the rounds after the first one. -/
@@ -511,8 +506,9 @@ theorem das_tro_rbc2_input_inv {st : (impl f).State} (hval : (impl f).sem.ValidS
     (r nid : ℕ) (v : ConsensusVal) (hr : r ≠ 0) (hh : nodeAssump nid = .honest)
     (h : rbcValue st.1.2 (rbc2Id nid r) = some v) :
     ∃ out, ((impl f).node st nid).troOutputs.lookup r = some out ∧
-      ∃ e ∈ out, e.2.1 = v ∧ ∀ e' ∈ out, e'.2.2 ≤ e.2.2 :=
-  (das_rbc2_input_inv hval r nid v hh h).resolve_right fun h => hr h.1
+      ∃ e ∈ out, e.2.1 = v ∧ ∀ e' ∈ out, e'.2.2 ≤ e.2.2 := by
+  obtain ⟨out, h1, -, h2⟩ := (das_rbc2_input_inv hval r nid v hh h).2.resolve_right fun h => hr h.1
+  exact ⟨out, h1, h2⟩
 
 omit [ConsensusAssump] in
 /-- If the proposer `nid` of an element of the core has the unique maximal rank among the revealed
@@ -574,16 +570,16 @@ theorem das_tro_converge_honest_rbc2_equal {st : (impl f).State}
 /-- Port of `das_honest_rbc2_equal_commit_decision` (`Das.v:1846`). -/
 theorem das_honest_rbc2_equal_commit_decision {st : (impl f).State}
     (hval : (impl f).sem.ValidState st) (r : ℕ) (v : ConsensusVal)
-    (heq : ∀ nid ∈ participants, nodeAssump nid = .honest →
+    (heq : ∀ nid, nodeAssump nid = .honest →
       rbcValue st.1.2 (rbc2Id nid r) = none ∨ rbcValue st.1.2 (rbc2Id nid r) = some v)
     (nid : ℕ) :
     ((impl f).node st nid).decision r = .undecided ∨
       ((impl f).node st nid).decision r = .committed v ∨
       ((impl f).node st nid).decision r = .maybeCommitted v := by
-  have hagree : ∀ x y, x ∈ participants → nodeAssump x = .honest →
+  have hagree : ∀ x y, nodeAssump x = .honest →
       ((impl f).node st nid).rbc2Outputs.lookup (r, x) = some y → y = v := by
-    intro x y hxp hx hy
-    rcases heq x hxp hx with h | h <;> rw [das_node_rbc2_outputs_correct hval r nid x y hy] at h
+    intro x y hx hy
+    rcases heq x hx with h | h <;> rw [das_node_rbc2_outputs_correct hval r nid x y hy] at h
     · cases h
     · exact Option.some.inj h
   rcases hd : ((impl f).node st nid).decision r with _ | _ | w | w
@@ -594,20 +590,20 @@ theorem das_honest_rbc2_equal_commit_decision {st : (impl f).State}
     rw [honest_set_correct] at hx1
     simp only [List.mem_filter, decide_eq_true_eq] at hx2
     obtain ⟨y, hy⟩ := Option.ne_none_iff_exists'.1 hx2.2.1
-    rw [hy, hagree x y hx1.1 hx1.2 hy] at hx2
+    rw [hy, hagree x y hx1.2 hy] at hx2
     exact hx2.2.2 rfl
   · obtain ⟨x, hx1, hx2⟩ := quorum_weak_quorum_overlap honest_set_quorum
       (das_maybecommit_weak_quorum' hval r nid w hd)
     rw [honest_set_correct] at hx1
     simp only [List.mem_filter, decide_eq_true_eq] at hx2
-    rw [hagree x w hx1.1 hx1.2 hx2.2]
+    rw [hagree x w hx1.2 hx2.2]
     exact .inr (.inr rfl)
   · have hc := das_committed_prop hval r nid w hd
     rw [Node.commitPre_iff] at hc
     obtain ⟨x, hx1, hx2, -⟩ := quorum_overlap_exists_honest honest_set_quorum hc
     rw [honest_set_correct] at hx1
     simp only [List.mem_filter, decide_eq_true_eq] at hx2
-    rw [hagree x w hx1.1 hx1.2 hx2.2]
+    rw [hagree x w hx1.2 hx2.2]
     exact .inr (.inl rfl)
 
 /-- Port of `das_honest_commit_decision_valid_vote` (`Das.v:1908`). -/
@@ -693,7 +689,7 @@ theorem das_honest_commit_decision_chain' {st : (impl f).State}
       ((impl f).node st nid).decision (r + 1) = .committed v ∨
       ((impl f).node st nid).decision (r + 1) = .maybeCommitted v :=
   das_honest_rbc2_equal_commit_decision hval (r + 1) v
-    (fun n _ => das_honest_commit_decision_rbc2_equal hval r v heq n) nid
+    (das_honest_commit_decision_rbc2_equal hval r v heq) nid
 
 /-- Port of `das_honest_commit_decision_chain` (`Das.v:2032`). -/
 theorem das_honest_commit_decision_chain {st : (impl f).State}
@@ -729,42 +725,110 @@ theorem das_safety {st} (hval : (Das.impl f).sem.ValidState st) {r nid v r' nid'
     rcases this with h | h | h <;> cases h
     rfl
 
-/-- If a node knows votes for `v` from all participants, then no node makes a decision other than
-`committed v` or `maybeCommitted v` in any round. -/
-theorem das_unanimous_decision {st : (impl f).State} (hval : (impl f).sem.ValidState st) {m : ℕ}
-    {v : ConsensusVal} (h : ((impl f).node st m).fast.unanimous = some v) (r nid : ℕ) :
-    ((impl f).node st nid).decision r = .undecided ∨
-      ((impl f).node st nid).decision r = .committed v ∨
-      ((impl f).node st nid).decision r = .maybeCommitted v := by
-  have hvote : ∀ n ∈ participants, nodeAssump n = .honest →
-      ((impl f).node st n).fast.vote = some (some v) := fun n hn hh =>
-    (das_fastInv hval).voteRecv m _ (Fast.unanimous_spec h n hn) ((node_is_byz_false n).2 hh)
-  refine das_honest_commit_decision_chain hval 0 v
-    (das_honest_rbc2_equal_commit_decision hval 0 v fun n hn hh => ?_) r (Nat.zero_le r) nid
-  rcases hx : rbcValue st.1.2 (rbc2Id n 0) with _ | w
-  · exact .inl rfl
-  · rcases das_rbc2_vote hval n w v hh hx (hvote n hn hh) with rfl | ha
-    · exact .inr rfl
-    · exfalso
-      obtain ⟨j, hj, hjh⟩ := weak_quorum_exists_honest ha
-      obtain ⟨hjp, o, ho, hne⟩ := Fast.mem_voters.1 hj
-      have h1 := (das_fastInv hval).voteRecv n _ ho ((node_is_byz_false j).2 hjh)
-      rw [hvote j hjp hjh] at h1
-      have h2 : o = some v := (Option.some.inj h1).symm
-      rw [h2, isVoteFor_iff.2 rfl] at hne
-      cases hne
+/-- If every honest participant sent Bosco vote `v`, then any `pick = some w` equals `v`. -/
+theorem das_pick_eq_of_all_bosco {st : (impl f).State} (hval : (impl f).sem.ValidState st)
+    {v : ConsensusVal}
+    (hall : ∀ h ∈ participants, nodeIsByz h = false → ((impl f).node st h).fast.boscoSent = some v)
+    {n : ℕ} {w : ConsensusVal} (hp : ((impl f).node st n).fast.pick = some w) : w = v := by
+  obtain ⟨L, hq, hL, hcase⟩ := (das_fastInv hval).pickLock n w hp
+  have hno_ne : ¬ IsWeakQuorum ((L.filter fun e => decide (v ≠ e.2)).map Prod.fst) := by
+    intro hwq
+    obtain ⟨x, hx, hxh⟩ := weak_quorum_exists_honest hwq
+    obtain ⟨e, he, rfl⟩ := List.mem_map.1 hx
+    obtain ⟨he1, he2⟩ := List.mem_filter.1 he
+    simp only [decide_eq_true_eq] at he2
+    have h1 := (hL e he1).2 ((node_is_byz_false e.1).2 hxh)
+    have h2 := hall e.1 (hL e he1).1 ((node_is_byz_false e.1).2 hxh)
+    rw [h1, Option.some.injEq] at h2
+    exact he2 h2.symm
+  have hlock : ¬ IsWeakQuorum ((L.filter fun e => decide (w ≠ e.2)).map Prod.fst) :=
+    hcase.resolve_right fun h => hno_ne (h v)
+  have hsplit : IsQuorum
+      (((L.filter fun e => decide (w = e.2)).map Prod.fst) ++
+       ((L.filter fun e => decide (w ≠ e.2)).map Prod.fst)) := by
+    refine is_quorum_superset hq fun x hx => ?_
+    obtain ⟨e, he, rfl⟩ := List.mem_map.1 hx
+    by_cases hew : w = e.2
+    · exact List.mem_append_left _ (List.mem_map.2 ⟨e, List.mem_filter.2 ⟨he, decide_eq_true hew⟩, rfl⟩)
+    · exact List.mem_append_right _ (List.mem_map.2 ⟨e, List.mem_filter.2 ⟨he, decide_eq_true hew⟩, rfl⟩)
+  have hwq := (quorum_split_weak_quorum (f := f) _ _ hsplit).resolve_right hlock
+  obtain ⟨x, hx, hxh⟩ := weak_quorum_exists_honest hwq
+  obtain ⟨e, he, rfl⟩ := List.mem_map.1 hx
+  obtain ⟨he1, he2⟩ := List.mem_filter.1 he
+  simp only [decide_eq_true_eq] at he2
+  have h1 := (hL e he1).2 ((node_is_byz_false e.1).2 hxh)
+  have h2 := hall e.1 (hL e he1).1 ((node_is_byz_false e.1).2 hxh)
+  rw [h1, Option.some.injEq] at h2
+  exact he2.trans h2
 
-/-- Two nodes that know votes from all participants know them for the same value. -/
-theorem das_unanimous_uniq {st : (impl f).State} (hval : (impl f).sem.ValidState st) {m m' : ℕ}
-    {v v' : ConsensusVal} (h : ((impl f).node st m).fast.unanimous = some v)
-    (h' : ((impl f).node st m').fast.unanimous = some v') : v = v' := by
-  obtain ⟨n, hn, hh⟩ := quorum_exists_honest honest_set_quorum
-  rw [honest_set_correct] at hn
-  have hb := (node_is_byz_false n).2 hh
-  have h1 := (das_fastInv hval).voteRecv m _ (Fast.unanimous_spec h n hn.1) hb
-  have h2 := (das_fastInv hval).voteRecv m' _ (Fast.unanimous_spec h' n hn.1) hb
-  rw [h1] at h2
-  exact Option.some.inj (Option.some.inj h2)
+/-- If some node reached a unanimous Bosco fast commit for `v`, then every honest node's round-`0`
+RBC2 value is either `none` or `some v`. -/
+theorem das_fastCommit_rbc2_equal {st : (impl f).State} (hval : (impl f).sem.ValidState st)
+    {n0 : ℕ} {v : ConsensusVal} (hfc : ((impl f).node st n0).fast.fastCommit = some v)
+    (nid : ℕ) (hh : nodeAssump nid = .honest) :
+    rbcValue st.1.2 (rbc2Id nid 0) = none ∨ rbcValue st.1.2 (rbc2Id nid 0) = some v := by
+  rcases hx : rbcValue st.1.2 (rbc2Id nid 0) with _ | w
+  · exact .inl rfl
+  · right
+    have hall := ((das_fastInv hval).fastCommit n0 v hfc).2.2.2
+    obtain ⟨hmem, hinv⟩ := das_rbc2_input_inv hval 0 nid w hh hx
+    have hnid : ((impl f).node st nid).fast.boscoSent = some v :=
+      hall nid hmem ((node_is_byz_false nid).2 hh)
+    rcases hinv with ⟨-, -, hnone, -⟩ | ⟨-, hp | hb⟩
+    · rw [hnone rfl] at hnid; cases hnid
+    · rw [das_pick_eq_of_all_bosco hval hall hp]
+    · rw [hb, Option.some.injEq] at hnid; rw [hnid]
+
+/-- A unanimous Bosco fast commit agrees with every round commit. -/
+theorem das_fastCommit_decision_safety {st : (impl f).State} (hval : (impl f).sem.ValidState st)
+    {n0 nid r : ℕ} {v v' : ConsensusVal}
+    (hfc : ((impl f).node st n0).fast.fastCommit = some v)
+    (hc : ((impl f).node st nid).decision r = .committed v') : v = v' := by
+  have h0 : ∀ n, ((impl f).node st n).decision 0 = .undecided ∨
+      ((impl f).node st n).decision 0 = .committed v ∨
+      ((impl f).node st n).decision 0 = .maybeCommitted v :=
+    das_honest_rbc2_equal_commit_decision hval 0 v (das_fastCommit_rbc2_equal hval hfc)
+  have hr := das_honest_commit_decision_chain hval 0 v h0 r (Nat.zero_le r) nid
+  rw [hc] at hr
+  rcases hr with h | h | h <;> cases h
+  rfl
+
+/-- Two unanimous Bosco fast commits agree. -/
+theorem das_fastCommit_uniq {st : (impl f).State} (hval : (impl f).sem.ValidState st)
+    {n1 n2 : ℕ} {v1 v2 : ConsensusVal}
+    (h1 : ((impl f).node st n1).fast.fastCommit = some v1)
+    (h2 : ((impl f).node st n2).fast.fastCommit = some v2) : v1 = v2 := by
+  obtain ⟨h, hh⟩ := honest_set_nonempty
+  obtain ⟨hh1, hh2⟩ := (honest_set_correct h).1 hh
+  have hhb := (node_is_byz_false h).2 hh2
+  have e1 := ((das_fastInv hval).fastCommit n1 v1 h1).2.2.2 h hh1 hhb
+  have e2 := ((das_fastInv hval).fastCommit n2 v2 h2).2.2.2 h hh1 hhb
+  rw [e1, Option.some.injEq] at e2
+  exact e2
+
+/-- A node has committed `v`, either in some round or via the unanimous Bosco fast commit. -/
+def Node.HasCommitted (s : Node) (v : ConsensusVal) : Prop :=
+  (∃ r, s.decision r = .committed v) ∨ s.fast.fastCommit = some v
+
+theorem das_hasCommitted_mono {st st' : (impl f).State} (hval : (impl f).sem.ValidState st)
+    (hreach : (impl f).sem.Reachable st st') {nid : ℕ} {v : ConsensusVal}
+    (h : ((impl f).node st nid).HasCommitted v) : ((impl f).node st' nid).HasCommitted v := by
+  rcases h with ⟨r, hr⟩ | hfc
+  · exact .inl ⟨r, das_committed_mono hval hreach r nid v hr⟩
+  · exact .inr (reach_fastCommit_mono hreach hfc)
+
+theorem das_hasCommitted_safety {st : (impl f).State} (hval : (impl f).sem.ValidState st)
+    {nid nid' : ℕ} {v v' : ConsensusVal}
+    (h1 : nodeAssump nid = .honest) (h2 : nodeAssump nid' = .honest)
+    (hc : ((impl f).node st nid).HasCommitted v)
+    (hc' : ((impl f).node st nid').HasCommitted v') : v = v' := by
+  rcases hc with ⟨r, hr⟩ | hfc
+  · rcases hc' with ⟨r', hr'⟩ | hfc'
+    · exact das_safety hval h1 h2 hr hr'
+    · exact (das_fastCommit_decision_safety hval hfc' hr).symm
+  · rcases hc' with ⟨r', hr'⟩ | hfc'
+    · exact das_fastCommit_decision_safety hval hfc hr'
+    · exact das_fastCommit_uniq hval hfc hfc'
 
 end Chain
 
