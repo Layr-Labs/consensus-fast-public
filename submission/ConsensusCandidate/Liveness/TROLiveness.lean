@@ -966,36 +966,7 @@ activations, broadcasts, and the delivery of the collected outputs. -/
 def sendRbcX (nid : ℕ) (s : (J.troX f).icgM.NodeState) : (J.troX f).NodeState :=
   ((((J.troX f).withIcg IndexCoverGather.impl).sendPrep nid s).1.collectOutputs.2.foldl
     (fun x o => (J.troX f).rbcHandleDeliver nid o.1 o.2 x)
-    ((MvaImplWithRBC.readyPairs (((J.troX f).withIcg IndexCoverGather.impl).sendPrep nid s).2).foldl
-      (fun x o => (J.troX f).rbcHandlePeek nid o.1 o.2 x)
-      ((J.troX f).rbcBroadcast nid ((J.troX f).rbcActivate nid s.1.1).1).1))
-
-omit [ConsensusNodeAssump] in
-theorem foldl_rbcHandlePeek (nid : ℕ) :
-    ∀ (outs : List (RbcId × ByteString)) (y : ((J.troX f).withIcg IndexCoverGather.impl).NodeState),
-      outs.foldl (fun s o =>
-        ((J.troX f).withIcg IndexCoverGather.impl).rbcHandlePeek nid o.1 o.2 s) y =
-      (outs.foldl (fun x o => (J.troX f).rbcHandlePeek nid o.1 o.2 x) y.1, y.2) := by
-  intro outs
-  induction outs with
-  | nil => exact fun _ => rfl
-  | cons o outs ih => exact fun y => ih _
-
-omit [ConsensusNodeAssump] in
-/-- Peeks do not change the TRO instances. -/
-theorem foldl_rbcHandlePeek_snd (nid : ℕ) :
-    ∀ (outs : List (RbcId × ByteString)) (y : (J.troX f).NodeState),
-      (outs.foldl (fun x o => (J.troX f).rbcHandlePeek nid o.1 o.2 x) y).2 = y.2 := by
-  intro outs
-  induction outs with
-  | nil => exact fun _ => rfl
-  | cons o outs ih =>
-    intro y
-    refine (ih _).trans ?_
-    change ((match o.1.2 with
-      | 1 :: tag => (J.rbcHandlePeek nid (o.1.1, tag) o.2 y.1, y.2)
-      | _ => y) : (J.troX f).NodeState).2 = y.2
-    split <;> rfl
+    ((J.troX f).rbcBroadcast nid ((J.troX f).rbcActivate nid s.1.1).1).1)
 
 omit [ConsensusNodeAssump] in
 theorem foldl_rbcHandleDeliver (nid : ℕ) :
@@ -1024,11 +995,11 @@ theorem node_doSend_tro (nid : ℕ) (st : (J.troX f).icgM.State) :
   refine ⟨?_, ?_⟩
   · simp only [xnode, h]
     change ((((J.troX f).withIcg IndexCoverGather.impl).send nid _).1).1 = _
-    rw [foldl_rbcHandlePeek f nid, foldl_rbcHandleDeliver f nid]
+    rw [foldl_rbcHandleDeliver f nid]
     rfl
   · rw [h]
     change ((((J.troX f).withIcg IndexCoverGather.impl).send nid _).1).2 = _
-    rw [foldl_rbcHandlePeek f nid, foldl_rbcHandleDeliver f nid]
+    rw [foldl_rbcHandleDeliver f nid]
     rfl
 
 end TroSend
@@ -1195,17 +1166,9 @@ theorem send_effects {st : (J.troX f).icgM.State} {nid : ℕ} (hnid1 : nid ∈ p
         ((MvaImplWithRBC.bnode (J := (J.troX f).withIcg IndexCoverGather.impl)
           ((J.troX f).icgM.doSend nid st) nid).inputs.lookup (nid, instFrame r [])).isSome) := by
   set s := (J.troX f).icgM.node st nid with hs
-  obtain ⟨hs0, hacan, hamem, hbmem⟩ := rbc_requests f nid s.1.1
+  obtain ⟨hs1, hacan, hamem, hbmem⟩ := rbc_requests f nid s.1.1
+  set x1 := ((J.troX f).rbcBroadcast nid ((J.troX f).rbcActivate nid s.1.1).1).1 with hx1
   set P := ((J.troX f).withIcg IndexCoverGather.impl).sendPrep nid s with hP
-  set x1 := (MvaImplWithRBC.readyPairs P.2).foldl
-    (fun x o => (J.troX f).rbcHandlePeek nid o.1 o.2 x)
-    ((J.troX f).rbcBroadcast nid ((J.troX f).rbcActivate nid s.1.1).1).1 with hx1
-  have hs1 : SameT f s.1.1 x1 := by
-    have hpk := foldl_rbcHandlePeek_snd f nid (MvaImplWithRBC.readyPairs P.2)
-      ((J.troX f).rbcBroadcast nid ((J.troX f).rbcActivate nid s.1.1).1).1
-    unfold SameT at hs0 ⊢
-    rw [hpk]
-    exact hs0
   have hPeq : P = s.2.prepare nid ((J.troX f).rbcActivate nid s.1.1).2
       ((J.troX f).rbcBroadcast nid ((J.troX f).rbcActivate nid s.1.1).1).2 := rfl
   have hPact : P.1.activated = ((J.troX f).rbcActivate nid s.1.1).2 ++ s.2.activated := by

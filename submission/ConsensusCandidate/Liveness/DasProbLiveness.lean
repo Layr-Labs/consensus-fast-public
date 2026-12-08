@@ -300,7 +300,7 @@ theorem stage_round (hcore : coreSize = 2 * f + 1)
           · obtain rfl : ρ' = ρ := by omega
             exact hdone.reach RT hv3 hr2)
       c3 (phase_advance RT hfair)
-    have e : smallStep + 3 * (bigStep + smallStep) +
+    have e : lockDelay bigStep smallStep + (smallStep + 3 * (bigStep + smallStep)) +
         (smallStep + 3 * (bigStep + smallStep) + smallStep) + poDelay bigStep smallStep voteDelay +
         smallStep = rsDelay bigStep smallStep voteDelay := rfl
     rw [e] at c4
