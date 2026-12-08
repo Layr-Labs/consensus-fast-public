@@ -79,7 +79,7 @@ structure NodeInv (b : BrachaNode) : Prop where
   init : ∀ i v, b.inputs.lookup i = some v → .init i v ∈ b.sentMsgs
   echo : ∀ i ∈ b.echoed, ∃ v, .echo i v ∈ b.sentMsgs
   ready : ∀ i ∈ b.readied, ∃ v, .ready i v ∈ b.sentMsgs
-  output : ∀ i ∈ b.outputs, ∃ v, IsQuorum (b.readiers i v)
+  output : ∀ i ∈ b.outputs, ∃ v, b.DeliveryEvidence i v
 
 omit [ConsensusCommittee] in
 theorem readiers_mono {b b' : BrachaNode} (h : b.received ⊆ b'.received) (i : RbcId)
@@ -102,7 +102,9 @@ theorem NodeInv.receive {b : BrachaNode} (h : b.NodeInv) (src : ℕ) (m : Bracha
   ready := h.ready
   output i hi := by
     obtain ⟨v, hv⟩ := h.output i hi
-    exact ⟨v, is_quorum_superset hv (readiers_mono (List.subset_cons_self _ _) i v)⟩
+    refine ⟨v, hv.imp (fun hq => is_quorum_superset hq
+      (readiers_mono (List.subset_cons_self _ _) i v)) fun he k hk => ?_⟩
+    exact List.mem_cons_of_mem _ (he k hk)
 
 /-- One step of the first stages of sending (`prepare`): the node grows, keeps its received
 messages, keeps the messages to send, records the new messages to send as sent, and keeps its local
@@ -375,7 +377,7 @@ theorem collectOutputs_outputs {b : BrachaNode} {i : RbcId} {v : ByteString} {sr
       a.1.Grows (outputStep a x).1 ∧ (outputStep a x).1.received = a.1.received := by
     rintro a ⟨s, m⟩
     cases m with
-    | ready i' v' =>
+    | echo i' v' | ready i' v' =>
       simp only [outputStep]
       split_ifs
       · exact ⟨⟨fun _ h => h, fun _ h => h, fun _ h => h, fun _ h => h, fun _ h => h,
@@ -391,9 +393,9 @@ theorem collectOutputs_outputs {b : BrachaNode} {i : RbcId} {v : ByteString} {sr
   split_ifs with hc
   · exact List.mem_cons_self
   · have hrd : a.1.readiers i v = b.readiers i v := by simp only [readiers, harec]
-    simp only [CanOutput, hrd, not_and] at hc
+    simp only [CanOutput, not_and] at hc
     by_contra hn
-    exact hc ha hn hq
+    exact hc ha hn (.inl (hrd ▸ hq))
 
 end BrachaNode
 
@@ -760,17 +762,18 @@ theorem phase_echo (hfair : FairNetworkTrace J.withBracha m bigStep smallStep)
   rw [h1.2, Option.some.injEq] at h2
   rwa [h2.2] at hv'
 
-/-- Ready: if every honest node has echoed `v` in instance `i`, then every honest node sends
-`Ready(i, v)` within `bigStep + smallStep`. -/
-theorem phase_ready (hfair : FairNetworkTrace J.withBracha m bigStep smallStep)
-    (hsim : Always m SimOK) :
-    BoundedEventual m (fun s s'' => ∀ i v, Activated s i →
-      (∀ k, k ∈ participants → nodeIsByz k = false → .echo i v ∈ (bnode s k).sentMsgs) →
-      ∀ n, n ∈ participants → nodeIsByz n = false → .ready i v ∈ (bnode s'' n).sentMsgs)
-      (bigStep + smallStep) := by
-  refine bounded_eventual_imp hfair.sgt ?_
-    (bounded_eventual_with_always hfair.sgt hsim (round hfair))
-  rintro s s'' hval hreach ⟨-, ⟨sJ, hS⟩, hround⟩ i v hact hecho n hn1 hn2
+/-- The step of `phase_ready` from the round of `s` to `s''`. -/
+theorem ready_of_echo_round {s s'' : J.withBracha.State} (hval : J.withBracha.sem.ValidState s)
+    (hreach : J.withBracha.sem.Reachable s s'') {sJ : J.State} (hS : Sim s'' sJ)
+    (hround : ∀ n, n ∈ participants → nodeIsByz n = false →
+      ∃ t, J.withBracha.sem.Reachable s t ∧
+        J.withBracha.sem.Reachable (J.withBracha.doSend n t) s'' ∧
+        ∀ src, src ∈ participants → nodeIsByz src = false →
+          ∀ msg ∈ (bnode s src).sentMsgs, (src, msg) ∈ (bnode t n).received)
+    {i : RbcId} {v : ByteString} (hact : Activated s i)
+    (hecho : ∀ k, k ∈ participants → nodeIsByz k = false → .echo i v ∈ (bnode s k).sentMsgs)
+    (n : ℕ) (hn1 : n ∈ participants) (hn2 : nodeIsByz n = false) :
+    .ready i v ∈ (bnode s'' n).sentMsgs := by
   obtain ⟨t, hst, hts, hrecv⟩ := hround n hn1 hn2
   have hhon : ∀ k ∈ honestSet, k ∈ participants ∧ nodeIsByz k = false := fun k hk =>
     ⟨((honest_set_correct k).1 hk).1, (node_is_byz_false k).2 ((honest_set_correct k).1 hk).2⟩
@@ -799,6 +802,19 @@ theorem phase_ready (hfair : FairNetworkTrace J.withBracha m bigStep smallStep)
   simp only [BrachaNode.Justified] at hjk
   rwa [hjk.2.2 v' (he k hkq hkb)] at hv'
 
+/-- Ready: if every honest node has echoed `v` in instance `i`, then every honest node sends
+`Ready(i, v)` within `bigStep + smallStep`. -/
+theorem phase_ready (hfair : FairNetworkTrace J.withBracha m bigStep smallStep)
+    (hsim : Always m SimOK) :
+    BoundedEventual m (fun s s'' => ∀ i v, Activated s i →
+      (∀ k, k ∈ participants → nodeIsByz k = false → .echo i v ∈ (bnode s k).sentMsgs) →
+      ∀ n, n ∈ participants → nodeIsByz n = false → .ready i v ∈ (bnode s'' n).sentMsgs)
+      (bigStep + smallStep) := by
+  refine bounded_eventual_imp hfair.sgt ?_
+    (bounded_eventual_with_always hfair.sgt hsim (round hfair))
+  rintro s s'' hval hreach ⟨-, ⟨sJ, hS⟩, hround⟩ i v hact hecho n hn1 hn2
+  exact ready_of_echo_round hval hreach hS hround hact hecho n hn1 hn2
+
 /-- Amplification: if some honest node has output in instance `i`, then there is a value `v` such
 that every honest node sends `Ready(i, v)` within `bigStep + smallStep`. -/
 theorem phase_amplify (hfair : FairNetworkTrace J.withBracha m bigStep smallStep)
@@ -810,7 +826,11 @@ theorem phase_amplify (hfair : FairNetworkTrace J.withBracha m bigStep smallStep
   refine bounded_eventual_imp hfair.sgt ?_
     (bounded_eventual_with_always hfair.sgt hsim (round hfair))
   rintro s s'' hval hreach ⟨⟨sJ, hS⟩, ⟨sJ'', hS''⟩, hround⟩ i hact ⟨n0, hn0, hout⟩
-  obtain ⟨v, hq⟩ := ((wInv_of_valid hval).node n0).output i hout
+  obtain ⟨v, hq | hall⟩ := ((wInv_of_valid hval).node n0).output i hout
+  swap
+  · -- fast path: `Echo(i, v)` from every participant, so every honest node has echoed `v`
+    exact ⟨v, fun n hn1 hn2 => ready_of_echo_round hval hreach hS'' hround hact
+      (fun k hk1 hk2 => (hS.bracha.inv.recv n0 _ _ hn0 (hall k hk1)).2 hk2) n hn1 hn2⟩
   obtain ⟨wq, hwq, hsub, hhon⟩ := quorum_exists_honest_weak_quorum hq
   have hready : ∀ k ∈ wq, k ∈ participants ∧ nodeIsByz k = false ∧
       .ready i v ∈ (bnode s k).sentMsgs := by
