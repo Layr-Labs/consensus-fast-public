@@ -1937,7 +1937,7 @@ structure BootstrapNet (st : (Net f).State) : Prop where
     ∃ w, (src, w) ∈ (dnode f st n).fast.inMsgs
   supportRecv : ∀ n src l, l.length ≤ participants.length →
     (n, (src, dasPayload (encodeSupport l))) ∈ st.delivered →
-      ∀ e ∈ l, (src, e) ∈ (dnode f st n).fast.supMsgs
+      ∀ e ∈ l, (src, supEntry e) ∈ (dnode f st n).fast.supMsgs
 
 include RT in
 /-- Authenticated network delivery and the fast send handler maintain the bootstrap ledger. -/
@@ -2009,7 +2009,7 @@ theorem bootstrapNet_of_valid {st : (Net f).State} (hv : (Net f).sem.ValidState 
         · exact hold hd
       · exact hold hd
     · have hold : (n, (src, dasPayload (encodeSupport l))) ∈ st.delivered →
-          (src, e) ∈ (dnode f st' n).fast.supMsgs := fun h =>
+          (src, supEntry e) ∈ (dnode f st' n).fast.supMsgs := fun h =>
         (M n).2.2.1 (ih.supportRecv n src l hl h e he)
       rcases MvaImplWithRBC.step_cases hs with ⟨-, -, hdl⟩ | ⟨nid, msg, rfl⟩ | ⟨nid, -, rfl⟩
       · rw [hdl] at hd
@@ -2111,7 +2111,7 @@ theorem phase_bootstrap (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
         obtain ⟨l, hl, hs, v, hv⟩ := (bootstrapNet_of_valid RT hv3).supportSent n j hj
         have hm := (bootstrapNet_of_valid RT hvt).supportRecv n n l hl
           (hdel _ hs hn1 hn2) (j, v) hv
-        exact List.any_eq_true.2 ⟨(n, j, v), hm, by simp⟩
+        exact List.any_eq_true.2 ⟨(n, supEntry (j, v)), hm, by simp [supEntry]⟩
       have hs : (dnode f ((Net f).doSend n t) n).fast.vote ≠ none := by
         rw [dnode_doSend]
         apply Node.fastSend_vote_quorum

@@ -341,13 +341,70 @@ private theorem rbcHandleDeliver_dealSet (s : Node) (i : RbcId)
   change nodeAt f ((DasRound.impl f).setNode st actor ((nodeAt f st actor).markReturned)) nid = _
   rw [nodeAt_setNode]
 
-@[simp] private theorem nodeAt_doAsksActivate (st : (DasRound.impl f).State)
+private theorem nodeAt_doAsksActivate_eq (st : (DasRound.impl f).State)
     (actor nid : ℕ) :
-    nodeAt f ((DasRound.impl f).doAsksActivate actor st) nid = nodeAt f st nid := by
-  rw [TroImpl.doAsksActivate, TroImpl.doCall]
-  change nodeAt f ((DasRound.impl f).setNode st actor (nodeAt f st actor)) nid = _
-  rw [nodeAt_setNode]
-  split <;> simp_all
+    nodeAt f ((DasRound.impl f).doAsksActivate actor st) nid =
+      if nid = actor then
+        if (nodeAt f st actor).asksActSent then nodeAt f st actor
+        else { nodeAt f st actor with asksActSent := true }
+      else nodeAt f st nid := by
+  change (DasRound.impl f).node ((DasRound.impl f).doAsksActivate actor st) nid = _
+  rw [TroImpl.node_doAsksActivate]
+  by_cases h : nid = actor
+  · subst h
+    simp only [↓reduceIte]
+    change (if (nodeAt f st nid).asksActSent then (nodeAt f st nid, _)
+      else ({ nodeAt f st nid with asksActSent := true }, _)).1 = _
+    split_ifs <;> rfl
+  · simp only [h, ↓reduceIte]
+
+@[simp] private theorem nodeAt_doAsksActivate_validVotes (st : (DasRound.impl f).State)
+    (actor nid : ℕ) :
+    (nodeAt f ((DasRound.impl f).doAsksActivate actor st) nid).validVotes =
+      (nodeAt f st nid).validVotes := by
+  rw [nodeAt_doAsksActivate_eq]; split_ifs <;> subst_vars <;> rfl
+
+@[simp] private theorem nodeAt_doAsksActivate_proposal (st : (DasRound.impl f).State)
+    (actor nid : ℕ) :
+    (nodeAt f ((DasRound.impl f).doAsksActivate actor st) nid).proposal =
+      (nodeAt f st nid).proposal := by
+  rw [nodeAt_doAsksActivate_eq]; split_ifs <;> subst_vars <;> rfl
+
+@[simp] private theorem nodeAt_doAsksActivate_dealSet (st : (DasRound.impl f).State)
+    (actor nid : ℕ) :
+    (nodeAt f ((DasRound.impl f).doAsksActivate actor st) nid).dealSet =
+      (nodeAt f st nid).dealSet := by
+  rw [nodeAt_doAsksActivate_eq]; split_ifs <;> subst_vars <;> rfl
+
+@[simp] private theorem nodeAt_doAsksActivate_evalSet (st : (DasRound.impl f).State)
+    (actor nid : ℕ) :
+    (nodeAt f ((DasRound.impl f).doAsksActivate actor st) nid).evalSet =
+      (nodeAt f st nid).evalSet := by
+  rw [nodeAt_doAsksActivate_eq]; split_ifs <;> subst_vars <;> rfl
+
+@[simp] private theorem nodeAt_doAsksActivate_rbcOutputs (st : (DasRound.impl f).State)
+    (actor nid : ℕ) :
+    (nodeAt f ((DasRound.impl f).doAsksActivate actor st) nid).rbcOutputs =
+      (nodeAt f st nid).rbcOutputs := by
+  rw [nodeAt_doAsksActivate_eq]; split_ifs <;> subst_vars <;> rfl
+
+@[simp] private theorem nodeAt_doAsksActivate_icgOutput (st : (DasRound.impl f).State)
+    (actor nid : ℕ) :
+    (nodeAt f ((DasRound.impl f).doAsksActivate actor st) nid).icgOutput =
+      (nodeAt f st nid).icgOutput := by
+  rw [nodeAt_doAsksActivate_eq]; split_ifs <;> subst_vars <;> rfl
+
+@[simp] private theorem nodeAt_doAsksActivate_returned (st : (DasRound.impl f).State)
+    (actor nid : ℕ) :
+    (nodeAt f ((DasRound.impl f).doAsksActivate actor st) nid).returned =
+      (nodeAt f st nid).returned := by
+  rw [nodeAt_doAsksActivate_eq]; split_ifs <;> subst_vars <;> rfl
+
+@[simp] private theorem nodeAt_doAsksActivate_dealSent (st : (DasRound.impl f).State)
+    (actor nid : ℕ) :
+    (nodeAt f ((DasRound.impl f).doAsksActivate actor st) nid).dealSent =
+      (nodeAt f st nid).dealSent := by
+  rw [nodeAt_doAsksActivate_eq]; split_ifs <;> subst_vars <;> rfl
 
 @[simp] private theorem nodeAt_doLocalStep (st : (DasRound.impl f).State)
     (actor nid : ℕ) :
@@ -357,13 +414,73 @@ private theorem rbcHandleDeliver_dealSet (s : Node) (i : RbcId)
   rw [nodeAt_setNode]
   split <;> simp_all
 
-@[simp] private theorem nodeAt_doAsksDeal (st : (DasRound.impl f).State)
+private theorem nodeAt_doAsksDeal_eq (st : (DasRound.impl f).State)
     (actor nid : ℕ) :
-    nodeAt f ((DasRound.impl f).doAsksDeal actor st) nid = nodeAt f st nid := by
-  rw [TroImpl.doAsksDeal, TroImpl.doCall]
-  change nodeAt f ((DasRound.impl f).setNode st actor (nodeAt f st actor)) nid = _
-  rw [nodeAt_setNode]
-  split <;> simp_all
+    nodeAt f ((DasRound.impl f).doAsksDeal actor st) nid =
+      if nid = actor then
+        if (nodeAt f st actor).proposal.isSome && (nodeAt f st actor).asksActSent &&
+            !(nodeAt f st actor).dealSent then
+          { nodeAt f st actor with dealSent := true }
+        else nodeAt f st actor
+      else nodeAt f st nid := by
+  change (DasRound.impl f).node ((DasRound.impl f).doAsksDeal actor st) nid = _
+  rw [TroImpl.node_doAsksDeal]
+  by_cases h : nid = actor
+  · subst h
+    simp only [↓reduceIte]
+    change (if (nodeAt f st nid).proposal.isSome && (nodeAt f st nid).asksActSent &&
+        !(nodeAt f st nid).dealSent then ({ nodeAt f st nid with dealSent := true }, _)
+      else (nodeAt f st nid, _)).1 = _
+    split_ifs <;> rfl
+  · simp only [h, ↓reduceIte]
+
+@[simp] private theorem nodeAt_doAsksDeal_validVotes (st : (DasRound.impl f).State)
+    (actor nid : ℕ) :
+    (nodeAt f ((DasRound.impl f).doAsksDeal actor st) nid).validVotes =
+      (nodeAt f st nid).validVotes := by
+  rw [nodeAt_doAsksDeal_eq]; split_ifs <;> subst_vars <;> rfl
+
+@[simp] private theorem nodeAt_doAsksDeal_proposal (st : (DasRound.impl f).State)
+    (actor nid : ℕ) :
+    (nodeAt f ((DasRound.impl f).doAsksDeal actor st) nid).proposal =
+      (nodeAt f st nid).proposal := by
+  rw [nodeAt_doAsksDeal_eq]; split_ifs <;> subst_vars <;> rfl
+
+@[simp] private theorem nodeAt_doAsksDeal_dealSet (st : (DasRound.impl f).State)
+    (actor nid : ℕ) :
+    (nodeAt f ((DasRound.impl f).doAsksDeal actor st) nid).dealSet =
+      (nodeAt f st nid).dealSet := by
+  rw [nodeAt_doAsksDeal_eq]; split_ifs <;> subst_vars <;> rfl
+
+@[simp] private theorem nodeAt_doAsksDeal_evalSet (st : (DasRound.impl f).State)
+    (actor nid : ℕ) :
+    (nodeAt f ((DasRound.impl f).doAsksDeal actor st) nid).evalSet =
+      (nodeAt f st nid).evalSet := by
+  rw [nodeAt_doAsksDeal_eq]; split_ifs <;> subst_vars <;> rfl
+
+@[simp] private theorem nodeAt_doAsksDeal_rbcOutputs (st : (DasRound.impl f).State)
+    (actor nid : ℕ) :
+    (nodeAt f ((DasRound.impl f).doAsksDeal actor st) nid).rbcOutputs =
+      (nodeAt f st nid).rbcOutputs := by
+  rw [nodeAt_doAsksDeal_eq]; split_ifs <;> subst_vars <;> rfl
+
+@[simp] private theorem nodeAt_doAsksDeal_icgOutput (st : (DasRound.impl f).State)
+    (actor nid : ℕ) :
+    (nodeAt f ((DasRound.impl f).doAsksDeal actor st) nid).icgOutput =
+      (nodeAt f st nid).icgOutput := by
+  rw [nodeAt_doAsksDeal_eq]; split_ifs <;> subst_vars <;> rfl
+
+@[simp] private theorem nodeAt_doAsksDeal_returned (st : (DasRound.impl f).State)
+    (actor nid : ℕ) :
+    (nodeAt f ((DasRound.impl f).doAsksDeal actor st) nid).returned =
+      (nodeAt f st nid).returned := by
+  rw [nodeAt_doAsksDeal_eq]; split_ifs <;> subst_vars <;> rfl
+
+@[simp] private theorem nodeAt_doAsksDeal_asksActSent (st : (DasRound.impl f).State)
+    (actor nid : ℕ) :
+    (nodeAt f ((DasRound.impl f).doAsksDeal actor st) nid).asksActSent =
+      (nodeAt f st nid).asksActSent := by
+  rw [nodeAt_doAsksDeal_eq]; split_ifs <;> subst_vars <;> rfl
 
 @[simp] private theorem nodeAt_doAsksReconstruct (st : (DasRound.impl f).State)
     (actor nid : ℕ) :
@@ -459,7 +576,7 @@ private theorem local_stableView {st : (DasRound.impl f).State}
       icgVote =>
     simp only [List.mem_singleton] at he
     subst e
-    simp
+    simp [stableView]
   | @asksDelivDeal actor d =>
     simp only [List.mem_singleton] at he
     subst e
@@ -644,22 +761,16 @@ theorem das_round_node_asks_deal_set_correct {st : (DasRound.impl f).State}
       | @asksActivate actor =>
         rw [List.mem_singleton.1 he]
         intro nid nid'
-        rw [nodeAt_doAsksActivate]
-        change nid' ∈ (nodeAt f s0 nid).dealSet ↔
-          (nid, dealId nid') ∈
-            (s0.asks.activateAll actor (participants.map dealId)).delivDeals
-        rw [delivDeals_activateAll]
+        change nid' ∈ (nodeAt f ((DasRound.impl f).doAsksActivate actor s0) nid).dealSet ↔
+          (nid, dealId nid') ∈ (s0.asks.activateAll actor _).delivDeals
+        rw [nodeAt_doAsksActivate_dealSet, delivDeals_activateAll]
         exact ih nid nid'
       | @asksDeal actor =>
         rw [List.mem_singleton.1 he]
         intro nid nid'
-        rw [nodeAt_doAsksDeal]
-        change nid' ∈ (nodeAt f s0 nid).dealSet ↔
-          (nid, dealId nid') ∈
-            (s0.asks.dealAll actor
-              (if (nodeAt f s0 actor).proposal.isNone || Das.inNats actor (nodeAt f s0 actor).dealSet
-                then [] else [[]])).delivDeals
-        rw [delivDeals_dealAll]
+        change nid' ∈ (nodeAt f ((DasRound.impl f).doAsksDeal actor s0) nid).dealSet ↔
+          (nid, dealId nid') ∈ (s0.asks.dealAll actor _).delivDeals
+        rw [nodeAt_doAsksDeal_dealSet, delivDeals_dealAll]
         exact ih nid nid'
       | @asksReconstruct actor =>
         rw [List.mem_singleton.1 he]
@@ -882,14 +993,14 @@ theorem das_round_node_icg_output_correct {st : (DasRound.impl f).State}
         intro nid
         change (nodeAt f ((DasRound.impl f).doAsksActivate actor s0) nid).icgOutput =
           s0.icg.outputs.lookup nid
-        rw [nodeAt_doAsksActivate]
+        rw [nodeAt_doAsksActivate_icgOutput]
         exact ih nid
       | @asksDeal actor =>
         rw [List.mem_singleton.1 he]
         intro nid
         change (nodeAt f ((DasRound.impl f).doAsksDeal actor s0) nid).icgOutput =
           s0.icg.outputs.lookup nid
-        rw [nodeAt_doAsksDeal]
+        rw [nodeAt_doAsksDeal_icgOutput]
         exact ih nid
       | @asksReconstruct actor =>
         rw [List.mem_singleton.1 he]
@@ -1451,16 +1562,16 @@ theorem das_round_node_asks_eval_set_received {st : (DasRound.impl f).State}
       | @asksActivate actor =>
         rw [List.mem_singleton.1 he]
         intro nid dealer index
-        rw [nodeAt_doAsksActivate]
-        change _ ↔ _ ∈ (s0.asks.activateAll actor _).evalDelivs
-        rw [evalDelivs_activateAll]
+        change (nodeAt f ((DasRound.impl f).doAsksActivate actor s0) nid).evalSet.lookup
+            (dealer, index) ≠ none ↔ _ ∈ (s0.asks.activateAll actor _).evalDelivs
+        rw [nodeAt_doAsksActivate_evalSet, evalDelivs_activateAll]
         exact ih nid dealer index
       | @asksDeal actor =>
         rw [List.mem_singleton.1 he]
         intro nid dealer index
-        rw [nodeAt_doAsksDeal]
-        change _ ↔ _ ∈ (s0.asks.dealAll actor _).evalDelivs
-        rw [evalDelivs_dealAll]
+        change (nodeAt f ((DasRound.impl f).doAsksDeal actor s0) nid).evalSet.lookup
+            (dealer, index) ≠ none ↔ _ ∈ (s0.asks.dealAll actor _).evalDelivs
+        rw [nodeAt_doAsksDeal_evalSet, evalDelivs_dealAll]
         exact ih nid dealer index
       | @asksReconstruct actor =>
         rw [List.mem_singleton.1 he]
@@ -2330,4 +2441,291 @@ theorem das_round_icg_vote_inv {st : (DasRound.impl f).State}
         obtain ⟨e0, he0, rfl⟩ := List.mem_map.1 he
         cases h <;> rw [List.mem_singleton.1 he0] at hvote liftOld ⊢ <;>
           exact liftOld hvote
+
+@[simp] private theorem nodeAt_doAsksDelivDeal_asksActSent (st : (DasRound.impl f).State)
+    (actor : ℕ) (d : DealId) (nid : ℕ) :
+    (nodeAt f ((DasRound.impl f).doAsksDelivDeal actor d st) nid).asksActSent =
+      (nodeAt f st nid).asksActSent := by
+  by_cases hn : nid = actor
+  · subst nid
+    simp only [nodeAt, TroImpl.doAsksDelivDeal, TroImpl.updateNode, TroImpl.setNode,
+      TroImpl.node, Finmap.lookup_insert, Option.getD_some, DasRound.impl]
+    split <;> rfl
+  · simp [nodeAt, TroImpl.doAsksDelivDeal, TroImpl.updateNode, TroImpl.setNode,
+      TroImpl.node, Finmap.lookup_insert_of_ne _ hn]
+
+@[simp] private theorem nodeAt_doAsksDelivEval_asksActSent (st : (DasRound.impl f).State)
+    (actor : ℕ) (e : EvalId) (value nid : ℕ) :
+    (nodeAt f ((DasRound.impl f).doAsksDelivEval actor e value st) nid).asksActSent =
+      (nodeAt f st nid).asksActSent := by
+  by_cases hn : nid = actor
+  · subst nid
+    simp only [nodeAt, TroImpl.doAsksDelivEval, TroImpl.updateNode, TroImpl.setNode,
+      TroImpl.node, Finmap.lookup_insert, Option.getD_some, DasRound.impl, recvEval]
+    split
+    · cases Serialize.decodeNat e.2 with
+      | none => rfl
+      | some p =>
+        obtain ⟨index, rest⟩ := p
+        cases rest <;> rfl
+    · rfl
+  · simp [nodeAt, TroImpl.doAsksDelivEval, TroImpl.updateNode, TroImpl.setNode,
+      TroImpl.node, Finmap.lookup_insert_of_ne _ hn]
+
+@[simp] private theorem nodeAt_doRbcDeliver_asksActSent (st : (DasRound.impl f).State)
+    (actor : ℕ) (i : RbcId) (payload : ByteString) (nid : ℕ) :
+    (nodeAt f ((DasRound.impl f).doRbcDeliver actor i payload st) nid).asksActSent =
+      (nodeAt f st nid).asksActSent := by
+  by_cases hn : nid = actor
+  · subst nid
+    simp only [nodeAt, TroImpl.doRbcDeliver, TroImpl.updateNode, TroImpl.setNode,
+      TroImpl.node, Finmap.lookup_insert, Option.getD_some, DasRound.impl, recvRbcOutput]
+    split
+    · cases decodeRbcValue payload <;> rfl
+    · rfl
+  · simp [nodeAt, TroImpl.doRbcDeliver, TroImpl.updateNode, TroImpl.setNode,
+      TroImpl.node, Finmap.lookup_insert_of_ne _ hn]
+
+@[simp] private theorem nodeAt_doIcgOutput_asksActSent (st : (DasRound.impl f).State)
+    (actor : ℕ) (out : List ℕ) (nid : ℕ) :
+    (nodeAt f ((DasRound.impl f).doIcgOutput actor out st) nid).asksActSent =
+      (nodeAt f st nid).asksActSent := by
+  by_cases hn : nid = actor
+  · subst nid
+    simp [nodeAt, TroImpl.doIcgOutput, TroImpl.updateNode, TroImpl.setNode,
+      TroImpl.node, DasRound.impl, Node.recvIcg]
+  · simp [nodeAt, TroImpl.doIcgOutput, TroImpl.updateNode, TroImpl.setNode,
+      TroImpl.node, Finmap.lookup_insert_of_ne _ hn]
+
+theorem das_round_asksActSent_inv {st : (DasRound.impl f).State}
+    (hval : (DasRound.impl f).sem.ValidState st) (nid : ℕ) :
+    (nodeAt f st nid).asksActSent = true →
+      ∀ k ∈ participants, (nid, dealId k) ∈ st.asks.activations := by
+  induction hval with
+  | init =>
+    intro h
+    change (nodeAt f (DasRound.impl f).init nid).asksActSent = true at h
+    rw [nodeAt_init] at h
+    cases h
+  | @step s0 s1 hv hstep ih =>
+    intro h k hk
+    have hmono := asks_activation_mono ((DasRound.impl f).step_asks_reachable hstep)
+    cases hstep with
+    | @addValidVote actor v =>
+      exact hmono (ih (by by_cases hn : nid = actor <;> simpa [hn, Node.addValidVote] using h) k hk)
+    | @propose actor v =>
+      exact hmono (ih (by by_cases hn : nid = actor <;> simpa [hn, Node.propose] using h) k hk)
+    | @deliver actor out =>
+      exact hmono (ih (by by_cases hn : nid = actor <;> simpa [hn, Node.markReturned] using h) k hk)
+    | @ofLocal _ _ result loc he =>
+      cases loc with
+      | @asksActivate actor _ _ _ =>
+        rw [List.mem_singleton.1 he] at hmono h ⊢
+        by_cases hn : nid = actor
+        · subst nid
+          by_cases hs : (nodeAt f s0 actor).asksActSent = true
+          · exact hmono (ih hs k hk)
+          · change (actor, dealId k) ∈
+              (s0.asks.activateAll actor
+                ((DasRound.impl f).asksActivate actor (nodeAt f s0 actor)).2).activations
+            rw [AsksState.mem_activateAll]
+            refine .inl ⟨rfl, ?_⟩
+            change dealId k ∈ (if (nodeAt f s0 actor).asksActSent then (_, [])
+              else (_, participants.map dealId)).2
+            rw [ite_eq_right hs]
+            exact List.mem_map.2 ⟨k, hk, rfl⟩
+        · rw [nodeAt_doAsksActivate_eq, ite_eq_right hn] at h
+          exact hmono (ih h k hk)
+      | localStep | asksDeal | asksReconstruct | asksCallEval | asksDelivDeal | asksDelivEval |
+          rbcActivate | rbcBroadcast | rbcDeliver | icgVote | icgOutput =>
+        rw [List.mem_singleton.1 he] at hmono h ⊢
+        exact hmono (ih (by simpa using h) k hk)
+      | asksAdversary hA =>
+        obtain ⟨e0, -, rfl⟩ := List.mem_map.1 he
+        exact hmono (ih h k hk)
+      | rbcAdversary hR =>
+        obtain ⟨e0, -, rfl⟩ := List.mem_map.1 he
+        exact hmono (ih h k hk)
+      | icgAdversary hI =>
+        obtain ⟨e0, -, rfl⟩ := List.mem_map.1 he
+        exact hmono (ih h k hk)
+
+theorem das_round_asksActSent_of_act {st : (DasRound.impl f).State}
+    (hval : (DasRound.impl f).sem.ValidState st) (nid : ℕ) (d : DealId) :
+    (nid, d) ∈ st.asks.activations → (nodeAt f st nid).asksActSent = true := by
+  induction hval with
+  | init =>
+    intro h
+    change (nid, d) ∈ AsksState.init.activations at h
+    simpa [AsksState.init] using h
+  | @step s0 s1 hv hstep ih =>
+    intro h
+    cases hstep with
+    | @addValidVote actor v =>
+      by_cases hn : nid = actor <;> simpa [hn, Node.addValidVote] using ih h
+    | @propose actor v =>
+      by_cases hn : nid = actor <;> simpa [hn, Node.propose] using ih h
+    | @deliver actor out =>
+      by_cases hn : nid = actor <;> simpa [hn, Node.markReturned] using ih h
+    | @ofLocal _ _ result loc he =>
+      cases loc with
+      | @asksActivate actor =>
+        rw [List.mem_singleton.1 he] at h ⊢
+        change (nid, d) ∈ (s0.asks.activateAll actor _).activations at h
+        rw [AsksState.mem_activateAll] at h
+        rw [nodeAt_doAsksActivate_eq]
+        rcases h with ⟨rfl, _⟩ | hold
+        · simp only [↓reduceIte]
+          split_ifs with hs
+          · exact hs
+          · rfl
+        · split_ifs with hn hs
+          · exact hs
+          · rfl
+          · exact ih hold
+      | @asksDeal actor =>
+        rw [List.mem_singleton.1 he] at h ⊢
+        change (nid, d) ∈ (s0.asks.dealAll actor _).activations at h
+        rw [(AsksState.activations_dealAll _ _ _).1] at h
+        rw [nodeAt_doAsksDeal_asksActSent]
+        exact ih h
+      | @asksReconstruct actor =>
+        rw [List.mem_singleton.1 he] at h ⊢
+        change (nid, d) ∈ (s0.asks.reconstructAll actor _).activations at h
+        rw [(AsksState.activations_reconstructAll _ _ _).1] at h
+        rw [nodeAt_doAsksReconstruct]
+        exact ih h
+      | @asksCallEval actor =>
+        rw [List.mem_singleton.1 he] at h ⊢
+        change (nid, d) ∈ (s0.asks.callEvalAll actor _).activations at h
+        rw [AsksState.activations_callEvalAll] at h
+        rw [nodeAt_doAsksCallEval]
+        exact ih h
+      | localStep | asksDelivDeal | asksDelivEval | rbcActivate | rbcBroadcast | rbcDeliver |
+          icgVote | icgOutput =>
+        rw [List.mem_singleton.1 he] at h ⊢
+        simpa using ih h
+      | asksAdversary hA =>
+        obtain ⟨e0, he0, rfl⟩ := List.mem_map.1 he
+        cases hA with
+        | dealByz => rw [List.mem_singleton.1 he0] at h; exact ih h
+        | reconsByz => rw [List.mem_singleton.1 he0] at h; exact ih h
+        | reveal =>
+          obtain ⟨v, -, rfl⟩ := List.mem_map.1 he0
+          exact ih h
+      | rbcAdversary hR =>
+        obtain ⟨e0, -, rfl⟩ := List.mem_map.1 he
+        exact ih h
+      | icgAdversary hI =>
+        obtain ⟨e0, -, rfl⟩ := List.mem_map.1 he
+        exact ih h
+
+theorem das_round_dealSent_inv {st : (DasRound.impl f).State}
+    (hval : (DasRound.impl f).sem.ValidState st) (nid : ℕ) :
+    (nodeAt f st nid).dealSent = true → dealId nid ∈ st.asks.deals := by
+  induction hval with
+  | init =>
+    intro h
+    change (nodeAt f (DasRound.impl f).init nid).dealSent = true at h
+    rw [nodeAt_init] at h
+    cases h
+  | @step s0 s1 hv hstep ih =>
+    intro h
+    have hmono := asks_deal_mono ((DasRound.impl f).step_asks_reachable hstep)
+    cases hstep with
+    | @addValidVote actor v =>
+      exact hmono (ih (by by_cases hn : nid = actor <;> simpa [hn, Node.addValidVote] using h))
+    | @propose actor v =>
+      exact hmono (ih (by by_cases hn : nid = actor <;> simpa [hn, Node.propose] using h))
+    | @deliver actor out =>
+      exact hmono (ih (by by_cases hn : nid = actor <;> simpa [hn, Node.markReturned] using h))
+    | @ofLocal _ _ result loc he =>
+      cases loc with
+      | @asksDeal actor _ hpart _ =>
+        rw [List.mem_singleton.1 he] at hmono h ⊢
+        rw [nodeAt_doAsksDeal_eq] at h
+        by_cases hn : nid = actor
+        · subst nid
+          simp only [↓reduceIte] at h
+          by_cases hd : (nodeAt f s0 actor).dealSent = true
+          · exact hmono (ih hd)
+          · split_ifs at h with hcond
+            · have hact : (nodeAt f s0 actor).asksActSent = true := by
+                simp only [Bool.and_eq_true, Bool.not_eq_true'] at hcond
+                exact hcond.1.2
+              have ha := das_round_asksActSent_inv f hv actor hact actor hpart
+              change dealId actor ∈
+                (s0.asks.dealAll actor
+                  ((DasRound.impl f).asksDeal actor (nodeAt f s0 actor)).2).deals
+              simp only [DasRound.impl, hcond, ↓reduceIte, AsksState.dealAll, List.foldl_cons,
+                List.foldl_nil, dealId] at ha ⊢
+              by_cases hmem : (actor, ([] : ByteString)) ∈ s0.asks.deals
+              · rw [ite_eq_right (by intro hc; exact hc.2 hmem)]
+                exact hmem
+              · rw [ite_eq_left ⟨ha, hmem⟩]
+                exact List.mem_cons_self
+            · exact absurd h hd
+        · rw [ite_eq_right hn] at h
+          exact hmono (ih h)
+      | @asksDelivDeal actor d =>
+        rw [List.mem_singleton.1 he] at hmono h ⊢
+        apply hmono (ih _)
+        by_cases hn : nid = actor
+        · subst nid
+          simp only [nodeAt, TroImpl.doAsksDelivDeal, TroImpl.updateNode, TroImpl.setNode,
+            TroImpl.node, Finmap.lookup_insert, Option.getD_some, DasRound.impl] at h
+          split at h <;> exact h
+        · simpa [nodeAt, TroImpl.doAsksDelivDeal, TroImpl.updateNode, TroImpl.setNode,
+            TroImpl.node, Finmap.lookup_insert_of_ne _ hn] using h
+      | @asksDelivEval actor e value =>
+        rw [List.mem_singleton.1 he] at hmono h ⊢
+        apply hmono (ih _)
+        by_cases hn : nid = actor
+        · subst nid
+          simp only [nodeAt, TroImpl.doAsksDelivEval, TroImpl.updateNode, TroImpl.setNode,
+            TroImpl.node, Finmap.lookup_insert, Option.getD_some, DasRound.impl, recvEval] at h
+          split at h
+          · cases hd : Serialize.decodeNat e.2 with
+            | none => rw [hd] at h; exact h
+            | some p =>
+              obtain ⟨index, rest⟩ := p
+              cases hr : rest <;> rw [hd, hr] at h <;> exact h
+          · exact h
+        · simpa [nodeAt, TroImpl.doAsksDelivEval, TroImpl.updateNode, TroImpl.setNode,
+            TroImpl.node, Finmap.lookup_insert_of_ne _ hn] using h
+      | @rbcDeliver actor i payload =>
+        rw [List.mem_singleton.1 he] at hmono h ⊢
+        apply hmono (ih _)
+        by_cases hn : nid = actor
+        · subst nid
+          simp only [nodeAt, TroImpl.doRbcDeliver, TroImpl.updateNode, TroImpl.setNode,
+            TroImpl.node, Finmap.lookup_insert, Option.getD_some, DasRound.impl, recvRbcOutput] at h
+          split at h
+          · cases hd : decodeRbcValue payload <;> rw [hd] at h <;> exact h
+          · exact h
+        · simpa [nodeAt, TroImpl.doRbcDeliver, TroImpl.updateNode, TroImpl.setNode,
+            TroImpl.node, Finmap.lookup_insert_of_ne _ hn] using h
+      | @icgOutput _ _ actor out =>
+        rw [List.mem_singleton.1 he] at hmono h ⊢
+        apply hmono (ih _)
+        by_cases hn : nid = actor
+        · subst nid
+          simpa [nodeAt, TroImpl.doIcgOutput, TroImpl.updateNode, TroImpl.setNode,
+            TroImpl.node, DasRound.impl, Node.recvIcg] using h
+        · simpa [nodeAt, TroImpl.doIcgOutput, TroImpl.updateNode, TroImpl.setNode,
+            TroImpl.node, Finmap.lookup_insert_of_ne _ hn] using h
+      | localStep | asksActivate | asksReconstruct | asksCallEval | rbcActivate | rbcBroadcast |
+          icgVote =>
+        rw [List.mem_singleton.1 he] at hmono h ⊢
+        exact hmono (ih (by simpa using h))
+      | asksAdversary hA =>
+        obtain ⟨e0, -, rfl⟩ := List.mem_map.1 he
+        exact hmono (ih h)
+      | rbcAdversary hR =>
+        obtain ⟨e0, -, rfl⟩ := List.mem_map.1 he
+        exact hmono (ih h)
+      | icgAdversary hI =>
+        obtain ⟨e0, -, rfl⟩ := List.mem_map.1 he
+        exact hmono (ih h)
+
 end DasRound

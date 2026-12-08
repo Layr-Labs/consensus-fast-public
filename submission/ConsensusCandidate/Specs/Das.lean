@@ -298,12 +298,18 @@ structure Group where
   /-- The first state received from each node, as `(sender, state)`. -/
   stateMsgs : List (ℕ × Option Ballot)
 
+/-- Compact 2-byte FNV-1a tag of a byte string, carried by the support messages of the fast choice
+instead of the supported value. -/
+def hashTag (bs : ByteString) : UInt8 × UInt8 :=
+  let h : UInt32 := bs.foldl (fun acc b => (acc ^^^ b.toUInt32) * 16777619) 2166136261
+  (h.toUInt8, (h >>> 8).toUInt8)
+
 /-- The state of the fast choice of round `0`. -/
 structure Fast where
   /-- The first input received from each node, as `(sender, value)`. -/
   inMsgs : List (ℕ × ConsensusVal)
-  /-- The support messages received, as `(sender, (proposer, value))`. -/
-  supMsgs : List (ℕ × ℕ × ConsensusVal)
+  /-- The support messages received, as `(sender, (proposer, hashTag of the value))`. -/
+  supMsgs : List (ℕ × ℕ × UInt8 × UInt8)
   /-- Whether the node has sent its input. -/
   inSent : Bool
   /-- The proposers whose input the node has supported. -/
@@ -1281,28 +1287,26 @@ theorem decodeActivated_encodeActivated (r : ℕ) : decodeActivated (encodeActiv
 /-- The payload carrying the sender's input. -/
 def encodeInput (v : ConsensusVal) : ByteString := 0 :: 1 :: ConsensusValSerial.encode v
 
-/-- The inputs `l`, as `(proposer, value)`, one after the other. -/
+/-- The support entry of the input `m`: its proposer and the `hashTag` of its value. -/
+def supEntry (m : ℕ × ConsensusVal) : ℕ × UInt8 × UInt8 :=
+  (m.1, hashTag (ConsensusValSerial.encode m.2))
+
+/-- The inputs `l`, as `(proposer, 2-byte hashTag of the value)`, one after the other. -/
 def encodeInputs (l : List (ℕ × ConsensusVal)) : ByteString :=
   l.flatMap fun m =>
-    let e := ConsensusValSerial.encode m.2
-    encodeNat m.1 ++ (encodeNat e.length ++ e)
+    let t := hashTag (ConsensusValSerial.encode m.2)
+    encodeNat m.1 ++ [t.1, t.2]
 
 /-- The payload supporting the inputs `l`. -/
 def encodeSupport (l : List (ℕ × ConsensusVal)) : ByteString := 0 :: 2 :: encodeInputs l
 
-/-- Parse at most `k` inputs. -/
-def decodeInputs : ℕ → ByteString → List (ℕ × ConsensusVal)
+/-- Parse at most `k` support entries `(proposer, hashTag)`. -/
+def decodeInputs : ℕ → ByteString → List (ℕ × UInt8 × UInt8)
   | 0, _ => []
   | k + 1, p =>
     match decodeNat p with
-    | some (j, p') =>
-      match decodeNat p' with
-      | some (len, p'') =>
-        match ConsensusValSerial.decode (p''.take len) with
-        | some v => (j, v) :: decodeInputs k (p''.drop len)
-        | none => []
-      | none => []
-    | none => []
+    | some (j, h1 :: h2 :: p') => (j, h1, h2) :: decodeInputs k p'
+    | _ => []
 
 /-- The payload carrying the vote `o`. -/
 def encodeVote : Option ConsensusVal → ByteString
@@ -1379,8 +1383,8 @@ def Lock.recv (src : ℕ) (p : ByteString) (L : Lock) : Lock :=
 def Fast.recvInput (src : ℕ) (v : ConsensusVal) (F : Fast) : Fast :=
   if inNats src (F.inMsgs.map Prod.fst) then F else { F with inMsgs := F.inMsgs ++ [(src, v)] }
 
-/-- Record the support of `src` for the inputs `l`. -/
-def Fast.recvSupport (src : ℕ) (l : List (ℕ × ConsensusVal)) (F : Fast) : Fast :=
+/-- Record the support of `src` for the hashed inputs `l`. -/
+def Fast.recvSupport (src : ℕ) (l : List (ℕ × UInt8 × UInt8)) (F : Fast) : Fast :=
   { F with supMsgs := l.map (fun m => (src, m)) ++ F.supMsgs }
 
 /-- Record the vote of `src`, unless one is recorded already. -/
@@ -1420,9 +1424,9 @@ def isValid (votes : List ConsensusVal) (v : ConsensusVal) : Bool :=
 
 /-- The participants supporting the input `v` of `j`. -/
 def Fast.supporters (j : ℕ) (v : ConsensusVal) (F : Fast) : List ℕ :=
-  let e := ConsensusValSerial.encode v
+  let t := hashTag (ConsensusValSerial.encode v)
   participants.filter fun n => F.supMsgs.any fun m =>
-    decide (m.1 = n) && decide (m.2.1 = j) && bytesEqual (ConsensusValSerial.encode m.2.2) e
+    decide (m.1 = n) && decide (m.2.1 = j) && decide (m.2.2 = t)
 
 /-- The inputs supported by a quorum and valid at the node, with the number of supporters. -/
 def Fast.cands (votes : List ConsensusVal) (F : Fast) : List (ℕ × ConsensusVal × ℕ) :=

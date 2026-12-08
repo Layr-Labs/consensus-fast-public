@@ -8,9 +8,9 @@ namespace Das
 
 variable [ConsensusInputConfig] [ConsensusValSerial]
 
-/-- Encoding a bounded list of inputs is decoded without truncation. -/
+/-- Encoding a bounded list of inputs is decoded without truncation, as their support entries. -/
 theorem decodeInputs_encodeInputs (k : ℕ) (l : List (ℕ × ConsensusVal))
-    (hl : l.length ≤ k) : decodeInputs k (encodeInputs l) = l := by
+    (hl : l.length ≤ k) : decodeInputs k (encodeInputs l) = l.map supEntry := by
   induction l generalizing k with
   | nil => cases k <;> simp [encodeInputs, decodeInputs, Serialize.decodeNat]
   | cons m l ih =>
@@ -18,9 +18,14 @@ theorem decodeInputs_encodeInputs (k : ℕ) (l : List (ℕ × ConsensusVal))
     | zero => simp at hl
     | succ k =>
       have hlen : l.length ≤ k := by simpa using hl
-      simpa only [encodeInputs, List.flatMap_cons, List.append_assoc,
-        decodeInputs, Serialize.decodeNat_encodeNat, List.take_left, List.drop_left,
-        ConsensusValSerial.decode_encode] using congrArg (List.cons m) (ih k hlen)
+      have e : encodeInputs (m :: l) = Serialize.encodeNat m.1 ++
+          ((hashTag (ConsensusValSerial.encode m.2)).1 ::
+            (hashTag (ConsensusValSerial.encode m.2)).2 :: encodeInputs l) := by
+        simp [encodeInputs]
+      rw [e]
+      simp only [decodeInputs, Serialize.decodeNat_encodeNat]
+      rw [ih k hlen]
+      rfl
 
 namespace Fast
 
@@ -260,11 +265,11 @@ theorem handleMsg_input (s : Node) (src : ℕ) (v : ConsensusVal) :
 /-- A support message whose length is within the public decoder bound is recorded in full. -/
 theorem handleMsg_support (s : Node) (src : ℕ) (l : List (ℕ × ConsensusVal))
     (hl : l.length ≤ participants.length) :
-    ∀ e ∈ l, (src, e) ∈ (s.handleMsg (src, encodeSupport l)).fast.supMsgs := by
+    ∀ e ∈ l, (src, supEntry e) ∈ (s.handleMsg (src, encodeSupport l)).fast.supMsgs := by
   intro e he
   simp only [handleMsg, decodeActivated_encodeSupport]
   simp only [Fast.recv, encodeSupport, decodeInputs_encodeInputs _ _ hl, Fast.recvSupport]
-  exact List.mem_append_left _ (List.mem_map.2 ⟨e, he, rfl⟩)
+  exact List.mem_append_left _ (List.mem_map.2 ⟨supEntry e, List.mem_map.2 ⟨e, he, rfl⟩, rfl⟩)
 
 /-- The extra bootstrap fields of a fast send. -/
 theorem fastSend_bootstrap_fields (nid : ℕ) (s : Node) :

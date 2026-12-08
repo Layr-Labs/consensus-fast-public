@@ -74,6 +74,8 @@ structure Node where
   rbcOutputs : Finmap fun _ : ℕ => ConsensusVal × List ℕ
   icgOutput : Option (List ℕ)
   returned : Bool
+  asksActSent : Bool
+  dealSent : Bool
 
 section Enc
 
@@ -121,7 +123,7 @@ end Enc
 
 namespace Node
 
-def init : Node := ⟨[], none, [], ∅, ∅, none, false⟩
+def init : Node := ⟨[], none, [], ∅, ∅, none, false, false, false⟩
 
 variable [ConsensusValSerial] in
 /-- Add `v` to the valid votes unless it is there already. The TRO layer hands every vote of a
@@ -279,9 +281,12 @@ that its steps read the committee from the instance argument instead of rebuildi
     addValidVote := fun _ v s => s.addValidVote v
     propose := fun _ v s => s.propose v
     localStep := fun _ s => s
-    asksActivate := fun _ s => (s, participants.map dealId)
-    asksDeal := fun nid s =>
-      (s, if s.proposal.isNone || Das.inNats nid s.dealSet then [] else [[]])
+    asksActivate := fun _ s =>
+      if s.asksActSent then (s, [])
+      else ({ s with asksActSent := true }, participants.map dealId)
+    asksDeal := fun _ s =>
+      if s.proposal.isSome && s.asksActSent && !s.dealSent then ({ s with dealSent := true }, [[]])
+      else (s, [])
     asksReconstruct := fun _ s =>
       (s, if s.icgOutput.isSome then
         (s.dealSet.filter fun d => !(participants.any fun j => (s.evalSet.lookup (d, j)).isSome)).map
