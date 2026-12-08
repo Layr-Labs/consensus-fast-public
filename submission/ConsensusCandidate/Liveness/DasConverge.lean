@@ -694,7 +694,7 @@ theorem step_actMsgs_mono {st st' : (impl f).State} (hstep : (impl f).sem.step s
   | stutter hn | rbcActivate _ _ hn | rbcBroadcast _ _ hn | rbcByz _ _ _ hn
   | troActivate _ _ hn | troVote _ _ hn | troPropose _ _ hn | troAdversary _ hn =>
     rw [hn]
-  | @act m _ _ _ _ _ _ hn hn' _ _ hsub =>
+  | @act m _ _ _ _ _ hn hn' _ _ hsub =>
     by_cases e : n = m
     · subst e
       rw [hn]
@@ -740,7 +740,7 @@ theorem das_troOutputs_lt {st : (impl f).State} (hval : (impl f).sem.ValidState 
     | troActivate _ _ hn | troVote _ _ hn | troPropose _ _ hn | troAdversary _ hn =>
       rw [hn] at h ⊢
       exact ih r h
-    | @act m _ _ _ _ _ _ hn hn' _ _ =>
+    | @act m _ _ _ _ _ hn hn' _ _ =>
       by_cases e : n = m
       · subst e
         rw [hn] at h ⊢
@@ -838,7 +838,7 @@ theorem das_tro_act_round {st : (impl f).State} (hval : (impl f).sem.ValidState 
     have key : (n, r) ∈ st.2.activations ∨ r ≤ ((impl f).node st' n).actRound := by
       cases step_cases hstep with
       | stutter _ _ ht | addValidVote _ _ _ _ _ _ ht | propose _ _ _ _ _ _ ht
-      | decide _ _ _ _ _ ht | act _ _ _ _ _ _ _ _ _ ht | @«return» _ _ _ _ _ _ _ _ ht
+      | decide _ _ _ _ _ ht | act _ _ _ _ _ _ _ _ ht | @«return» _ _ _ _ _ _ _ _ ht
       | rbcActivate _ _ _ _ ht | rbcBroadcast _ _ _ _ ht | rbcDeliver _ _ _ _ _ _ _ ht
       | rbcByz _ _ _ _ _ ht =>
         rw [ht] at h
@@ -922,13 +922,113 @@ theorem das_tro_vote_rbc1 {st : (impl f).State} (hval : (impl f).sem.ValidState 
       | succ r => exact hpre.2.1
 
 omit [ConsensusAssump] in
+/-- The messages of `J`: a send by an honest node broadcasts `<Activated, r>` for the newly
+activated rounds, and byzantine nodes send anything. -/
+theorem step_sent {st st' : (impl f).State} (h : (impl f).sem.step st st') :
+    ∀ msg ∈ st'.1.1.sent, msg ∈ st.1.1.sent ∨ nodeIsByz msg.1 = true ∨
+      ∃ r ∈ ((impl f).node st msg.1).activate.2, msg.2 = encodeActivated r ∧
+        (impl f).node st' msg.1 = ((impl f).node st msg.1).activate.1 := by
+  intro msg hm
+  cases h with
+  | addValidVote | propose | «return» => exact .inl hm
+  | ofLocal h he =>
+    cases h with
+    | base h =>
+      obtain ⟨e0, he0, rfl⟩ := List.mem_map.1 he
+      cases h with
+      | base h =>
+        obtain ⟨e1, he1, rfl⟩ := List.mem_map.1 he0
+        cases h with
+        | localStep =>
+          obtain ⟨e2, -, rfl⟩ := List.mem_map.1 he1
+          exact .inl hm
+        | asksAdversary =>
+          obtain ⟨e2, -, rfl⟩ := List.mem_map.1 he1
+          exact .inl hm
+        | @send nid _ h1 h2 =>
+          rw [List.mem_singleton.1 he1] at hm
+          change msg ∈ ((impl f).send nid ((impl f).node st nid)).2.map (nid, ·) ++ st.1.1.sent
+            at hm
+          rcases List.mem_append.1 hm with hm | hm
+          · obtain ⟨p, hp, rfl⟩ := List.mem_map.1 hm
+            obtain ⟨r, hr, rfl⟩ := List.mem_map.1 hp
+            refine .inr (.inr ⟨r, hr, rfl, ?_⟩)
+            rw [List.mem_singleton.1 he1]
+            change (impl f).base.node ((impl f).base.doSend nid st.1.1) nid = _
+            rw [MvaImpl.node_doSend, ite_eq_left rfl]
+            rfl
+          · exact .inl hm
+        | @byzSend nid _ _ h1 h2 =>
+          rw [List.mem_singleton.1 he1] at hm
+          rcases List.mem_cons.1 hm with rfl | hm
+          · exact .inr (.inl h2)
+          · exact .inl hm
+        | _ => rw [List.mem_singleton.1 he1] at hm; exact .inl hm
+      | rbcAdversary h =>
+        cases h with
+        | broadcastByz =>
+          obtain ⟨e1, he1, rfl⟩ := List.mem_map.1 he0
+          rw [List.mem_singleton.1 he1] at hm
+          exact .inl hm
+      | _ => rw [List.mem_singleton.1 he0] at hm; exact .inl hm
+    | troAdversary h =>
+      cases h with
+      | inst h =>
+        obtain ⟨e1, he1, rfl⟩ := List.mem_map.1 he
+        obtain ⟨e2, -, rfl⟩ := List.mem_map.1 he1
+        exact .inl hm
+    | _ => rw [List.mem_singleton.1 he] at hm; exact .inl hm
+
+omit [ConsensusAssump] in
+theorem step_sent_mono {st st' : (impl f).State} (h : (impl f).sem.step st st') :
+    st.1.1.sent ⊆ st'.1.1.sent := by
+  intro msg hm
+  cases h with
+  | addValidVote | propose | «return» => exact hm
+  | ofLocal h he =>
+    cases h with
+    | base h =>
+      obtain ⟨e0, he0, rfl⟩ := List.mem_map.1 he
+      cases h with
+      | base h =>
+        obtain ⟨e1, he1, rfl⟩ := List.mem_map.1 he0
+        cases h with
+        | localStep =>
+          obtain ⟨e2, -, rfl⟩ := List.mem_map.1 he1
+          exact hm
+        | asksAdversary =>
+          obtain ⟨e2, -, rfl⟩ := List.mem_map.1 he1
+          exact hm
+        | @send nid _ h1 h2 =>
+          rw [List.mem_singleton.1 he1]
+          exact List.mem_append_right _ hm
+        | @byzSend nid _ _ h1 h2 =>
+          rw [List.mem_singleton.1 he1]
+          exact List.mem_cons_of_mem _ hm
+        | _ => rw [List.mem_singleton.1 he1]; exact hm
+      | rbcAdversary h =>
+        cases h with
+        | broadcastByz =>
+          obtain ⟨e1, he1, rfl⟩ := List.mem_map.1 he0
+          rw [List.mem_singleton.1 he1]
+          exact hm
+      | _ => rw [List.mem_singleton.1 he0]; exact hm
+    | troAdversary h =>
+      cases h with
+      | inst h =>
+        obtain ⟨e1, he1, rfl⟩ := List.mem_map.1 he
+        obtain ⟨e2, -, rfl⟩ := List.mem_map.1 he1
+        exact hm
+    | _ => rw [List.mem_singleton.1 he]; exact hm
+
+omit [ConsensusAssump] in
 theorem step_troMaxRound_mono {st st' : (impl f).State} (hstep : (impl f).sem.step st st')
     (n : ℕ) : ((impl f).node st n).troMaxRound ≤ ((impl f).node st' n).troMaxRound := by
   cases step_cases hstep with
   | stutter hn | rbcActivate _ _ hn | rbcBroadcast _ _ hn | rbcByz _ _ _ hn
   | troActivate _ _ hn | troVote _ _ hn | troPropose _ _ hn | troAdversary _ hn =>
     rw [hn]
-  | @act m _ _ _ _ _ _ hn hn' _ _ =>
+  | @act m _ _ _ _ _ hn hn' _ _ =>
     by_cases e : n = m
     · subst e
       rw [hn]
@@ -970,7 +1070,7 @@ theorem step_actRound_cases {st st' : (impl f).State} (hstep : (impl f).sem.step
   | troActivate _ _ hn | troVote _ _ hn | troPropose _ _ hn | troAdversary _ hn =>
     rw [hn]
     exact .inl rfl
-  | @act m a _ _ h1 _ _ hn hn' _ _ _ _ ha =>
+  | @act m a _ h1 _ _ hn hn' _ _ _ _ ha =>
     by_cases e : n = m
     · subst e
       rw [hn]
@@ -1005,7 +1105,7 @@ theorem step_tro_cases {st st' : (impl f).State} (hstep : (impl f).sem.step st s
   | troActivate _ _ hn | troVote _ _ hn | troPropose _ _ hn | troAdversary _ hn =>
     rw [hn]
     exact .inl ⟨rfl, rfl⟩
-  | @act m _ _ _ _ _ _ hn hn' _ _ =>
+  | @act m _ _ _ _ _ hn hn' _ _ =>
     by_cases e : n = m
     · subst e
       rw [hn]
@@ -1044,10 +1144,10 @@ theorem step_actMsgs_cases {st st' : (impl f).State} (hstep : (impl f).sem.step 
   | troActivate _ _ hn | troVote _ _ hn | troPropose _ _ hn | troAdversary _ hn =>
     rw [hn]
     exact .inl (List.Subset.refl _)
-  | @act m _ _ _ _ _ _ hn hn' _ _ _ hms =>
+  | @act m _ _ _ _ _ hn hn' _ _ _ hms =>
     by_cases e : n = m
     · subst e
-      rcases hms with ⟨hms, -⟩ | ⟨msg, hm, hmsg⟩
+      rcases hms with hms | ⟨msg, hm, hmsg⟩
       · rw [hn, hms]
         exact .inl (List.Subset.refl _)
       · exact .inr ⟨msg, hm, hmsg⟩
@@ -1095,7 +1195,7 @@ theorem Node.activate_mem_le {s : Node} {r : ℕ} (h : r ∈ s.activate.2) :
     omega
   · cases h
 
-omit [ConsensusAssump] [ConsensusParticipant] [ConsensusCommittee]
+omit [ConsensusAssump] [ConsensusValSerial] [ConsensusParticipant] [ConsensusCommittee]
   [ConsensusNodeAssump] [AsksConfig] [TroConfig] in
 theorem Node.handleMsg_actMsgs_mem {s : Node} {msg : Message} {ρ src : ℕ}
     (h : (ρ, src) ∈ (s.handleMsg msg).actMsgs) :
@@ -1135,7 +1235,7 @@ theorem das_netInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : N
     have hact := fun n => step_actRound_mono hstep n
     have htm := fun n => step_troMaxRound_mono hstep n
     refine ⟨fun msg hm hh ρ hρ => ?_, fun n ρ src h => ?_, fun n hn => ?_, fun n => ?_⟩
-    · rcases step_sent hstep msg hm with hm | hb | ⟨r, hr, he, hn'⟩ | ⟨v, -, he⟩ | ⟨j, v, he⟩
+    · rcases step_sent hstep msg hm with hm | hb | ⟨r, hr, he, hn'⟩
       · exact le_trans (ih.sent msg hm hh ρ hρ) (hact _)
       · rw [hh] at hb
         cases hb
@@ -1143,10 +1243,6 @@ theorem das_netInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : N
         subst hρ
         rw [hn']
         exact Node.activate_mem_le hr
-      · rw [he, decodeActivated_encodeInput] at hρ
-        cases hρ
-      · rw [he, decodeActivated_encodeSupport] at hρ
-        cases hρ
     · rcases step_actMsgs_cases hstep n with hs | ⟨msg, hm, hn'⟩
       · obtain ⟨p, hp, hd⟩ := ih.recv n ρ src (hs h)
         exact ⟨p, hsm hp, hd⟩
@@ -1208,7 +1304,7 @@ theorem das_rbc_act_participant {st : (impl f).State} (hval : (impl f).sem.Valid
   | step _ hstep ih =>
     cases step_cases hstep with
     | stutter _ hr | addValidVote _ _ _ _ _ hr | propose _ _ _ _ _ hr | decide _ _ _ _ hr
-    | act _ _ _ _ _ _ _ _ hr | troActivate _ _ _ hr
+    | act _ _ _ _ _ _ _ hr | troActivate _ _ _ hr
     | troVote _ _ _ hr | troPropose _ _ _ hr | troDeliver _ _ _ _ _ _ _ hr | troAdversary _ _ hr =>
       rw [hr] at h
       exact ih h
@@ -1294,7 +1390,7 @@ theorem das_returned_mono {st st' : (impl f).State} (hr : (impl f).sem.Reachable
     | troActivate _ _ hn | troVote _ _ hn | troPropose _ _ hn | troAdversary _ hn =>
       rw [hn]
       exact ih
-    | @act m _ _ _ _ _ _ hn hn' _ _ =>
+    | @act m _ _ _ _ _ hn hn' _ _ =>
       by_cases e : n = m
       · subst e
         rw [hn]

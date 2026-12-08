@@ -267,19 +267,6 @@ inductive Decision
   | committed (x : ConsensusVal)
   deriving DecidableEq
 
-/-- The state of the fast choice of round `0`. -/
-structure Fast where
-  /-- The first input received from each node, as `(sender, value)`. -/
-  inMsgs : List (ℕ × ConsensusVal)
-  /-- The support messages received, as `(sender, (proposer, value))`. -/
-  supMsgs : List (ℕ × ℕ × ConsensusVal)
-  /-- Whether the node has sent its input. -/
-  inSent : Bool
-  /-- The proposers whose input the node has supported. -/
-  supSent : List ℕ
-  /-- The value chosen from the supported inputs, once chosen. -/
-  pick : Option ConsensusVal
-
 /-- Port of `das_node_state`. -/
 structure Node where
   validVotes : List ConsensusVal
@@ -298,7 +285,6 @@ structure Node where
   /-- The received `Activated` messages, as `(round, sender)`. -/
   actMsgs : List (ℕ × ℕ)
   returned : Bool
-  fast : Fast
 
 /-- Equality of byte strings, by a loop over the bytes. Values are compared through their encodings
 (`encode_inj_iff`) where the instance `DecidableEq ConsensusVal` of the configuration is slower. -/
@@ -324,7 +310,7 @@ theorem encode_inj_iff [ConsensusValSerial] {x y : ConsensusVal} :
 namespace Node
 
 /-- Port of `das_node_init_state`. -/
-def init : Node := ⟨[], none, ∅, ∅, ∅, ∅, 0, 0, [], false, ⟨[], [], false, [], none⟩⟩
+def init : Node := ⟨[], none, ∅, ∅, ∅, ∅, 0, 0, [], false⟩
 
 /-- The decision of round `r`. -/
 def decision (s : Node) (r : ℕ) : Decision := (s.decisions.lookup r).getD .undecided
@@ -778,16 +764,9 @@ def troProposal (nid r : ℕ) (s : Node) : Option ConsensusVal := s.rbc1Outputs.
 
 /-- Functional form of `tro_rbc_app_rbc2_input_pre`: the value of the first entry of maximal rank
 of the TRO output of round `r`. -/
-def troInput (r : ℕ) (s : Node) : Option ConsensusVal :=
+def rbc2Input (r : ℕ) (s : Node) : Option ConsensusVal :=
   (s.troOutputs.lookup r).bind fun out =>
     (out.find? fun e => out.all fun e' => decide (e'.2.2 ≤ e.2.2)).map fun e => e.2.1
-
-/-- The value to broadcast in RBC2 of round `r`: in round `0`, the value chosen from the supported
-inputs if there is one; otherwise the value given by the TRO output. -/
-def rbc2Input (r : ℕ) (s : Node) : Option ConsensusVal :=
-  match r, s.fast.pick with
-  | 0, some v => some v
-  | _, _ => s.troInput r
 
 /-! #### Decisions -/
 
@@ -1239,92 +1218,13 @@ theorem decodeActivated_encodeActivated (r : ℕ) : decodeActivated (encodeActiv
   rw [List.append_nil] at this
   simp [decodeActivated, encodeActivated, this]
 
-/-- The payload carrying the sender's input. -/
-def encodeInput (v : ConsensusVal) : ByteString := 0 :: 1 :: ConsensusValSerial.encode v
-
-/-- The payload supporting the input `v` of `j`. -/
-def encodeSupport (j : ℕ) (v : ConsensusVal) : ByteString :=
-  0 :: 2 :: (encodeNat j ++ ConsensusValSerial.encode v)
-
-/-- Record the input of `src`, unless one is recorded already. -/
-def Fast.recvInput (src : ℕ) (v : ConsensusVal) (F : Fast) : Fast :=
-  if inNats src (F.inMsgs.map Prod.fst) then F else { F with inMsgs := F.inMsgs ++ [(src, v)] }
-
-/-- Record the support of `src` for the input `v` of `j`. -/
-def Fast.recvSupport (src j : ℕ) (v : ConsensusVal) (F : Fast) : Fast :=
-  { F with supMsgs := (src, j, v) :: F.supMsgs }
-
-/-- Handle the messages of the fast choice. -/
-def Fast.recv (src : ℕ) (p : ByteString) (F : Fast) : Fast :=
-  match p with
-  | 0 :: 1 :: q =>
-    match ConsensusValSerial.decode q with
-    | some v => F.recvInput src v
-    | none => F
-  | 0 :: 2 :: q =>
-    match decodeNat q with
-    | some (j, q') =>
-      match ConsensusValSerial.decode q' with
-      | some v => F.recvSupport src j v
-      | none => F
-    | none => F
-  | _ => F
-
-/-- Handle a message: record the messages `<Activated, r>` and those of the fast choice, ignore the
-others. -/
+/-- Handle a message: record the messages `<Activated, r>`, ignore the others. -/
 def Node.handleMsg (msg : Message) (s : Node) : Node :=
   match decodeActivated msg.2 with
   | some r => s.recvActivated r msg.1
-  | none => { s with fast := s.fast.recv msg.1 msg.2 }
+  | none => s
 
 variable [ConsensusParticipant] [Byzantine.ConsensusCommittee]
-
-/-- The value with the encoding of `v` is one of the valid votes `votes`. -/
-def isValid (votes : List ConsensusVal) (v : ConsensusVal) : Bool :=
-  let e := ConsensusValSerial.encode v
-  votes.any fun w => bytesEqual (ConsensusValSerial.encode w) e
-
-/-- The participants supporting the input `v` of `j`. -/
-def Fast.supporters (j : ℕ) (v : ConsensusVal) (F : Fast) : List ℕ :=
-  let e := ConsensusValSerial.encode v
-  participants.filter fun n => F.supMsgs.any fun m =>
-    decide (m.1 = n) && decide (m.2.1 = j) && bytesEqual (ConsensusValSerial.encode m.2.2) e
-
-/-- The inputs supported by a quorum and valid at the node, with the number of supporters. -/
-def Fast.cands (votes : List ConsensusVal) (F : Fast) : List (ℕ × ConsensusVal × ℕ) :=
-  participants.filterMap fun j =>
-    (F.inMsgs.find? fun m => decide (m.1 = j)).bind fun m =>
-      let sup := F.supporters j m.2
-      if isQuorumB sup && isValid votes m.2 then some (j, m.2, sup.length) else none
-
-/-- Once the inputs of a quorum of nodes are candidates, choose the one with most supporters, the
-first one in the order of the participants. -/
-def Fast.choose (votes : List ConsensusVal) (F : Fast) : Fast :=
-  match F.pick with
-  | some _ => F
-  | none =>
-    let c := F.cands votes
-    if isQuorumB (c.map Prod.fst) then
-      { F with pick :=
-          (c.find? fun e => c.all fun e' => decide (e'.2.2 ≤ e.2.2)).map fun e => e.2.1 }
-    else F
-
-/-- The message carrying the input of the node, if it has one and has not sent it. -/
-def Fast.sendInput (proposal : Option ConsensusVal) (F : Fast) : Fast × List ByteString :=
-  match F.inSent, proposal with
-  | false, some v => ({ F with inSent := true }, [encodeInput v])
-  | _, _ => (F, [])
-
-/-- The messages supporting the valid inputs received. -/
-def Fast.sendSupport (votes : List ConsensusVal) (F : Fast) : Fast × List ByteString :=
-  let new := F.inMsgs.filter fun m => !inNats m.1 F.supSent && isValid votes m.2
-  ({ F with supSent := new.map Prod.fst ++ F.supSent }, new.map fun m => encodeSupport m.1 m.2)
-
-/-- The step of the fast choice at a send: choose if possible, and send the new messages. -/
-def Node.fastSend (s : Node) : Node × List ByteString :=
-  let p1 := (s.fast.choose s.validVotes).sendInput s.proposal
-  let p2 := p1.1.sendSupport s.validVotes
-  ({ s with fast := p2.1 }, p1.2 ++ p2.2)
 
 /-- The Das protocol, as an MVA implementation using reliable broadcast and TRO. -/
 def impl (f : ℕ) [Byzantine.ConsensusNodeAssump] [Byzantine.StandardConfig f] [AsksConfig] :
@@ -1336,7 +1236,7 @@ def impl (f : ℕ) [Byzantine.ConsensusNodeAssump] [Byzantine.StandardConfig f] 
   handleMsg _ msg s := s.handleMsg msg
   localStep _ s := [(s.decideAll, 1)]
   localStep_valid _ _ := dist_prob_valid_single _
-  send _ s := (s.activate.1.fastSend.1, s.activate.2.map encodeActivated ++ s.activate.1.fastSend.2)
+  send _ s := (s.activate.1, s.activate.2.map encodeActivated)
   asksActivate _ s := (s, [])
   asksDeal _ s := (s, [])
   asksReconstruct _ s := (s, [])

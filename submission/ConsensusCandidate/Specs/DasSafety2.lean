@@ -50,7 +50,7 @@ theorem step_rbc_new_value {st st' : (impl f).State} (hstep : (impl f).sem.step 
       nodeIsByz i.1 = true := by
   cases step_cases hstep with
   | stutter _ hr | addValidVote _ _ _ _ _ hr | propose _ _ _ _ _ hr | decide _ _ _ _ hr
-  | act _ _ _ _ _ _ _ _ hr
+  | act _ _ _ _ _ _ _ hr
   | @«return» _ _ _ _ _ _ _ hr _ | troActivate _ _ _ hr | troVote _ _ _ hr | troPropose _ _ _ hr
   | troDeliver _ _ _ _ _ _ _ hr | troAdversary _ _ hr
   | rbcDeliver _ _ _ _ _ _ hr =>
@@ -120,7 +120,7 @@ theorem step_tro_vote_new {st st' : (impl f).State} (hstep : (impl f).sem.step s
         ∀ k, (impl f).node st' k = (impl f).node st k) := by
   cases step_cases hstep with
   | stutter _ _ ht | addValidVote _ _ _ _ _ _ ht | propose _ _ _ _ _ _ ht | decide _ _ _ _ _ ht
-  | act _ _ _ _ _ _ _ _ _ ht
+  | act _ _ _ _ _ _ _ _ ht
   | @«return» _ _ _ _ _ _ _ _ ht | rbcActivate _ _ _ _ ht | rbcBroadcast _ _ _ _ ht
   | rbcDeliver _ _ _ _ _ _ _ ht
   | rbcByz _ _ _ _ _ ht =>
@@ -161,7 +161,7 @@ theorem step_tro_proposal_new {st st' : (impl f).State} (hstep : (impl f).sem.st
       ((impl f).node st n).rbc1Outputs.lookup (r, n) = some v ∨ nodeIsByz n = true := by
   cases step_cases hstep with
   | stutter _ _ ht | addValidVote _ _ _ _ _ _ ht | propose _ _ _ _ _ _ ht | decide _ _ _ _ _ ht
-  | act _ _ _ _ _ _ _ _ _ ht
+  | act _ _ _ _ _ _ _ _ ht
   | @«return» _ _ _ _ _ _ _ _ ht | rbcActivate _ _ _ _ ht | rbcBroadcast _ _ _ _ ht
   | rbcDeliver _ _ _ _ _ _ _ ht
   | rbcByz _ _ _ _ _ ht =>
@@ -207,7 +207,7 @@ theorem step_troOutputs_mono {st st' : (impl f).State} (hval : (impl f).sem.Vali
   | troActivate _ _ hn | troVote _ _ hn
   | troPropose _ _ hn | troAdversary _ hn => rw [hn]; exact h
   | @addValidVote m _ _ _ hn hn' | @propose m _ _ _ hn hn' | @decide m _ _ hn hn'
-  | @«return» m _ _ _ _ hn hn' _ _ | @rbcDeliver m _ _ _ _ _ _ hn hn' | @act m _ _ _ _ _ _ hn hn' =>
+  | @«return» m _ _ _ _ hn hn' _ _ | @rbcDeliver m _ _ _ _ _ _ hn hn' | @act m _ _ _ _ _ hn hn' =>
     by_cases e : n = m
     · subst e
       rw [hn]
@@ -435,50 +435,33 @@ theorem das_tro_propose_inv {st : (impl f).State} (hval : (impl f).sem.ValidStat
       cases h0
 
 omit [ConsensusAssump] in
-/-- The RBC2 value of an honest node comes from its TRO output, or in round `0` from its fast
-choice. -/
-theorem das_rbc2_input_inv {st : (impl f).State} (hval : (impl f).sem.ValidState st)
+/-- Port of `das_tro_rbc2_input_inv` (`Das.v:1772`). -/
+theorem das_tro_rbc2_input_inv {st : (impl f).State} (hval : (impl f).sem.ValidState st)
     (r nid : ℕ) (v : ConsensusVal) (hh : nodeAssump nid = .honest)
     (h : rbcValue st.1.2 (rbc2Id nid r) = some v) :
-    (∃ out, ((impl f).node st nid).troOutputs.lookup r = some out ∧
-      ∃ e ∈ out, e.2.1 = v ∧ ∀ e' ∈ out, e'.2.2 ≤ e.2.2) ∨
-    (r = 0 ∧ ((impl f).node st nid).fast.pick = some v) := by
+    ∃ out, ((impl f).node st nid).troOutputs.lookup r = some out ∧
+      ∃ e ∈ out, e.2.1 = v ∧ ∀ e' ∈ out, e'.2.2 ≤ e.2.2 := by
   induction hval with
   | init => simp [rbcValue, RbcState.valueOf, MvaImplWithRbcTro.sem, MvaImplWithRbcTro.init,
       MvaImplWithRBC.init, RbcState.init] at h
   | @step s0 s1 hv hstep ih =>
     rcases step_rbc2_new hstep hh h with h0 | ⟨hin, hn⟩
-    · rcases ih h0 with ⟨out, h1, h2⟩ | ⟨h1, h2⟩
-      · exact .inl ⟨out, step_troOutputs_mono hv hstep h1, h2⟩
-      · exact .inr ⟨h1, step_pick_mono hstep h2⟩
+    · obtain ⟨out, h1, h2⟩ := ih h0
+      exact ⟨out, step_troOutputs_mono hv hstep h1, h2⟩
     · rw [hn]
-      unfold Node.rbc2Input at hin
-      split at hin
-      · next w hw =>
-        cases hin
-        exact .inr ⟨rfl, hw⟩
-      simp only [Node.troInput, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hin
+      simp only [Node.rbc2Input, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hin
       obtain ⟨out, hout, e, he, rfl⟩ := hin
-      refine .inl ⟨out, hout, e, List.mem_of_find?_eq_some he, rfl, fun e' he' => ?_⟩
+      refine ⟨out, hout, e, List.mem_of_find?_eq_some he, rfl, fun e' he' => ?_⟩
       have := List.find?_some he
       simp only [List.all_eq_true, decide_eq_true_eq] at this
       exact this e' he'
-
-omit [ConsensusAssump] in
-/-- Port of `das_tro_rbc2_input_inv` (`Das.v:1772`), for the rounds after the first one. -/
-theorem das_tro_rbc2_input_inv {st : (impl f).State} (hval : (impl f).sem.ValidState st)
-    (r nid : ℕ) (v : ConsensusVal) (hr : r ≠ 0) (hh : nodeAssump nid = .honest)
-    (h : rbcValue st.1.2 (rbc2Id nid r) = some v) :
-    ∃ out, ((impl f).node st nid).troOutputs.lookup r = some out ∧
-      ∃ e ∈ out, e.2.1 = v ∧ ∀ e' ∈ out, e'.2.2 ≤ e.2.2 :=
-  (das_rbc2_input_inv hval r nid v hh h).resolve_right fun h => hr h.1
 
 omit [ConsensusAssump] in
 /-- If the proposer `nid` of an element of the core has the unique maximal rank among the revealed
 ranks of the cover, then all honest nodes broadcast its value `v` in RBC2. The unrevealed ranks do
 not matter: the outputs of honest nodes only contain proposers of revealed ranks. -/
 theorem das_tro_converge_revealed {st : (impl f).State}
-    (hval : (impl f).sem.ValidState st) (r : ℕ) (hr0 : r ≠ 0) (core cover : List (ℕ × ConsensusVal))
+    (hval : (impl f).sem.ValidState st) (r : ℕ) (core cover : List (ℕ × ConsensusVal))
     (nid rank : ℕ) (v : ConsensusVal) (hcore : (st.2.inst r).core = some core)
     (hcover : (st.2.inst r).cover = some cover) (hin : (nid, v) ∈ core)
     (hrank : (st.2.inst r).ranks.lookup nid = some rank)
@@ -489,7 +472,7 @@ theorem das_tro_converge_revealed {st : (impl f).State}
   rcases hx : rbcValue st.1.2 (rbc2Id nid' r) with _ | w
   · exact .inl rfl
   · right
-    obtain ⟨out, hout, e, he, rfl, hmaxe⟩ := das_tro_rbc2_input_inv hval r nid' w hr0 hh hx
+    obtain ⟨out, hout, e, he, rfl, hmaxe⟩ := das_tro_rbc2_input_inv hval r nid' w hh hx
     rw [das_node_tro_outputs_correct hval] at hout
     have hvt := tro_state_valid_inst ((impl f).tro_valid_of_valid hval) r
     have hincl1 := tro_cover_incl_output hvt cover nid' out hcover hout
@@ -515,7 +498,7 @@ omit [ConsensusAssump] in
 element of the core has the unique maximal rank among the cover, then all honest nodes broadcast
 its value `v` in RBC2. -/
 theorem das_tro_converge_honest_rbc2_equal {st : (impl f).State}
-    (hval : (impl f).sem.ValidState st) (r : ℕ) (hr0 : r ≠ 0) (core cover : List (ℕ × ConsensusVal))
+    (hval : (impl f).sem.ValidState st) (r : ℕ) (core cover : List (ℕ × ConsensusVal))
     (nid rank : ℕ) (v : ConsensusVal) (hcore : (st.2.inst r).core = some core)
     (hcover : (st.2.inst r).cover = some cover) (hin : (nid, v) ∈ core)
     (hrank : (st.2.inst r).ranks.lookup nid = some rank)
@@ -523,7 +506,7 @@ theorem das_tro_converge_honest_rbc2_equal {st : (impl f).State}
       rank' ≤ rank ∧ (rank' = rank → nid' = nid))
     (nid' : ℕ) (hh : nodeAssump nid' = .honest) :
     rbcValue st.1.2 (rbc2Id nid' r) = none ∨ rbcValue st.1.2 (rbc2Id nid' r) = some v :=
-  das_tro_converge_revealed hval r hr0 core cover nid rank v hcore hcover hin hrank
+  das_tro_converge_revealed hval r core cover nid rank v hcore hcover hin hrank
     (fun n hn r' hr' => by
       obtain ⟨r'', h1, h2, h3⟩ := hmax n hn
       rw [hr', Option.some.injEq] at h1
@@ -636,7 +619,7 @@ theorem das_honest_commit_decision_rbc2_equal {st : (impl f).State}
       rbcValue st.1.2 (rbc2Id nid (r + 1)) = some v := by
   rcases hx : rbcValue st.1.2 (rbc2Id nid (r + 1)) with _ | w
   · exact .inl rfl
-  · obtain ⟨out, hout, e, he, rfl, -⟩ := das_tro_rbc2_input_inv hval (r + 1) nid w r.succ_ne_zero hh hx
+  · obtain ⟨out, hout, e, he, rfl, -⟩ := das_tro_rbc2_input_inv hval (r + 1) nid w hh hx
     rw [das_node_tro_outputs_correct hval] at hout
     rw [das_honest_commit_decision_tro_output_equal hval r v heq nid out hh hout e he]
     exact .inr rfl
