@@ -848,11 +848,8 @@ theorem das_tro_act_round {st : (impl f).State} (hval : (impl f).sem.ValidState 
         rcases h with ⟨rfl, hr⟩ | h
         · refine .inr ?_
           rw [hn]
-          change r ∈ ((impl f).node st n).rounds at hr
-          unfold Node.rounds at hr
-          split at hr
-          · exact Nat.lt_succ_iff.1 (List.mem_range.1 hr)
-          · simp at hr
+          change r ∈ List.range _ at hr
+          exact Nat.lt_succ_iff.1 (List.mem_range.1 hr)
         · exact .inl h
       | troVote _ _ _ _ ht =>
         rw [ht, TroState.activations_voteAll] at h
@@ -1098,7 +1095,8 @@ theorem Node.activate_mem_le {s : Node} {r : ℕ} (h : r ∈ s.activate.2) :
     omega
   · cases h
 
-omit [ConsensusAssump] [ConsensusCommittee] [ConsensusNodeAssump] [AsksConfig] [TroConfig] in
+omit [ConsensusAssump] [ConsensusParticipant] [ConsensusCommittee]
+  [ConsensusNodeAssump] [AsksConfig] [TroConfig] in
 theorem Node.handleMsg_actMsgs_mem {s : Node} {msg : Message} {ρ src : ℕ}
     (h : (ρ, src) ∈ (s.handleMsg msg).actMsgs) :
     (ρ, src) ∈ s.actMsgs ∨ (src = msg.1 ∧ decodeActivated msg.2 = some ρ) := by
@@ -1137,31 +1135,18 @@ theorem das_netInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : N
     have hact := fun n => step_actRound_mono hstep n
     have htm := fun n => step_troMaxRound_mono hstep n
     refine ⟨fun msg hm hh ρ hρ => ?_, fun n ρ src h => ?_, fun n hn => ?_, fun n => ?_⟩
-    · rcases step_sent hstep msg hm with hm | hb | ⟨r, hr, he, hn'⟩ | ⟨v, -, he⟩ | he |
-          ⟨o, -, he⟩ | ⟨v, -, he⟩ | ⟨v, -, -, he⟩ | ⟨v, -, he⟩ | ⟨o, -, he⟩ | ⟨v, -, -, he⟩ |
-          ⟨v, -, -, he⟩ | ⟨b, -, -, he⟩ | ⟨b, -, -, he⟩ | ⟨b, m, -, -, -, -, -, he⟩ |
-          ⟨b, m, -, -, -, -, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩
+    · rcases step_sent hstep msg hm with hm | hb | ⟨r, hr, he, hn'⟩ | ⟨v, -, he⟩ | ⟨ids, he⟩
       · exact le_trans (ih.sent msg hm hh ρ hρ) (hact _)
-      · rw [hh] at hb; cases hb
+      · rw [hh] at hb
+        cases hb
       · rw [he, decodeActivated_encodeActivated, Option.some.injEq] at hρ
         subst hρ
         rw [hn']
         exact Node.activate_mem_le hr
-      · rw [he, decodeActivated_encodeInput] at hρ; cases hρ
-      · rw [he, decodeActivated_encodeFlush] at hρ; cases hρ
-      · rw [he, decodeActivated_encodeVote] at hρ; cases hρ
-      · rw [he, decodeActivated_encodeEarly] at hρ; cases hρ
-      · rw [he, decodeActivated_encodeVoteEarly] at hρ; cases hρ
-      · rw [he] at hρ; simp [encodeCand, decodeActivated] at hρ
-      · rw [he] at hρ; cases o <;> simp [encodeMark, decodeActivated] at hρ
-      · rw [he] at hρ; simp [encodeMarkSelf, decodeActivated] at hρ
-      · rw [he] at hρ; simp [encodeCandEarly, decodeActivated] at hρ
-      · rw [he] at hρ; simp [encodeCandBallot, decodeActivated] at hρ
-      · rw [he] at hρ; simp [encodeCast, decodeActivated] at hρ
-      · rw [he] at hρ; simp [encodeCastEarly, decodeActivated] at hρ
-      · rw [he] at hρ; simp [encodeCastSelf, decodeActivated] at hρ
-      · rw [he] at hρ; cases o <;> simp [encodeState, decodeActivated] at hρ
-      · rw [he] at hρ; simp [encodeStateConfirm, decodeActivated] at hρ
+      · rw [he, decodeActivated_encodeInput] at hρ
+        cases hρ
+      · rw [he, decodeActivated_encodeSupport] at hρ
+        cases hρ
     · rcases step_actMsgs_cases hstep n with hs | ⟨msg, hm, hn'⟩
       · obtain ⟨p, hp, hd⟩ := ih.recv n ρ src (hs h)
         exact ⟨p, hsm hp, hd⟩

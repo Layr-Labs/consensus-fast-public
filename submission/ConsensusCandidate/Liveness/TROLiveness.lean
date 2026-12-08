@@ -1557,7 +1557,7 @@ theorem asksActivate_effect (nid : ℕ) (st : (J.troX f).icgM.State) {r : TroId}
 omit [ConsensusNodeAssump] in
 /-- Dealing the secret of an activated round, once proposed. -/
 theorem asksDeal_effect (nid : ℕ) (st : (J.troX f).icgM.State) {r : TroId}
-    (hr : r ∈ (xnode f st nid).2.activated) (hp : (tnode f st nid r).proposal ≠ none)
+    (hr : r ∈ (xnode f st nid).2.activated) (_hp : (tnode f st nid r).proposal ≠ none)
     (hnd : nid ∉ (tnode f st nid r).dealSet)
     (ha : (nid, (nid, instFrame r [])) ∈ st.asks.activations) :
     (nid, instFrame r []) ∈ ((J.troX f).icgM.doAsksDeal nid st).asks.deals := by
@@ -1569,10 +1569,8 @@ theorem asksDeal_effect (nid : ℕ) (st : (J.troX f).icgM.State) {r : TroId}
     ((DasRound.impl f).callAll (DasRound.impl f).asksDeal instFrame nid (xnode f st nid).2).2
   rw [List.mem_append, (TroImpl.callAll_id _ _ _ nid (fun _ => rfl) _).2.2]
   refine .inr (List.mem_flatMap.2 ⟨r, hr, List.mem_map.2 ⟨[], ?_, rfl⟩⟩)
-  change [] ∈ (if (tnode f st nid r).proposal.isNone || Das.inNats nid (tnode f st nid r).dealSet
-    then [] else [[]])
-  rw [if_neg (by rw [Bool.or_eq_true, Das.inNats_iff, Option.isNone_iff_eq_none]
-                 exact fun h => h.elim hp hnd)]
+  change [] ∈ (if Das.inNats nid (tnode f st nid r).dealSet then [] else [[]])
+  rw [if_neg (by rw [Das.inNats_iff]; exact hnd)]
   exact List.mem_singleton_self _
 
 omit [ConsensusNodeAssump] in

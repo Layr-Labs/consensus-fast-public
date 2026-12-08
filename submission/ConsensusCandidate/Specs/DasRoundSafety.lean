@@ -657,8 +657,7 @@ theorem das_round_node_asks_deal_set_correct {st : (DasRound.impl f).State}
         change nid' ∈ (nodeAt f s0 nid).dealSet ↔
           (nid, dealId nid') ∈
             (s0.asks.dealAll actor
-              (if (nodeAt f s0 actor).proposal.isNone || Das.inNats actor (nodeAt f s0 actor).dealSet
-                then [] else [[]])).delivDeals
+              (if Das.inNats actor (nodeAt f s0 actor).dealSet then [] else [[]])).delivDeals
         rw [delivDeals_dealAll]
         exact ih nid nid'
       | @asksReconstruct actor =>

@@ -9,8 +9,7 @@ Port of `specs/das/DasRound.v`, lines 435--636 (section `DasRound`), and
 
 Differences from the Rocq development:
 * Rocq reliable broadcast carries typed `ConsensusVal × List ℕ` values. Lean RBC carries byte
-  strings, so the serialized consensus value is length-framed and followed by a length-prefixed
-  list of naturals; round-trip lemmas make this typed-to-byte adaptation explicit.
+  strings. The length-prefixed dealer list comes first and the encoded value fills the remainder.
 * ASKS and RBC identifiers are generalized. A round instance uses the empty tag for its one deal
   and one reliable-broadcast instance per node.
 * ASKS activation is explicit in Lean, so every node activates all participants' round deals.
@@ -201,21 +200,17 @@ variable [ConsensusValSerial]
 
 /-- Byte serialization of the typed Rocq RBC value `(ConsensusVal × List ℕ)`. -/
 def encodeRbcValue (p : ConsensusVal × List ℕ) : ByteString :=
-  encodeBytes (ConsensusValSerial.encode p.1) ++ encodeNatList p.2
+  encodeNatList p.2 ++ ConsensusValSerial.encode p.1
 
 /-- Decode a complete serialized RBC value. -/
 def decodeRbcValue (r : ByteString) : Option (ConsensusVal × List ℕ) :=
-  (decodeBytes r).bind fun p =>
-    (ConsensusValSerial.decode p.1).bind fun v =>
-      (decodeNatList p.2).bind fun q => if q.2 = [] then some (v, q.1) else none
+  (decodeNatList r).bind fun p =>
+    (ConsensusValSerial.decode p.2).map fun v => (v, p.1)
 
 theorem decodeRbcValue_encodeRbcValue (p : ConsensusVal × List ℕ) :
     decodeRbcValue (encodeRbcValue p) = some p := by
   obtain ⟨v, l⟩ := p
-  have hlist := decodeNatList_encodeNatList l []
-  simp only [List.append_nil] at hlist
-  simp [decodeRbcValue, encodeRbcValue, decodeBytes_encodeBytes,
-    ConsensusValSerial.decode_encode, hlist]
+  simp [decodeRbcValue, encodeRbcValue, decodeNatList_encodeNatList, ConsensusValSerial.decode_encode]
 
 end Serialization
 
@@ -280,8 +275,7 @@ that its steps read the committee from the instance argument instead of rebuildi
     propose := fun _ v s => s.propose v
     localStep := fun _ s => s
     asksActivate := fun _ s => (s, participants.map dealId)
-    asksDeal := fun nid s =>
-      (s, if s.proposal.isNone || Das.inNats nid s.dealSet then [] else [[]])
+    asksDeal := fun nid s => (s, if Das.inNats nid s.dealSet then [] else [[]])
     asksReconstruct := fun _ s =>
       (s, if s.icgOutput.isSome then
         (s.dealSet.filter fun d => !(participants.any fun j => (s.evalSet.lookup (d, j)).isSome)).map
