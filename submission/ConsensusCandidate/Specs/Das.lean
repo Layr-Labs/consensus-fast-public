@@ -319,6 +319,11 @@ structure Fast where
   voteMsgs : List (ℕ × Option ConsensusVal)
   grp : Group
   lock : Lock
+  /-- Number of sends after passing vote-quorum before activating fallback rounds. -/
+  wait : ℕ
+
+/-- Number of post-vote-quorum sends to give the optimistic fast path before starting fallback rounds. -/
+def fallbackTicks : ℕ := 50
 
 /-- Port of `das_node_state`. -/
 structure Node where
@@ -365,7 +370,7 @@ namespace Node
 
 /-- Port of `das_node_init_state`. -/
 def init : Node := ⟨[], none, ∅, ∅, ∅, ∅, 0, 0, [], false, ⟨[], [], false, [], none, none, [],
-  ⟨none, [], none, []⟩, ⟨none, [], none, [], none⟩⟩⟩
+  ⟨none, [], none, []⟩, ⟨none, [], none, [], none⟩, 0⟩⟩
 
 /-- The decision of round `r`. -/
 def decision (s : Node) (r : ℕ) : Decision := (s.decisions.lookup r).getD .undecided
@@ -1261,11 +1266,6 @@ def Node.recvRbcOutput (i : RbcId) (p : ByteString) (s : Node) : Node :=
     else s
   | _, _ => s
 
-/-- Service the activated rounds after casting the round-zero vote. The vote needs only valid
-inputs and self-delivered support, independently of RBC and TRO. -/
-def Node.rounds (s : Node) : List ℕ :=
-  if s.fast.vote.isSome then List.range (s.actRound + 1) else []
-
 /-- The payload of the message `<Activated, r>`. -/
 def encodeActivated (r : ℕ) : ByteString := encodeNat r
 
@@ -1695,28 +1695,6 @@ def Node.candInput (s : Node) : Option ConsensusVal :=
         else none
     else none
 
-/-- The node `nid` has received its own state, if it has committed to a ballot. -/
-def Group.settled (nid : ℕ) (G : Group) : Bool :=
-  match G.state with
-  | some (some _) => G.stateMsgs.any fun m => decide (m.1 = nid)
-  | _ => true
-
-/-- The candidate that the node `nid` sends. A node that has committed to a ballot sends it once its own
-state message has come back to it: the states of the other members then reach the receivers before
-this candidate. -/
-def Node.candOut (nid : ℕ) (s : Node) : Option ConsensusVal :=
-  if s.fast.grp.settled nid then s.candInput else none
-
-theorem Node.candOut_eq_some {nid : ℕ} {s : Node} {v : ConsensusVal} (h : s.candOut nid = some v) :
-    s.candInput = some v := by
-  unfold Node.candOut at h
-  split_ifs at h
-  exact h
-
-theorem Node.candOut_of_settled {nid : ℕ} {s : Node} (h : s.fast.grp.settled nid = true) :
-    s.candOut nid = s.candInput := by
-  simp [Node.candOut, h]
-
 /-- The step of the group decision at a send. -/
 def Fast.fix (tro : Bool) (F : Fast) : Fast :=
   { F with grp := (F.grp.fix F.pick.isNone tro).1 }
@@ -1728,9 +1706,20 @@ def Node.fastSend (nid : ℕ) (s : Node) : Node × List ByteString :=
   let p1 := ((s.fast.fix tro).choose nid s.validVotes).sendInput s.proposal
   let p2 := p1.1.castVote nid s.validVotes tro
   let p3 := p2.1.sendSupport nid s.validVotes
-  let p4 := p3.1.lock.send (Node.candOut nid { s with fast := p3.1 }) tro
-  ({ s with fast := { p3.1 with lock := p4.1 } },
+  let p4 := p3.1.lock.send (Node.candInput { s with fast := p3.1 }) tro
+  let w := if p3.1.vote.isSome && isQuorumB (p3.1.voters fun _ => true) && p3.1.wait < fallbackTicks
+    then p3.1.wait + 1 else p3.1.wait
+  ({ s with fast := { p3.1 with lock := p4.1, wait := w } },
     p1.2 ++ p2.2 ++ p3.2 ++ (s.fast.grp.fix s.fast.pick.isNone tro).2 ++ p4.2)
+
+/-- The round-service gate: the node has cast its round-zero vote, received votes from a quorum,
+and completed the optimistic fast-path window (`fallbackTicks`). All hold independently of RBC and TRO. -/
+def Node.roundsReady (s : Node) : Bool :=
+  s.fast.vote.isSome && isQuorumB (s.fast.voters fun _ => true) && decide (fallbackTicks ≤ s.fast.wait)
+
+/-- Service the activated rounds after passing `roundsReady`. -/
+def Node.rounds (s : Node) : List ℕ :=
+  if s.roundsReady then List.range (s.actRound + 1) else []
 
 /-- The Das protocol, as an MVA implementation using reliable broadcast and TRO. -/
 def impl (f : ℕ) [Byzantine.ConsensusNodeAssump] [Byzantine.StandardConfig f] [AsksConfig] :

@@ -622,7 +622,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
         · refine ⟨hn, ?_⟩
           unfold Node.CandFrom
           rw [e0]
-          rcases Node.candInput_spec (Node.candOut_eq_some h) with h | h | h | h | ⟨h0, h | ⟨h1, h2⟩⟩
+          rcases Node.candInput_spec h with h | h | h | h | ⟨h0, h | ⟨h1, h2⟩⟩
           · exact .inl h
           · exact .inr (.inl h)
           · exact .inr (.inr (.inl h))

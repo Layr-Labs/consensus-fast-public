@@ -423,5 +423,90 @@ theorem fastSend_supSent_stable (nid : ℕ) (s : Node) (hr : s.fast.ready s.vali
   exact (congrArg (fun l : List (ℕ × ConsensusVal) =>
     isQuorumB ((l.filter fun m => isValid s.validVotes m.2).map Prod.fst)) h).trans hr
 
+/-- Handling a vote message records a vote from its sender. -/
+theorem handleMsg_vote (s : Node) (src : ℕ) (o : Option ConsensusVal) :
+    ∃ w, (src, w) ∈ (s.handleMsg (src, encodeVote o)).fast.voteMsgs := by
+  have hV : ∀ (o' : Option ConsensusVal) (F : Fast),
+      ∃ w, (src, w) ∈ (F.recvVote src o').voteMsgs := fun o' F => by
+    unfold Fast.recvVote
+    split_ifs with h
+    · obtain ⟨⟨a, w⟩, hm, he⟩ := List.mem_map.1 ((inNats_iff _ _).1 h)
+      dsimp only at he
+      subst a
+      exact ⟨w, hm⟩
+    · exact ⟨o', List.mem_append_right _ (List.mem_singleton_self _)⟩
+  simp only [handleMsg, decodeActivated_encodeVote]
+  cases o with
+  | none => simpa [Fast.recv, encodeVote] using hV none s.fast
+  | some v => simpa [Fast.recv, encodeVote, ConsensusValSerial.decode_encode] using hV (some v) s.fast
+
+/-- Handling a cast message records a vote from its sender. -/
+theorem handleMsg_cast_vote (s : Node) (src : ℕ) (b : Ballot)
+    (hb : b.1.length ≤ participants.length) :
+    ∃ w, (src, w) ∈ (s.handleMsg (src, encodeCast b)).fast.voteMsgs := by
+  have h1 : decodeActivated (encodeCast b) = none := by
+    simp [encodeCast, decodeActivated, Serialize.decodeNat]
+  have hV : ∀ (o' : Option ConsensusVal) (F : Fast),
+      ∃ w, (src, w) ∈ (F.recvVote src o').voteMsgs := fun o' F => by
+    unfold Fast.recvVote
+    split_ifs with h
+    · obtain ⟨⟨a, w⟩, hm, he⟩ := List.mem_map.1 ((inNats_iff _ _).1 h)
+      dsimp only at he
+      subst a
+      exact ⟨w, hm⟩
+    · exact ⟨o', List.mem_append_right _ (List.mem_singleton_self _)⟩
+  simp only [handleMsg, h1]
+  simpa [Fast.recv, encodeCast, decodeBallot_encodeBallot hb] using hV none s.fast
+
+/-- A newly cast vote is backed by an outgoing `encodeVote` or `encodeCast` message. -/
+theorem fastSend_vote_new (nid : ℕ) (s : Node)
+    (hnew : (s.fastSend nid).1.fast.vote ≠ none) (hold : s.fast.vote = none) :
+    (∃ o, encodeVote o ∈ (s.fastSend nid).2) ∨
+      (∃ b, b.1.length ≤ participants.length ∧ encodeCast b ∈ (s.fastSend nid).2) := by
+  let F := (((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput s.proposal).1
+  have hFv : F.vote = none := by
+    change (((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput s.proposal).1.vote = none
+    rw [Fast.sendInput_fields]
+    dsimp only
+    rw [Fast.choose_fields]
+    exact hold
+  have hpost : (s.fastSend nid).1.fast.vote = (F.castVote nid s.validVotes (s.troOutputs.lookup 0).isSome).1.vote := by
+    unfold fastSend
+    dsimp only
+    rw [Fast.sendSupport_fields]
+  rw [hpost] at hnew
+  unfold Fast.castVote at hnew
+  rw [hFv] at hnew
+  dsimp only at hnew
+  split_ifs at hnew with h1 h2 h3
+  · left
+    refine ⟨none, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_right _ ?_)))⟩
+    change encodeVote none ∈ (F.castVote nid s.validVotes (s.troOutputs.lookup 0).isSome).2
+    simp [Fast.castVote, hFv, h1]
+  · left
+    refine ⟨((F.validInputs s.validVotes).head?.map Prod.snd),
+      List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+        (List.mem_append_right _ ?_)))⟩
+    change encodeVote _ ∈ (F.castVote nid s.validVotes (s.troOutputs.lookup 0).isSome).2
+    simp [Fast.castVote, hFv, h1, h2]
+  · cases hc : (F.validInputs s.validVotes).head? with
+    | none =>
+      left
+      refine ⟨none, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+        (List.mem_append_right _ ?_)))⟩
+      change encodeVote none ∈ (F.castVote nid s.validVotes (s.troOutputs.lookup 0).isSome).2
+      simp [Fast.castVote, hFv, h1, h2, h3, hc]
+    | some m =>
+      right
+      refine ⟨((F.validInputs s.validVotes).map Prod.fst, m.2), ?_,
+        List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+          (List.mem_append_right _ ?_)))⟩
+      · rw [List.length_map]
+        exact List.length_filterMap_le _ _
+      · change encodeCast _ ∈ (F.castVote nid s.validVotes (s.troOutputs.lookup 0).isSome).2
+        simp [Fast.castVote, hFv, h1, h2, h3, hc]
+  · exact absurd hFv hnew
+
 end Node
 end Das
