@@ -74,8 +74,10 @@ structure Node where
   rbcOutputs : Finmap fun _ : ℕ => ConsensusVal × List ℕ
   icgOutput : Option (List ℕ)
   returned : Bool
-  asksActSent : Bool
-  dealSent : Bool
+  /-- The node has requested the activations of the deals of this round. -/
+  actReq : Bool
+  /-- The node has requested its own deal, after requesting the activations. -/
+  dealReq : Bool
 
 section Enc
 
@@ -201,20 +203,23 @@ section Serialization
 
 variable [ConsensusValSerial]
 
-/-- The counted dealer list delimits itself. The proposal occupies the remaining bytes. -/
+/-- Byte serialization of the typed Rocq RBC value `(ConsensusVal × List ℕ)`. -/
 def encodeRbcValue (p : ConsensusVal × List ℕ) : ByteString :=
-  encodeNatList p.2 ++ ConsensusValSerial.encode p.1
+  encodeBytes (ConsensusValSerial.encode p.1) ++ encodeNatList p.2
 
 /-- Decode a complete serialized RBC value. -/
 def decodeRbcValue (r : ByteString) : Option (ConsensusVal × List ℕ) :=
-  (decodeNatList r).bind fun p =>
-    (ConsensusValSerial.decode p.2).map fun v => (v, p.1)
+  (decodeBytes r).bind fun p =>
+    (ConsensusValSerial.decode p.1).bind fun v =>
+      (decodeNatList p.2).bind fun q => if q.2 = [] then some (v, q.1) else none
 
 theorem decodeRbcValue_encodeRbcValue (p : ConsensusVal × List ℕ) :
     decodeRbcValue (encodeRbcValue p) = some p := by
   obtain ⟨v, l⟩ := p
-  simp [decodeRbcValue, encodeRbcValue, decodeNatList_encodeNatList,
-    ConsensusValSerial.decode_encode]
+  have hlist := decodeNatList_encodeNatList l []
+  simp only [List.append_nil] at hlist
+  simp [decodeRbcValue, encodeRbcValue, decodeBytes_encodeBytes,
+    ConsensusValSerial.decode_encode, hlist]
 
 end Serialization
 
@@ -278,11 +283,10 @@ that its steps read the committee from the instance argument instead of rebuildi
     addValidVote := fun _ v s => s.addValidVote v
     propose := fun _ v s => s.propose v
     localStep := fun _ s => s
-    asksActivate := fun _ s =>
-      if s.asksActSent then (s, [])
-      else ({ s with asksActSent := true }, participants.map dealId)
-    asksDeal := fun _ s =>
-      if s.proposal.isSome && s.asksActSent && !s.dealSent then ({ s with dealSent := true }, [[]])
+    asksActivate := fun _ s => ({ s with actReq := true }, participants.map dealId)
+    -- the deal is requested once, after the activations: the request is then recorded
+    asksDeal := fun nid s =>
+      if s.actReq && !s.dealReq && !Das.inNats nid s.dealSet then ({ s with dealReq := true }, [[]])
       else (s, [])
     asksReconstruct := fun _ s =>
       (s, if s.icgOutput.isSome then

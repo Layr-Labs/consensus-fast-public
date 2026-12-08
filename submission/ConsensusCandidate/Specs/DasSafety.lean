@@ -222,26 +222,15 @@ section Requests
 def IsDasId (i : RbcId) : Prop := ∃ s r, i = rbc1Id s r ∨ i = rbc2Id s r
 
 theorem rbc1Id_tag_inj {s s' r r' : ℕ} : (rbc1Id s r).2 = (rbc1Id s' r').2 ↔ r = r' := by
-  constructor
-  · intro h
-    have := congrArg decodeTag h
-    rw [decodeTag_rbc1Id, decodeTag_rbc1Id] at this
-    simpa using this
-  · rintro rfl; rfl
+  simp only [rbc1Id, List.cons.injEq, true_and]
+  exact encodeNat_injective.eq_iff
 
 theorem rbc2Id_tag_inj {s s' r r' : ℕ} : (rbc2Id s r).2 = (rbc2Id s' r').2 ↔ r = r' := by
-  constructor
-  · intro h
-    have := congrArg decodeTag h
-    rw [decodeTag_rbc2Id, decodeTag_rbc2Id] at this
-    simpa using this
-  · rintro rfl; rfl
+  simp only [rbc2Id, List.cons.injEq, true_and]
+  exact encodeNat_injective.eq_iff
 
 theorem rbc1Id_tag_ne_rbc2Id {s s' r r' : ℕ} : (rbc1Id s r).2 ≠ (rbc2Id s' r').2 := by
-  intro h
-  have := congrArg decodeTag h
-  rw [decodeTag_rbc1Id, decodeTag_rbc2Id] at this
-  cases this
+  simp [rbc1Id, rbc2Id]
 
 theorem rbc1Id_eq_iff {s s' r r' : ℕ} : rbc1Id s r = rbc1Id s' r' ↔ s = s' ∧ r = r' := by
   constructor
