@@ -1782,9 +1782,9 @@ theorem fastSend_fast (nid : ℕ) (s : Node) :
 variable [ConsensusValSerial] in
 /-- The lock after a send. -/
 theorem fastSend_lock (nid : ℕ) (s : Node) :
-    (s.fastSend nid).1.fast.lock = (s.fast.lock.send ((s.fastSend nid).1.candOut nid)
+    (s.fastSend nid).1.fast.lock = (s.fast.lock.send (s.fastSend nid).1.candInput
       (s.troOutputs.lookup 0).isSome).1 ∧
-    (s.fast.lock.send ((s.fastSend nid).1.candOut nid) (s.troOutputs.lookup 0).isSome).2 ⊆
+    (s.fast.lock.send (s.fastSend nid).1.candInput (s.troOutputs.lookup 0).isSome).2 ⊆
       (s.fastSend nid).2 := by
   have h : (((s.fixed.choose nid s.validVotes).sendInput s.proposal).1.castVote nid s.validVotes
       (s.troOutputs.lookup 0).isSome).1.lock = s.fast.lock := by
@@ -3441,7 +3441,7 @@ theorem step_lock {st st' : (impl f).State} (hstep : (impl f).sem.step st st') (
     ((impl f).node st' n).fast.lock = ((impl f).node st n).fast.lock ∨ (n ∈ participants ∧
       ((((impl f).node st' n).fast = (((impl f).node st n).fastSend n).1.fast ∧
         ((impl f).node st' n).fast.lock = (((impl f).node st n).fast.lock.send
-          ((((impl f).node st n).fastSend n).1.candOut n)
+          (((impl f).node st n).fastSend n).1.candInput
           (((impl f).node st n).troOutputs.lookup 0).isSome).1) ∨
         ∃ msg ∈ st.1.1.sent, ((impl f).node st' n).fast.lock =
           ((impl f).node st n).fast.lock.recv msg.1 msg.2)) := by

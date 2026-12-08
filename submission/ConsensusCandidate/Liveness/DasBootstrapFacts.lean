@@ -8,10 +8,7 @@ namespace Das
 
 variable [ConsensusInputConfig] [ConsensusValSerial]
 
-/-- The entry of a support message for the input `m`. -/
-def supEntry (m : ℕ × ConsensusVal) : ℕ × ℕ := (m.1, tag (ConsensusValSerial.encode m.2))
-
-/-- Encoding a bounded list of inputs is decoded without truncation. -/
+/-- Encoding a bounded list of inputs is decoded without truncation, as their support entries. -/
 theorem decodeInputs_encodeInputs (k : ℕ) (l : List (ℕ × ConsensusVal))
     (hl : l.length ≤ k) : decodeInputs k (encodeInputs l) = l.map supEntry := by
   induction l generalizing k with
@@ -21,8 +18,13 @@ theorem decodeInputs_encodeInputs (k : ℕ) (l : List (ℕ × ConsensusVal))
     | zero => simp at hl
     | succ k =>
       have hlen : l.length ≤ k := by simpa using hl
-      simpa only [encodeInputs, List.flatMap_cons, List.append_assoc, List.map_cons, supEntry,
-        decodeInputs, Serialize.decodeNat_encodeNat] using congrArg (List.cons (supEntry m)) (ih k hlen)
+      have e : encodeInputs (m :: l) = Serialize.encodeNat m.1 ++
+          (hashTag (ConsensusValSerial.encode m.2) :: encodeInputs l) := by
+        simp [encodeInputs]
+      rw [e]
+      simp only [decodeInputs, Serialize.decodeNat_encodeNat]
+      rw [ih k hlen]
+      rfl
 
 namespace Fast
 
@@ -62,11 +64,11 @@ theorem sendInput_emits (F : Fast) {v : ConsensusVal} (hs : F.inSent = false) :
 
 variable [ConsensusParticipant] [ConsensusCommittee]
 
-/-- Valid inputs of a quorum and flushed support suffice to cast a vote. -/
-theorem castVote_ready {F : Fast} {nid : ℕ} {votes : List ConsensusVal} {tro : Bool}
-    (hr : F.ready votes = true) (hs : F.supSent ≠ []) (hf : F.flushed nid = true) :
+/-- A flushed quorum of support suffices to cast a vote. -/
+theorem castVote_quorum {F : Fast} {nid : ℕ} {votes : List ConsensusVal} {tro : Bool}
+    (hq : IsQuorum F.supSent) (hf : F.flushed nid = true) :
     (F.castVote nid votes tro).1.vote ≠ none := by
-  have hs' : F.supSent.isEmpty = false := by simpa using hs
+  have hqb : isQuorumB F.supSent = true := by simpa [isQuorumB_eq] using hq
   unfold castVote
   split
   · next o hv => simp [hv]
@@ -75,53 +77,69 @@ theorem castVote_ready {F : Fast} {nid : ℕ} {votes : List ConsensusVal} {tro :
     · simp
     · simp
     · split <;> simp
-    · exact absurd (by rw [hr, hs', hf]; rfl) h3
+    · exact absurd (by rw [hqb, hf]; rfl) h3
 
-/-- Sending support keeps the existing support set. -/
-theorem sendSupport_subset (F : Fast) (nid : ℕ) (votes : List ConsensusVal) :
-    F.supSent ⊆ (F.sendSupport nid votes).1.supSent := by
+/-- Sending support keeps the existing support set and makes a quorum whenever it changes. -/
+theorem sendSupport_bootstrap (F : Fast) (nid : ℕ) (votes : List ConsensusVal) :
+    F.supSent ⊆ (F.sendSupport nid votes).1.supSent ∧
+      ((F.sendSupport nid votes).1.supSent = F.supSent ∨
+        IsQuorum (F.sendSupport nid votes).1.supSent) := by
   unfold sendSupport
   dsimp only
   split_ifs with h
-  · exact List.subset_append_right _ _
-  · exact List.Subset.refl _
+  · simp only [Bool.and_eq_true, isQuorumB_eq, decide_eq_true_eq] at h
+    exact ⟨List.subset_append_right _ _, .inr h.2⟩
+  · exact ⟨List.Subset.refl _, .inl rfl⟩
 
 /-- An unflushed support message prevents the support set from changing. -/
 theorem sendSupport_unflushed (F : Fast) (nid : ℕ) (votes : List ConsensusVal)
     (hf : F.flushed nid = false) : (F.sendSupport nid votes).1 = F := by
   simp [sendSupport, hf]
 
-/-- With the valid inputs of a quorum, a node has supported an input after a send. -/
-theorem sendSupport_ready (F : Fast) (nid : ℕ) (votes : List ConsensusVal)
-    (hnil : ¬ IsQuorum []) (hr : F.ready votes = true) :
-    (F.sendSupport nid votes).1.supSent ≠ [] := by
-  by_cases hs : F.supSent = []
-  · have hne : (F.inMsgs.filter fun m => isValid votes m.2) ≠ [] := by
-      intro he
-      have hq : IsQuorum (((F.inMsgs.filter fun m => isValid votes m.2)).map Prod.fst) := by
-        simpa [ready, isQuorumB_eq] using hr
-      rw [he] at hq
-      exact hnil hq
-    have hf : F.flushed nid = true := by simp [flushed, hs]
-    have hn : (F.inMsgs.filter fun m => !inNats m.1 F.supSent && isValid votes m.2) =
-        F.inMsgs.filter fun m => isValid votes m.2 := by
-      rw [hs]
-      simp [inNats]
-    have he : (F.inMsgs.filter fun m => isValid votes m.2).isEmpty = false := by simpa using hne
-    unfold sendSupport
-    simp only [hn, hf, hr, he, Bool.or_true, Bool.and_true, Bool.not_false, ite_true]
-    exact fun h => hne (List.map_eq_nil_iff.1 (List.append_eq_nil_iff.1 h).1)
-  · exact fun h => hs (List.subset_nil.1 (h ▸ sendSupport_subset F nid votes))
+/-- A flushed node supporting a quorum of valid received inputs has supported a quorum afterwards. -/
+theorem sendSupport_quorum (F : Fast) (nid : ℕ) (votes : List ConsensusVal)
+    (hf : F.flushed nid = true)
+    (hq : IsQuorum ((F.inMsgs.filter fun m => isValid votes m.2).map Prod.fst)) :
+    IsQuorum (F.sendSupport nid votes).1.supSent := by
+  let new := F.inMsgs.filter fun m => !inNats m.1 F.supSent && isValid votes m.2
+  have htarget : IsQuorum (new.map Prod.fst ++ F.supSent) := by
+    apply is_quorum_superset hq
+    intro j hj
+    obtain ⟨m, hm, rfl⟩ := List.mem_map.1 hj
+    obtain ⟨hm, hv⟩ := List.mem_filter.1 hm
+    by_cases hs : m.1 ∈ F.supSent
+    · exact List.mem_append_right _ hs
+    · apply List.mem_append_left
+      apply List.mem_map.2
+      refine ⟨m, List.mem_filter.2 ⟨hm, ?_⟩, rfl⟩
+      have hb : inNats m.1 F.supSent = false :=
+        Bool.eq_false_iff.2 fun h => hs ((inNats_iff _ _).1 h)
+      simp only [hb, Bool.not_false, Bool.true_and, hv]
+  have hqb : isQuorumB (new.map Prod.fst ++ F.supSent) = true := by
+    simpa only [isQuorumB_eq, decide_eq_true_eq] using htarget
+  unfold sendSupport
+  change IsQuorum ((if !new.isEmpty && F.flushed nid &&
+    isQuorumB (new.map Prod.fst ++ F.supSent) then
+      ({ F with supSent := new.map Prod.fst ++ F.supSent }, [encodeSupport new])
+    else (F, [])).1.supSent)
+  simp only [hf, hqb, Bool.and_true]
+  split_ifs with hn
+  · exact htarget
+  · have hn' : new = [] := by
+      cases he : new with
+      | nil => rfl
+      | cons a l => simp [he] at hn
+    simpa only [hn', List.map_nil, List.nil_append] using htarget
 
-/-- With the valid inputs of a quorum, a send that does not vote cannot extend the support. -/
+/-- Once a quorum has been supported, a send that does not vote cannot extend that support. -/
 theorem castVote_sendSupport_stable (F : Fast) (nid : ℕ) (votes : List ConsensusVal)
-    (tro : Bool) (hr : F.ready votes = true) (hs : F.supSent ≠ [])
+    (tro : Bool) (hq : IsQuorum F.supSent)
     (hv : (F.castVote nid votes tro).1.vote = none) :
     ((F.castVote nid votes tro).1.sendSupport nid votes).1.supSent = F.supSent := by
   have hf : F.flushed nid = false := by
     apply Bool.eq_false_iff.2
     intro hf
-    exact castVote_ready hr hs hf hv
+    exact castVote_quorum hq hf hv
   have hf' : (F.castVote nid votes tro).1.flushed nid = false := by
     rw [castVote_fields]
     exact hf
@@ -346,7 +364,7 @@ theorem fastSend_supSent_mono (nid : ℕ) (s : Node) :
     exact (fastSend_preCast_fields nid s).1
   change s.fast.supSent ⊆ (G.sendSupport nid s.validVotes).1.supSent
   rw [← hp]
-  exact Fast.sendSupport_subset G nid s.validVotes
+  exact (Fast.sendSupport_bootstrap G nid s.validVotes).1
 
 /-- Each newly supported sender is in an outgoing support message bounded by the input list. -/
 theorem fastSend_support_new (nid : ℕ) (s : Node) (j : ℕ)
@@ -382,46 +400,46 @@ theorem fastSend_input_new (nid : ℕ) (s : Node)
     simp [Fast.sendInput, hc, hp] at hnew
   | some v => exact ⟨v, rfl, fastSend_input nid s hp hold⟩
 
-/-- With the valid inputs of a quorum, a node has supported an input after a fast send. -/
-theorem fastSend_support_ready (nid : ℕ) (s : Node) (hnil : ¬ IsQuorum [])
-    (hr : s.fast.ready s.validVotes = true) : (s.fastSend nid).1.fast.supSent ≠ [] := by
-  let F := (((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput s.proposal).1
-  let G := (F.castVote nid s.validVotes (s.troOutputs.lookup 0).isSome).1
-  have hgm : G.inMsgs = s.fast.inMsgs := by
-    change (F.castVote nid s.validVotes (s.troOutputs.lookup 0).isSome).1.inMsgs = _
-    rw [Fast.castVote_fields]
-    exact (sendInput_choose_vote nid s).2.1
-  rw [(fastSend_bootstrap_fields nid s).2.2]
-  exact Fast.sendSupport_ready G nid s.validVotes hnil (by simpa only [Fast.ready, hgm] using hr)
+/-- A quorum of valid received inputs causes either a vote or a supported quorum. -/
+theorem fastSend_support_ready (nid : ℕ) (s : Node)
+    (hqInputs : IsQuorum ((s.fast.inMsgs.filter fun m => isValid s.validVotes m.2).map Prod.fst))
+    (hs : s.fast.supSent = [] ∨ IsQuorum s.fast.supSent) :
+    (s.fastSend nid).1.fast.vote ≠ none ∨ IsQuorum (s.fastSend nid).1.fast.supSent := by
+  right
+  rcases hs with hs | hs
+  · let F := (((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput s.proposal).1
+    let G := (F.castVote nid s.validVotes (s.troOutputs.lookup 0).isSome).1
+    have hgs : G.supSent = [] := by
+      change (F.castVote nid s.validVotes (s.troOutputs.lookup 0).isSome).1.supSent = _
+      rw [Fast.castVote_fields]
+      exact (fastSend_preCast_fields nid s).1.trans hs
+    have hgm : G.inMsgs = s.fast.inMsgs := by
+      change (F.castVote nid s.validVotes (s.troOutputs.lookup 0).isSome).1.inMsgs = _
+      rw [Fast.castVote_fields]
+      exact (sendInput_choose_vote nid s).2.1
+    rw [(fastSend_bootstrap_fields nid s).2.2]
+    exact Fast.sendSupport_quorum G nid s.validVotes (by simp [Fast.flushed, hgs])
+      (by simpa only [hgm] using hqInputs)
+  · exact is_quorum_superset hs (fastSend_supSent_mono nid s)
 
-/-- A fast send votes once the support is flushed and the valid inputs of a quorum are there. -/
-theorem fastSend_vote_ready (nid : ℕ) (s : Node) (hr : s.fast.ready s.validVotes = true)
-    (hs : s.fast.supSent ≠ []) (hf : s.fast.flushed nid = true) :
-    (s.fastSend nid).1.fast.vote ≠ none := by
+/-- A fast send votes once its previously supported quorum is flushed. -/
+theorem fastSend_vote_quorum (nid : ℕ) (s : Node) (hq : IsQuorum s.fast.supSent)
+    (hf : s.fast.flushed nid = true) : (s.fastSend nid).1.fast.vote ≠ none := by
   rw [(fastSend_fast nid s).2.2.2.1]
-  apply Fast.castVote_ready
-  · have h := (sendInput_choose_vote nid s).2.1
-    simp only [Fast.ready] at hr ⊢
-    exact (congrArg (fun l : List (ℕ × ConsensusVal) =>
-      isQuorumB ((l.filter fun m => isValid s.validVotes m.2).map Prod.fst)) h).trans hr
-  · simpa only [(fastSend_preCast_fields nid s).1] using hs
+  apply Fast.castVote_quorum
+  · simpa only [(fastSend_preCast_fields nid s).1] using hq
   · simpa only [Fast.flushed, (fastSend_preCast_fields nid s).1,
       (fastSend_preCast_fields nid s).2] using hf
 
-/-- With the valid inputs of a quorum, the support stays fixed at every fast send after which the vote
-is still absent. -/
-theorem fastSend_supSent_stable (nid : ℕ) (s : Node) (hr : s.fast.ready s.validVotes = true)
-    (hs : s.fast.supSent ≠ []) (hv : (s.fastSend nid).1.fast.vote = none) :
+/-- A supported quorum stays fixed at every fast send whose resulting vote remains absent. -/
+theorem fastSend_supSent_stable (nid : ℕ) (s : Node) (hq : IsQuorum s.fast.supSent)
+    (hv : (s.fastSend nid).1.fast.vote = none) :
     (s.fastSend nid).1.fast.supSent = s.fast.supSent := by
-  have h := (sendInput_choose_vote nid s).2.1
   rw [(fastSend_bootstrap_fields nid s).2.2]
   rw [(fastSend_fast nid s).2.2.2.1] at hv
-  refine (Fast.castVote_sendSupport_stable _ _ _ _ ?_
-    (by simpa only [(fastSend_preCast_fields nid s).1] using hs) hv).trans
+  exact (Fast.castVote_sendSupport_stable _ _ _ _
+    (by simpa only [(fastSend_preCast_fields nid s).1] using hq) hv).trans
       (fastSend_preCast_fields nid s).1
-  simp only [Fast.ready] at hr ⊢
-  exact (congrArg (fun l : List (ℕ × ConsensusVal) =>
-    isQuorumB ((l.filter fun m => isValid s.validVotes m.2).map Prod.fst)) h).trans hr
 
 end Node
 end Das
