@@ -50,6 +50,62 @@ theorem decodeNatList_encodeNatList (l : List ℕ) (r : ByteString) :
   simp [decodeNatList, encodeNatList, List.append_assoc, decodeNat_encodeNat,
     decodeNatListAux_encode]
 
+/-- The dealer list occupies the rest of the broadcast value. Two identifiers below 15
+share one byte. A final low nibble of 15 encodes a singleton. The escape byte introduces
+a counted list for the remaining identifiers, which can be arbitrary naturals. -/
+def encodeDealers : List ℕ → ByteString
+  | [] => []
+  | [a] => if a < 15 then [(16 * a + 15).toUInt8] else 255 :: encodeNatList [a]
+  | a :: b :: rest =>
+    if a < 15 ∧ b < 15 then (16 * a + b).toUInt8 :: encodeDealers rest
+    else 255 :: encodeNatList (a :: b :: rest)
+
+def decodeDealers : ByteString → Option (List ℕ)
+  | [] => some []
+  | h :: rest =>
+    if h = 255 then
+      (decodeNatList rest).bind fun (ids, tail) => if tail.isEmpty then some ids else none
+    else if h.toNat / 16 < 15 then
+      if h.toNat % 16 = 15 then
+        if rest.isEmpty then some [h.toNat / 16] else none
+      else (decodeDealers rest).map fun ids => h.toNat / 16 :: h.toNat % 16 :: ids
+    else none
+
+private theorem dealerByte (a b : ℕ) (ha : a < 15) (hb : b ≤ 15) :
+    (16 * a + b).toUInt8 ≠ 255 ∧ (16 * a + b).toUInt8.toNat / 16 = a ∧
+      (16 * a + b).toUInt8.toNat % 16 = b := by
+  have h : (16 * a + b).toUInt8.toNat = 16 * a + b := by
+    change (16 * a + b) % 256 = _
+    exact Nat.mod_eq_of_lt (by omega)
+  refine ⟨?_, ?_, ?_⟩
+  · intro e
+    rw [e] at h
+    change 255 = _ at h
+    omega
+  · rw [h]; omega
+  · rw [h]; omega
+
+private theorem decodeDealers_escape (ids : List ℕ) :
+    decodeDealers (255 :: encodeNatList ids) = some ids := by
+  have raw := decodeNatList_encodeNatList ids []
+  simp only [List.append_nil] at raw
+  simp [decodeDealers, raw]
+
+theorem decodeDealers_encodeDealers : ∀ ids : List ℕ, decodeDealers (encodeDealers ids) = some ids
+  | [] => rfl
+  | [a] => by
+    by_cases ha : a < 15
+    · obtain ⟨hn, hh, hl⟩ := dealerByte a 15 ha (by decide)
+      simp only [encodeDealers, if_pos ha, decodeDealers, if_neg hn, hh, hl] <;> rfl
+    · simpa only [encodeDealers, if_neg ha] using decodeDealers_escape [a]
+  | a :: b :: rest => by
+    by_cases hab : a < 15 ∧ b < 15
+    · obtain ⟨hn, hh, hl⟩ := dealerByte a b hab.1 (by omega)
+      have hb : b ≠ 15 := by omega
+      simp only [encodeDealers, if_pos hab, decodeDealers, if_neg hn, hh, hl, if_pos hab.1,
+        if_neg hb, decodeDealers_encodeDealers rest, Option.map_some]
+    · simpa only [encodeDealers, if_neg hab] using decodeDealers_escape (a :: b :: rest)
+
 end Serialize
 
 namespace DasRound
@@ -201,21 +257,19 @@ variable [ConsensusValSerial]
 
 /-- Byte serialization of the typed Rocq RBC value `(ConsensusVal × List ℕ)`. -/
 def encodeRbcValue (p : ConsensusVal × List ℕ) : ByteString :=
-  encodeBytes (ConsensusValSerial.encode p.1) ++ encodeNatList p.2
+  encodeBytes (ConsensusValSerial.encode p.1) ++ encodeDealers p.2
 
 /-- Decode a complete serialized RBC value. -/
 def decodeRbcValue (r : ByteString) : Option (ConsensusVal × List ℕ) :=
   (decodeBytes r).bind fun p =>
     (ConsensusValSerial.decode p.1).bind fun v =>
-      (decodeNatList p.2).bind fun q => if q.2 = [] then some (v, q.1) else none
+      (decodeDealers p.2).map fun ids => (v, ids)
 
 theorem decodeRbcValue_encodeRbcValue (p : ConsensusVal × List ℕ) :
     decodeRbcValue (encodeRbcValue p) = some p := by
   obtain ⟨v, l⟩ := p
-  have hlist := decodeNatList_encodeNatList l []
-  simp only [List.append_nil] at hlist
   simp [decodeRbcValue, encodeRbcValue, decodeBytes_encodeBytes,
-    ConsensusValSerial.decode_encode, hlist]
+    ConsensusValSerial.decode_encode, decodeDealers_encodeDealers]
 
 end Serialization
 
