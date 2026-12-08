@@ -301,6 +301,9 @@ structure Group where
   stateMsgs : List (ℕ × Option Ballot)
   /-- Senders that have sent a compact `StateConfirm` (`[11]`) committing to their cast ballot. -/
   confirmMsgs : List ℕ
+  /-- Senders that have sent a compact `CandBallot` (`[15]`): their candidate is the value of their
+  cast ballot. -/
+  candBallotMsgs : List ℕ
 
 /-- The state of the fast choice of round `0`. -/
 structure Fast where
@@ -377,7 +380,7 @@ namespace Node
 
 /-- Port of `das_node_init_state`. -/
 def init : Node := ⟨[], none, ∅, ∅, ∅, ∅, 0, 0, [], false, ⟨[], [], false, false, none, [], [],
-  none, none, [], ⟨none, [], none, [], []⟩, ⟨none, [], none, [], [], none⟩, 0⟩⟩
+  none, none, [], ⟨none, [], none, [], [], []⟩, ⟨none, [], none, [], [], none⟩, 0⟩⟩
 
 /-- The decision of round `r`. -/
 def decision (s : Node) (r : ℕ) : Decision := (s.decisions.lookup r).getD .undecided
@@ -1370,6 +1373,9 @@ def encodeEarly (v : ConsensusVal) : ByteString := 13 :: ConsensusValSerial.enco
 /-- Compact 1-byte payload confirming the sender's early vote as its ordinary vote. -/
 def encodeVoteEarly : ByteString := [14]
 
+/-- Compact 1-byte payload announcing the value of the sender's cast ballot as its candidate. -/
+def encodeCandBallot : ByteString := [15]
+
 /-- Record the ballot of `src`, unless one is recorded already. -/
 def Group.recvBallot (src : ℕ) (b : Ballot) (G : Group) : Group :=
   if inNats src (G.ballotMsgs.map Prod.fst) then G else { G with ballotMsgs := G.ballotMsgs ++ [(src, b)] }
@@ -1381,6 +1387,10 @@ def Group.recvState (src : ℕ) (o : Option Ballot) (G : Group) : Group :=
 /-- Record a `StateConfirm` from `src`. -/
 def Group.recvConfirm (src : ℕ) (G : Group) : Group :=
   if inNats src G.confirmMsgs then G else { G with confirmMsgs := src :: G.confirmMsgs }
+
+/-- Record a `CandBallot` from `src`. -/
+def Group.recvCandBallot (src : ℕ) (G : Group) : Group :=
+  if inNats src G.candBallotMsgs then G else { G with candBallotMsgs := src :: G.candBallotMsgs }
 
 /-- Record the mark of `src`, unless one is recorded already. -/
 def Lock.recvMark (src : ℕ) (o : Option ConsensusVal) (L : Lock) : Lock :=
@@ -1450,11 +1460,16 @@ def Fast.recvVoteEarly (src : ℕ) (F : Fast) : Fast :=
   let F1 := if inNats src F.voteEarlyMsgs then F else { F with voteEarlyMsgs := src :: F.voteEarlyMsgs }
   F1.resolveVoteEarly src
 
-/-- Resolve a pending `StateConfirm` from `src` against `src`'s recorded ballot. -/
+/-- Resolve a pending `StateConfirm` (or else a pending `CandBallot`) from `src` against `src`'s
+recorded ballot. -/
 def Fast.resolveConfirm (src : ℕ) (F : Fast) : Fast :=
   if inNats src F.grp.confirmMsgs then
     match F.grp.ballotMsgs.find? fun m => decide (m.1 = src) with
     | some (_, b) => { F with grp := F.grp.recvState src (some b), lock := F.lock.recvCand src b.2 }
+    | none => F
+  else if inNats src F.grp.candBallotMsgs then
+    match F.grp.ballotMsgs.find? fun m => decide (m.1 = src) with
+    | some (_, b) => { F with lock := F.lock.recvCand src b.2 }
     | none => F
   else F
 
@@ -1486,6 +1501,7 @@ def Fast.recv (n src : ℕ) (p : ByteString) (F : Fast) : Fast :=
     | some v => F.recvEarly src v
     | none => F
   | [14] => F.recvVoteEarly src
+  | [15] => ({ F with grp := F.grp.recvCandBallot src }).resolveConfirm src
   | _ => { F with lock := F.lock.recv src p }
 
 variable [ConsensusParticipant] [Byzantine.ConsensusCommittee]
@@ -1799,6 +1815,13 @@ def Node.candInput (s : Node) : Option ConsensusVal :=
         else none
     else none
 
+/-- The compact form of the message `m`: a candidate message for the value of the node's cast ballot
+becomes `CandBallot`. -/
+def Fast.shortCand (F : Fast) (m : ByteString) : ByteString :=
+  match m, F.grp.ballot with
+  | 5 :: q, some b => if bytesEqual (ConsensusValSerial.encode b.2) q then encodeCandBallot else m
+  | _, _ => m
+
 /-- The step of the group decision at a send. -/
 def Fast.fix (tro : Bool) (F : Fast) : Fast :=
   { F with grp := (F.grp.fix F.pick.isNone tro).1 }
@@ -1820,7 +1843,7 @@ def Node.fastSend (nid : ℕ) (s : Node) : Node × List ByteString :=
     match s.fast.grp.state, gf.1.state, p3.1.lock.cand with
     | none, some (some b), none =>
       encodeStateConfirm :: ((p3.1.lock.sendCand (some b.2)).1.sendMark tro).2
-    | _, _, _ => gf.2 ++ p4.2
+    | _, _, _ => gf.2 ++ p4.2.map p3.1.shortCand
   ({ s with fast := { p3.1 with lock := p4.1, wait := w } },
     p1.2 ++ pe.2 ++ p2.2 ++ p3.2 ++ tail)
 

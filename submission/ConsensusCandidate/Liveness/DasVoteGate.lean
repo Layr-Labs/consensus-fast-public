@@ -53,6 +53,7 @@ theorem Node.handleMsg_wait (msg : Message) (s : Node) :
   have hRC : ∀ (src : ℕ) (F : Fast), (F.resolveConfirm src).wait = F.wait := by
     intro src F; unfold Fast.resolveConfirm; split_ifs
     · split <;> rfl
+    · split <;> rfl
     · rfl
   have hRVE : ∀ (src : ℕ) (F : Fast), (F.resolveVoteEarly src).wait = F.wait := by
     intro src F; unfold Fast.resolveVoteEarly; split_ifs
@@ -85,6 +86,7 @@ theorem Node.handleMsg_wait (msg : Message) (s : Node) :
       · rfl
     · unfold Fast.recvVoteEarly; dsimp only
       rw [hRVE]; split_ifs <;> rfl
+    · exact hRC _ _
     · rfl
 
 omit [ConsensusParticipant] [ConsensusCommittee] [ConsensusNodeAssump]

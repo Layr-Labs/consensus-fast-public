@@ -165,6 +165,7 @@ theorem handleMsg_bootstrap (msg : Message) (s : Node) :
     unfold Fast.resolveConfirm
     split_ifs
     · split <;> exact ⟨rfl, rfl, rfl, rfl⟩
+    · split <;> exact ⟨rfl, rfl, rfl, rfl⟩
     · exact ⟨rfl, rfl, rfl, rfl⟩
   unfold handleMsg
   split
@@ -242,6 +243,8 @@ theorem handleMsg_bootstrap (msg : Message) (s : Node) :
       unfold Fast.recvVoteEarly; dsimp only
       rw [(hRVE _).1, (hRVE _).2.1, (hRVE _).2.2.1, (hRVE _).2.2.2]
       split_ifs <;> exact ⟨rfl, rfl, List.Subset.refl _, List.Subset.refl _⟩
+    · obtain ⟨r1, r2, r3, r4⟩ := hRC msg.1 { s.fast with grp := s.fast.grp.recvCandBallot msg.1 }
+      exact ⟨r1, r2, by rw [r3], by rw [r4]⟩
     · exact ⟨rfl, rfl, List.Subset.refl _, List.Subset.refl _⟩
 
 /-- Reception preserves the unique-sender invariant of the input list. -/
@@ -251,6 +254,7 @@ theorem handleMsg_nodup (msg : Message) (s : Node)
   have hRC : ∀ (src : ℕ) (F : Fast), (F.resolveConfirm src).inMsgs = F.inMsgs := fun src F => by
     unfold Fast.resolveConfirm
     split_ifs
+    · split <;> rfl
     · split <;> rfl
     · rfl
   unfold handleMsg
@@ -284,6 +288,8 @@ theorem handleMsg_nodup (msg : Message) (s : Node)
         exact h
       · exact h
     · rw [(Fast.recvVoteEarly_fields _ _).1]
+      exact h
+    · rw [hRC]
       exact h
     · exact h
 
@@ -546,6 +552,7 @@ theorem handleMsg_cast_vote (s : Node) (src : ℕ) (b : Ballot)
   have hRC : ∀ (F : Fast), (F.resolveConfirm src).voteMsgs = F.voteMsgs := fun F => by
     unfold Fast.resolveConfirm
     split_ifs
+    · split <;> rfl
     · split <;> rfl
     · rfl
   have hV : ∀ (o' : Option ConsensusVal) (F : Fast),

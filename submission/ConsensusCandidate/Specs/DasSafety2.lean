@@ -510,19 +510,25 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
       · rw [e1] at h
         rcases (Lock.recvCand_fields msg.1 b.2 _).2.2.2.2.2.2.1 e h with h | rfl
         · exact hold h
-        · obtain ⟨c, hst, hlc⟩ := G'.confirmRecv n msg.1 hcm hh
-          have hbal1 := (G'.commit msg.1 c hst).2.1
-          have hbal2 := G'.castRecv n (msg.1, b) hbm hh
-          have heq : b = c := Option.some.inj (hbal2.symm.trans hbal1)
-          rw [heq]
-          exact hlc
+        · rcases hcm with hcm | hcm
+          · obtain ⟨c, hst, hlc⟩ := G'.confirmRecv n msg.1 hcm hh
+            have hbal1 := (G'.commit msg.1 c hst).2.1
+            have hbal2 := G'.castRecv n (msg.1, b) hbm hh
+            have heq : b = c := Option.some.inj (hbal2.symm.trans hbal1)
+            rw [heq]
+            exact hlc
+          · obtain ⟨c, hbal1, hlc⟩ := G'.candBallotRecv n msg.1 hcm hh
+            have hbal2 := G'.castRecv n (msg.1, b) hbm hh
+            have heq : b = c := Option.some.inj (hbal2.symm.trans hbal1)
+            rw [heq]
+            exact hlc
     have hmarkSelfSent' : ∀ msg ∈ st'.1.1.sent, nodeIsByz msg.1 = false → msg.2 = [12] →
         ∃ v, ((impl f).node st' msg.1).fast.lock.cand = some v ∧
           ((impl f).node st' msg.1).fast.lock.mark = some (some v) := by
       intro msg hm hh hq
       rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, -, he⟩ | he |
           ⟨o, -, he⟩ | ⟨v, -, he⟩ | ⟨v, -, -, he⟩ | ⟨v, -, he⟩ | ⟨o, -, he⟩ | ⟨v, hc, hm', he⟩ |
-          ⟨b, -, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩
+          ⟨b, -, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩ | ⟨b, -, -, he⟩
       · obtain ⟨v, h1, h2⟩ := ih.markSelfSent msg hm hh hq
         exact ⟨v, (M _).1 _ h1, (M _).2.1 _ h2⟩
       · rw [hh] at hb; cases hb
@@ -538,6 +544,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
       · rw [hq] at he; simp [encodeCast] at he
       · rw [hq] at he; cases o <;> simp [encodeState] at he
       · rw [hq] at he; simp [encodeStateConfirm] at he
+      · rw [hq] at he; simp [encodeCandBallot] at he
     have hmarkSelfRecv' : ∀ n x, x ∈ ((impl f).node st' n).fast.lock.markSelfMsgs →
         nodeIsByz x = false →
         ∃ v, ((impl f).node st' x).fast.lock.cand = some v ∧
@@ -567,7 +574,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
       fun n v h => ?_, fun n v h => ?_, fun n v h => ?_⟩
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, -, he⟩ | he |
           ⟨o, -, he⟩ | ⟨v, -, he⟩ | ⟨v, -, -, he⟩ | ⟨v, hv, he⟩ | ⟨o, -, he⟩ | ⟨v, -, -, he⟩ |
-          ⟨b, -, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩
+          ⟨b, -, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩ | ⟨b, -, -, he⟩
       · obtain ⟨v, h1, h2⟩ := ih.candSent msg hm hh q hq
         exact ⟨v, (M _).1 _ h1, h2⟩
       · rw [hh] at hb; cases hb
@@ -585,9 +592,10 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
       · rw [hq] at he; simp [encodeCast] at he
       · rw [hq] at he; cases o <;> simp [encodeState] at he
       · rw [hq] at he; simp [encodeStateConfirm] at he
+      · rw [hq] at he; simp [encodeCandBallot] at he
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, -, he⟩ | he |
           ⟨o, -, he⟩ | ⟨v, -, he⟩ | ⟨v, -, -, he⟩ | ⟨v, -, he⟩ | ⟨o, ho, he⟩ | ⟨v, -, -, he⟩ |
-          ⟨b, -, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩
+          ⟨b, -, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩ | ⟨b, -, -, he⟩
       · exact (M _).2.1 _ (ih.blankSent msg hm hh hq)
       · rw [hh] at hb; cases hb
       · rw [hq] at he; simp [encodeActivated] at he
@@ -605,9 +613,10 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
       · rw [hq] at he; simp [encodeCast] at he
       · rw [hq] at he; cases o <;> simp [encodeState] at he
       · rw [hq] at he; simp [encodeStateConfirm] at he
+      · rw [hq] at he; simp [encodeCandBallot] at he
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, -, he⟩ | he |
           ⟨o, -, he⟩ | ⟨v, -, he⟩ | ⟨v, -, -, he⟩ | ⟨v, -, he⟩ | ⟨o, ho, he⟩ | ⟨v, -, -, he⟩ |
-          ⟨b, -, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩
+          ⟨b, -, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩ | ⟨b, -, -, he⟩
       · obtain ⟨v, h1, h2⟩ := ih.markSent msg hm hh q hq
         exact ⟨v, (M _).2.1 _ h1, h2⟩
       · rw [hh] at hb; cases hb
@@ -628,6 +637,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
       · rw [hq] at he; simp [encodeCast] at he
       · rw [hq] at he; cases o <;> simp [encodeState] at he
       · rw [hq] at he; simp [encodeStateConfirm] at he
+      · rw [hq] at he; simp [encodeCandBallot] at he
     · have hold : e ∈ ((impl f).node st n).fast.lock.markMsgs →
           ((impl f).node st' e.1).fast.lock.mark = some e.2 := fun h =>
         (M _).2.1 _ (ih.markRecv n e h hh)
