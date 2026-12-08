@@ -1328,7 +1328,7 @@ theorem fastSend_troOutputs (n : ℕ) (s : Node) : (s.fastSend n).1.troOutputs =
 theorem dnode_doSend_lock (n : ℕ) (st : (Net f).State) :
     ∃ o, (dnode f ((Net f).doSend n st) n).fast.lock = ((dnode f st n).fast.lock.send o
         ((dnode f st n).troOutputs.lookup 0).isSome).1 ∧
-      o = (dnode f ((Net f).doSend n st) n).candInput ∧
+      o = (dnode f ((Net f).doSend n st) n).candOut n ∧
       ∀ q ∈ ((dnode f st n).fast.lock.send o ((dnode f st n).troOutputs.lookup 0).isSome).2,
         (n, dasPayload q) ∈ ((Net f).doSend n st).sent := by
   have hsc := sameCore_sendMid f n st
@@ -1341,7 +1341,7 @@ theorem dnode_doSend_lock (n : ℕ) (st : (Net f).State) :
     exact hsc.troOutputs.symm
   obtain ⟨h1, h2⟩ := Node.fastSend_lock n (sendMid f n st).activate.1
   rw [hF, hT] at h1 h2
-  refine ⟨((sendMid f n st).activate.1.fastSend n).1.candInput, ?_, by rw [dnode_doSend], fun q hq =>
+  refine ⟨((sendMid f n st).activate.1.fastSend n).1.candOut n, ?_, by rw [dnode_doSend], fun q hq =>
     MvaImpl.mem_sent_doSend (send_dasPayload f n _ (h2 hq))⟩
   rw [dnode_doSend]
   exact h1
@@ -2615,6 +2615,13 @@ theorem phase_lock (hcore : coreSize = 2 * f + 1)
         obtain ⟨sX, sJ, σ, hch⟩ := exists_chain f RT hvs
         simp only [chain_dnode hch] at hss hbs hs hin ⊢
         exact das_candInput_ne_none hch.2.2.1 hs hin hss hbs
+      have hset : (dnode f ((Net f).doSend n t) n).fast.grp.settled n = true := by
+        obtain ⟨c, hc⟩ := hss n hn1 hn2
+        unfold Group.settled
+        split
+        · exact List.any_eq_true.2 ⟨(n, c), hc, by simp⟩
+        · rfl
+      rw [← Node.candOut_of_settled hset] at key
       obtain ⟨o, h1, h2, -⟩ := dnode_doSend_lock n t
       rw [← h2] at key
       have h3 := Lock.send_cand_ne_none (tro := ((dnode f t n).troOutputs.lookup 0).isSome)

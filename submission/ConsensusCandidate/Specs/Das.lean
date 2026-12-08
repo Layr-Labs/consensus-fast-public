@@ -1695,6 +1695,28 @@ def Node.candInput (s : Node) : Option ConsensusVal :=
         else none
     else none
 
+/-- The node `nid` has received its own state, if it has committed to a ballot. -/
+def Group.settled (nid : ℕ) (G : Group) : Bool :=
+  match G.state with
+  | some (some _) => G.stateMsgs.any fun m => decide (m.1 = nid)
+  | _ => true
+
+/-- The candidate that the node `nid` sends. A node that has committed to a ballot sends it once its own
+state message has come back to it: the states of the other members then reach the receivers before
+this candidate. -/
+def Node.candOut (nid : ℕ) (s : Node) : Option ConsensusVal :=
+  if s.fast.grp.settled nid then s.candInput else none
+
+theorem Node.candOut_eq_some {nid : ℕ} {s : Node} {v : ConsensusVal} (h : s.candOut nid = some v) :
+    s.candInput = some v := by
+  unfold Node.candOut at h
+  split_ifs at h
+  exact h
+
+theorem Node.candOut_of_settled {nid : ℕ} {s : Node} (h : s.fast.grp.settled nid = true) :
+    s.candOut nid = s.candInput := by
+  simp [Node.candOut, h]
+
 /-- The step of the group decision at a send. -/
 def Fast.fix (tro : Bool) (F : Fast) : Fast :=
   { F with grp := (F.grp.fix F.pick.isNone tro).1 }
@@ -1706,7 +1728,7 @@ def Node.fastSend (nid : ℕ) (s : Node) : Node × List ByteString :=
   let p1 := ((s.fast.fix tro).choose nid s.validVotes).sendInput s.proposal
   let p2 := p1.1.castVote nid s.validVotes tro
   let p3 := p2.1.sendSupport nid s.validVotes
-  let p4 := p3.1.lock.send (Node.candInput { s with fast := p3.1 }) tro
+  let p4 := p3.1.lock.send (Node.candOut nid { s with fast := p3.1 }) tro
   ({ s with fast := { p3.1 with lock := p4.1 } },
     p1.2 ++ p2.2 ++ p3.2 ++ (s.fast.grp.fix s.fast.pick.isNone tro).2 ++ p4.2)
 
