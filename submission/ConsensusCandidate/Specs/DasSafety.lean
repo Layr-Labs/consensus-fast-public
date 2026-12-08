@@ -2443,7 +2443,7 @@ theorem handleMsg_grp (msg : Message) (s : Node) :
     (∀ e ∈ (s.handleMsg msg).fast.grp.ballotMsgs, e ∈ s.fast.grp.ballotMsgs ∨
       ∃ q b, msg = (e.1, 8 :: q) ∧ decodeBallot participants.length q = some b ∧ e.2 = b) ∧
     (∀ x ∈ (s.handleMsg msg).fast.grp.confirmMsgs, x ∈ s.fast.grp.confirmMsgs ∨
-      msg = (x, [11])) ∧
+      msg = (x, [])) ∧
     (∀ e ∈ (s.handleMsg msg).fast.grp.stateMsgs, e ∈ s.fast.grp.stateMsgs ∨
       (msg = (e.1, [9]) ∧ e.2 = none) ∨
       (∃ q b, msg = (e.1, 10 :: q) ∧ decodeBallot participants.length q = some b ∧ e.2 = some b) ∨
@@ -2478,7 +2478,7 @@ theorem handleMsg_grp (msg : Message) (s : Node) :
       s.fast.grp.confirmMsgs ⊆ s.fast.grp.confirmMsgs ∧
       (∀ e ∈ s.fast.grp.ballotMsgs, e ∈ s.fast.grp.ballotMsgs ∨
         ∃ q b, msg = (e.1, 8 :: q) ∧ decodeBallot participants.length q = some b ∧ e.2 = b) ∧
-      (∀ x ∈ s.fast.grp.confirmMsgs, x ∈ s.fast.grp.confirmMsgs ∨ msg = (x, [11])) ∧
+      (∀ x ∈ s.fast.grp.confirmMsgs, x ∈ s.fast.grp.confirmMsgs ∨ msg = (x, [])) ∧
       (∀ e ∈ s.fast.grp.stateMsgs, e ∈ s.fast.grp.stateMsgs ∨
         (msg = (e.1, [9]) ∧ e.2 = none) ∨
         (∃ q b, msg = (e.1, 10 :: q) ∧ decodeBallot participants.length q = some b ∧ e.2 = some b) ∨
@@ -5182,7 +5182,7 @@ structure GroupInv (st : (impl f).State) : Prop where
     ((impl f).node st msg.1).fast.grp.state = some none
   stateSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → ∀ q, msg.2 = 10 :: q →
     ∃ b, ((impl f).node st msg.1).fast.grp.state = some (some b) ∧ q = encodeBallot b
-  confirmSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → msg.2 = [11] →
+  confirmSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → msg.2 = [] →
     ∃ b, ((impl f).node st msg.1).fast.grp.state = some (some b) ∧
       ((impl f).node st msg.1).fast.lock.cand = some b.2
   confirmRecv : ∀ n, ∀ x ∈ ((impl f).node st n).fast.grp.confirmMsgs, nodeIsByz x = false →

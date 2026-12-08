@@ -534,13 +534,12 @@ theorem dnode_doLocalStep {n : ℕ} {st : (Net f).State} {e : (Net f).NodeState 
 
 theorem handle_actPayload (n src r : ℕ) (s : (Net f).NodeState) :
     ((Net f).handleMsg n (src, actPayload r) s).1.1.1 = (s.1.1.1 : Node).recvActivated r src := by
-  have h1 : rbcPayload (actPayload r) = none := by simp [actPayload, rbcPayload, protoFrame]
-  have h2 : protoPayload (actPayload r) = some (protoFrame (encodeActivated r)) := by
-    simp [actPayload, protoPayload, protoFrame]
-  have h3 : instPayload (protoFrame (encodeActivated r)) = none := by
-    simp [instPayload, protoFrame]
-  have h4 : protoPayload (protoFrame (encodeActivated r)) = some (encodeActivated r) := by
-    simp [protoPayload, protoFrame]
+  have h1 : rbcPayload (actPayload r) = none := rbcPayload_protoFrame _
+  have h2 : protoPayload (actPayload r) = some (protoFrame (encodeActivated r)) :=
+    protoPayload_protoFrame _
+  have h3 : instPayload (protoFrame (encodeActivated r)) = none := instPayload_protoFrame _
+  have h4 : protoPayload (protoFrame (encodeActivated r)) = some (encodeActivated r) :=
+    protoPayload_protoFrame _
   change (MvaImplWithRBC.brachaHandleMsg _ n (src, actPayload r) s).1.1.1 = _
   simp only [MvaImplWithRBC.brachaHandleMsg, h1, h2]
   change (MvaImplWithRbcIcg.icgHandleMsg _ _ n (src, protoFrame (encodeActivated r)) s.1).1.1 = _
@@ -550,11 +549,10 @@ theorem handle_actPayload (n src r : ℕ) (s : (Net f).NodeState) :
 
 theorem handle_dasPayload (n src : ℕ) (q : ByteString) (s : (Net f).NodeState) :
     ((Net f).handleMsg n (src, dasPayload q) s).1.1.1 = (s.1.1.1 : Node).handleMsg (src, q) := by
-  have h1 : rbcPayload (dasPayload q) = none := by simp [dasPayload, rbcPayload, protoFrame]
-  have h2 : protoPayload (dasPayload q) = some (protoFrame q) := by
-    simp [dasPayload, protoPayload, protoFrame]
-  have h3 : instPayload (protoFrame q) = none := by simp [instPayload, protoFrame]
-  have h4 : protoPayload (protoFrame q) = some q := by simp [protoPayload, protoFrame]
+  have h1 : rbcPayload (dasPayload q) = none := rbcPayload_protoFrame _
+  have h2 : protoPayload (dasPayload q) = some (protoFrame q) := protoPayload_protoFrame _
+  have h3 : instPayload (protoFrame q) = none := instPayload_protoFrame _
+  have h4 : protoPayload (protoFrame q) = some q := protoPayload_protoFrame _
   change (MvaImplWithRBC.brachaHandleMsg _ n (src, dasPayload q) s).1.1.1 = _
   simp only [MvaImplWithRBC.brachaHandleMsg, h1, h2]
   change (MvaImplWithRbcIcg.icgHandleMsg _ _ n (src, protoFrame q) s.1).1.1 = _

@@ -58,7 +58,7 @@ theorem castVote_ready {F : Fast} {nid : ℕ} {votes : List ConsensusVal} {tro :
     · simp
     · simp
     · split <;> simp
-    · exact absurd (by rw [hr, hs, hf]; rfl) h3
+    · exact absurd (by simp [hr, hs, hf]) h3
 
 /-- Sending an early vote preserves a previously set `flushSent` flag. -/
 theorem sendEarly_flush_mono (F : Fast) (votes : List ConsensusVal) (h : F.flushSent = true) :
@@ -124,15 +124,8 @@ theorem sendFlush_ready (F : Fast) (votes : List ConsensusVal)
   | none =>
     right
     cases hs : F.flushSent
-    · have hne : F.inMsgs ≠ [] := by
-        intro he
-        have hq : IsQuorum (((F.inMsgs.filter fun m => isValid votes m.2)).map Prod.fst) := by
-          simpa [ready, isQuorumB_eq] using hr
-        rw [he] at hq
-        exact hnil hq
-      have he : F.inMsgs.isEmpty = false := by simpa using hne
-      unfold sendFlush
-      simp [hs, he, hr, hv]
+    · unfold sendFlush
+      simp [hs, hr, hv]
     · exact sendFlush_mono F votes hs
 
 /-- A newly set `flushSent` flag is backed by an emitted `encodeFlush` message. -/

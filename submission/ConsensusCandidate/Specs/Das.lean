@@ -1358,8 +1358,8 @@ def encodeState : Option Ballot → ByteString
   | none => [9]
   | some b => 10 :: encodeBallot b
 
-/-- Compact 1-byte payload committing to the sender's cast ballot and announcing its value as candidate. -/
-def encodeStateConfirm : ByteString := [11]
+/-- Compact 0-byte payload committing to the sender's cast ballot and announcing its value as candidate. -/
+def encodeStateConfirm : ByteString := []
 
 /-- Compact 1-byte payload marking the sender's own candidate. -/
 def encodeMarkSelf : ByteString := [12]
@@ -1480,7 +1480,7 @@ def Fast.recv (n src : ℕ) (p : ByteString) (F : Fast) : Fast :=
     match decodeBallot n q with
     | some b => { F with grp := F.grp.recvState src (some b) }
     | none => F
-  | [11] => ({ F with grp := F.grp.recvConfirm src }).resolveConfirm src
+  | [] => ({ F with grp := F.grp.recvConfirm src }).resolveConfirm src
   | 13 :: q =>
     match ConsensusValSerial.decode q with
     | some v => F.recvEarly src v
@@ -1538,8 +1538,10 @@ def Fast.castVote (nid : ℕ) (votes : List ConsensusVal) (tro : Bool) (F : Fast
           then encodeVoteEarly else encodeVote (some v)
         | _, _ => encodeVote o
       ({ F with vote := some o }, [msg])
-    else if F.ready votes && F.flushSent &&
-        (F.flushed nid || decide (F.inMsgs.length = participants.length)) then
+    else if F.ready votes &&
+        ((F.early.isNone && decide (F.inMsgs.length = c.length)) ||
+          decide (F.inMsgs.length = participants.length) ||
+          (F.flushSent && F.flushed nid)) then
       match c.head? with
       | some m =>
         ({ F with vote := some none, grp := { F.grp with ballot := some (c.map Prod.fst, m.2) } },
@@ -1648,7 +1650,7 @@ def Fast.choose (nid : ℕ) (votes : List ConsensusVal) (F : Fast) : Fast :=
       match o with
       | some v => isQuorumB (F.voters (isVoteFor v))
       | none => false
-    if F.clear nid && isQuorumB w && (fastMatch || F.flushMsgs.all fun m => inNats m w) then
+    if F.clear nid && isQuorumB w && (fastMatch || F.inMsgs.all fun m => inNats m.1 w) then
       { F with pick := F.choice votes o }
     else F
   | _, _ => F
