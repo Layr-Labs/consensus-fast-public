@@ -139,22 +139,22 @@ end BrachaMsg
 followed by a payload of the protocol. -/
 
 /-- The payload carrying a message of Bracha's algorithm. -/
-def rbcFrame (m : BrachaMsg) : ByteString := 0 :: m.encode
+def rbcFrame (m : BrachaMsg) : ByteString := 254 :: m.encode
 
-/-- The payload carrying the protocol payload `q`. Payloads whose leading byte is neither `0` nor `1`
-pass through without an extra framing byte. -/
+/-- The payload carrying the protocol payload `q`. Payloads whose leading byte is neither `254` nor
+`255` pass through without an extra framing byte. -/
 def protoFrame (q : ByteString) : ByteString :=
   match q with
-  | b :: _ => if b = 0 ∨ b = 1 then 1 :: q else q
-  | [] => [1]
+  | b :: _ => if b = 254 ∨ b = 255 then 255 :: q else q
+  | [] => [255]
 
 def rbcPayload : ByteString → Option BrachaMsg
   | [] => none
-  | b :: r => if b = 0 then BrachaMsg.decode r else none
+  | b :: r => if b = 254 then BrachaMsg.decode r else none
 
 def protoPayload : ByteString → Option ByteString
   | [] => none
-  | b :: q => if b = 0 then none else if b = 1 then some q else some (b :: q)
+  | b :: q => if b = 254 then none else if b = 255 then some q else some (b :: q)
 
 @[simp] theorem rbcPayload_rbcFrame (m : BrachaMsg) : rbcPayload (rbcFrame m) = some m := by
   simp [rbcPayload, rbcFrame, BrachaMsg.decode_encode]
@@ -169,7 +169,7 @@ def protoPayload : ByteString → Option ByteString
     simp only [protoFrame]
     split_ifs with h
     · simp [rbcPayload]
-    · have hb : b ≠ 0 := fun h0 => h (.inl h0)
+    · have hb : b ≠ 254 := fun h0 => h (.inl h0)
       simp [rbcPayload, hb]
 
 @[simp] theorem protoPayload_protoFrame (q : ByteString) :
@@ -180,8 +180,8 @@ def protoPayload : ByteString → Option ByteString
     simp only [protoFrame]
     split_ifs with h
     · simp [protoPayload]
-    · have hb0 : b ≠ 0 := fun h0 => h (.inl h0)
-      have hb1 : b ≠ 1 := fun h1 => h (.inr h1)
+    · have hb0 : b ≠ 254 := fun h0 => h (.inl h0)
+      have hb1 : b ≠ 255 := fun h1 => h (.inr h1)
       simp [protoPayload, hb0, hb1]
 
 theorem protoPayload_eq_none_of_rbcPayload {p : ByteString} {m : BrachaMsg}
