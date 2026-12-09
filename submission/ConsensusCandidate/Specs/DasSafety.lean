@@ -3750,7 +3750,7 @@ theorem handleMsg_grp (msg : Message) (s : Node) :
     (msg.2 = [242] ∧ (s.handleMsg msg).fast.grp = s.fast.grp.recvState msg.1 none) ∨
     (∃ q v, msg.2 = 243 :: q ∧ ConsensusValSerial.decode q = some v ∧
       (s.handleMsg msg).fast.grp = s.fast.grp.recvState msg.1 (some v)) ∨
-    (msg.2 = [244] ∧ (s.handleMsg msg).fast.grp = s.fast.grp.recvAck msg.1) := by
+    (msg.2 = encodeAck ∧ (s.handleMsg msg).fast.grp = s.fast.grp.recvAck msg.1) := by
   have hV : ∀ (src : ℕ) (o : Option ConsensusVal) (F : Fast),
       (F.recvVote src o).grp = F.grp := fun src o F => by
     unfold Fast.recvVote
@@ -6847,7 +6847,7 @@ structure GroupInv (st : (impl f).State) : Prop where
       ((impl f).node st msg.1).fast.grp.stateSent = true ∧ q = ConsensusValSerial.encode v
   stateRecv : ∀ n, ∀ e ∈ ((impl f).node st n).fast.grp.stateMsgs, nodeIsByz e.1 = false →
     ((impl f).node st e.1).fast.grp.state = some e.2
-  ackSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → msg.2 = [244] →
+  ackSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → msg.2 = encodeAck →
     ∃ v, ((impl f).node st msg.1).fast.grp.state = some (some v)
   ackRecv : ∀ n, ∀ src ∈ ((impl f).node st n).fast.grp.ackMsgs, nodeIsByz src = false →
     ∃ v, ((impl f).node st src).fast.grp.state = some (some v)
@@ -7298,34 +7298,40 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
         exact ⟨v, (M _).2.1 _ h1⟩
       · rw [hh] at hb
         cases hb
-      · rw [hq] at he
+      · rw [hq, encodeAck] at he
         simp [encodeActivated] at he
-      · rw [hq] at he
+      · rw [hq, encodeAck] at he
         simp [encodeInput] at he
-      · rw [hq] at he
+      · rw [hq, encodeAck] at he
         simp [encodePing] at he
-      · rw [hq] at he
+      · rw [hq, encodeAck] at he
         rcases he with he | ⟨w, -, -, he⟩ | ⟨w, idx, pos, c, -, hi, hp, -, -, he⟩
         · cases o with
           | none => simp [encodeVote] at he
-          | some w => exact absurd he.symm (encodeVoteSome_ne_cons w (by decide) (by decide))
+          | some w =>
+            cases hw : ConsensusValSerial.encode w with
+            | nil => simp [encodeVote, encodeVoteSome, hw] at he
+            | cons b rest =>
+              by_cases hb : b.toNat < 198 <;> simp [encodeVote, encodeVoteSome, hw, hb] at he
         · simp [encodeVoteOwn] at he
-        · exact absurd he.symm (encodeChunkVote_ne_cons hi hp (by decide))
-      · rw [hq] at he
+        · simp [encodeChunkVote] at he
+      · rw [hq, encodeAck] at he
         simp [encodeCand] at he
-      · rw [hq] at he
+      · rw [hq, encodeAck] at he
         cases o <;> simp [encodeMark] at he
-      · rw [hq] at he
+      · rw [hq, encodeAck] at he
         simp only [encodeCast, encodeRow] at he
         split_ifs at he <;> simp at he
-      · rw [hq] at he
+      · rw [hq, encodeAck] at he
         cases o <;> simp [encodeState] at he
       · exact ⟨v, hv⟩
-      · rw [hq] at he
+      · rw [hq, encodeAck] at he
         simp only [encodePreRow] at he
         split_ifs at he <;> simp at he
-      · rw [hq] at he
-        exact absurd he.symm (encodeStreamRow_ne_cons S' _ tail (by decide))
+      · rw [hq, encodeAck] at he
+        obtain ⟨b, r, hr, -⟩ := encodeStreamRow_head S' _ tail
+        rw [hr] at he
+        cases he
     -- 7. ackRecv
     · have hold : src ∈ ((impl f).node st n).fast.grp.ackMsgs →
           ∃ v, ((impl f).node st' src).fast.grp.state = some (some v) := fun h => by

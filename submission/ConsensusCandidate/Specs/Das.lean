@@ -1484,8 +1484,8 @@ def encodeState : Option ConsensusVal → ByteString
   | none => [242]
   | some v => 243 :: ConsensusValSerial.encode v
 
-/-- The 1-byte payload acknowledging a commit. -/
-def encodeAck : ByteString := [244]
+/-- The empty payload acknowledging a commit. -/
+def encodeAck : ByteString := []
 
 /-- The payload carrying pre-streamed row chunk `idx` with values `vals`. -/
 def encodePreRow (idx : ℕ) (vals : List ConsensusVal) : ByteString :=
@@ -1683,7 +1683,7 @@ def Fast.recv (n src : ℕ) (p : ByteString) (F : Fast) : Fast :=
     match ConsensusValSerial.decode q with
     | some v => { F with grp := F.grp.recvState src (some v), lock := F.lock.recvCand src v }
     | none => F
-  | [244] => { F with grp := F.grp.recvAck src }
+  | [] => { F with grp := F.grp.recvAck src }
   | _ =>
     match decodeChunkVote p with
     | some (idx, pos) => F.recvChunkVote src idx pos
