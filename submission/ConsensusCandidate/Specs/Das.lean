@@ -319,6 +319,8 @@ structure Fast where
   voteMsgs : List (ℕ × Option ConsensusVal)
   grp : Group
   lock : Lock
+  bootReadySent : Bool
+  bootReadyMsgs : List ℕ
 
 /-- Port of `das_node_state`. -/
 structure Node where
@@ -365,7 +367,7 @@ namespace Node
 
 /-- Port of `das_node_init_state`. -/
 def init : Node := ⟨[], none, ∅, ∅, ∅, ∅, 0, 0, [], false, ⟨[], false, false, [], none, [],
-  ⟨none, [], none, []⟩, ⟨none, [], none, [], none⟩⟩⟩
+  ⟨none, [], none, []⟩, ⟨none, [], none, [], none⟩, false, []⟩⟩
 
 /-- The decision of round `r`. -/
 def decision (s : Node) (r : ℕ) : Decision := (s.decisions.lookup r).getD .undecided
@@ -1396,6 +1398,8 @@ def Fast.recv (n src : ℕ) (p : ByteString) (F : Fast) : Fast :=
     | some v => F.recvInput src v
     | none => F
   | [0, 2] => { F with pingMsgs := src :: F.pingMsgs }
+  | [0, 11] =>
+    if inNats src F.bootReadyMsgs then F else { F with bootReadyMsgs := src :: F.bootReadyMsgs }
   | [0, 3] => F.recvVote src none
   | 0 :: 4 :: q =>
     match ConsensusValSerial.decode q with
@@ -1684,12 +1688,20 @@ def Node.fastSend (nid : ℕ) (s : Node) : Node × List ByteString :=
   let p3 := p2.1.sendPing s.validVotes
   let p4 := p3.1.lock.send (Node.candInput { s with fast := p3.1 }) tro
   let lockPackets := p4.2.filter fun q => !Lock.carriedCandidate s.fast.grp.state.isNone p0.1.grp.state q
-  ({ s with fast := { p3.1 with lock := p4.1 } }, p0.2 ++ p1.2 ++ p2.2 ++ p3.2 ++ lockPackets)
+  let boot := p3.1.vote.isSome && isQuorumB (p3.1.voters fun _ => true)
+  let notice :=
+    if boot && !p3.1.bootReadySent && !p0.1.grp.state.isSome then [[0, 11]] else []
+  ({ s with fast := { p3.1 with lock := p4.1, bootReadySent := p3.1.bootReadySent || boot } },
+    p0.2 ++ p1.2 ++ p2.2 ++ p3.2 ++ lockPackets ++ notice)
 
 /-- Service the activated rounds once the node has voted and has the votes of a quorum. Both need only the
 fast choice, independently of RBC and TRO. -/
 def Node.rounds (s : Node) : List ℕ :=
-  if s.fast.vote.isSome && isQuorumB (s.fast.voters fun _ => true) then List.range (s.actRound + 1) else []
+  let ready := participants.filter fun n =>
+    inNats n s.fast.bootReadyMsgs || s.fast.grp.stateMsgs.any fun m => decide (m.1 = n)
+  if s.fast.vote.isSome && isQuorumB (s.fast.voters fun _ => true) && isQuorumB ready then
+    List.range (s.actRound + 1)
+  else []
 
 /-- The Das protocol, as an MVA implementation using reliable broadcast and TRO. -/
 def impl (f : ℕ) [Byzantine.ConsensusNodeAssump] [Byzantine.StandardConfig f] [AsksConfig] :

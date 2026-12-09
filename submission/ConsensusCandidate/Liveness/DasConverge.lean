@@ -850,6 +850,7 @@ theorem das_tro_act_round {st : (impl f).State} (hval : (impl f).sem.ValidState 
           rw [hn]
           change r ∈ ((impl f).node st n).rounds at hr
           unfold Node.rounds at hr
+          dsimp only at hr
           split at hr
           · exact Nat.lt_succ_iff.1 (List.mem_range.1 hr)
           · simp at hr
@@ -1138,7 +1139,7 @@ theorem das_netInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : N
     have htm := fun n => step_troMaxRound_mono hstep n
     refine ⟨fun msg hm hh ρ hρ => ?_, fun n ρ src h => ?_, fun n hn => ?_, fun n => ?_⟩
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, hr, he, hn'⟩ | ⟨v, -, he⟩ | he |
-          ⟨o, -, he⟩ | ⟨v, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩ | ⟨o, -, he⟩
+          ⟨o, -, he⟩ | ⟨v, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩ | ⟨o, -, he⟩ | he
       · exact le_trans (ih.sent msg hm hh ρ hρ) (hact _)
       · rw [hh] at hb
         cases hb
@@ -1160,6 +1161,8 @@ theorem das_netInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : N
         simp [encodeCast, decodeActivated, Serialize.decodeNat] at hρ
       · rw [he] at hρ
         cases o <;> simp [encodeState, decodeActivated, Serialize.decodeNat] at hρ
+      · rw [he] at hρ
+        simp [decodeActivated, Serialize.decodeNat] at hρ
     · rcases step_actMsgs_cases hstep n with hs | ⟨msg, hm, hn'⟩
       · obtain ⟨p, hp, hd⟩ := ih.recv n ρ src (hs h)
         exact ⟨p, hsm hp, hd⟩

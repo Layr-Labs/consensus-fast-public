@@ -40,11 +40,34 @@ theorem das_bootstrap_step {st st' : (impl f).State} (hstep : (impl f).sem.step 
     rw [e]
     exact ⟨fun h => h1.trans h, fun h => h2.trans h, fun h => by rwa [h3], h5, h6, h4⟩
 
+theorem step_bootReadies {st st' : (impl f).State} (hstep : (impl f).sem.step st st')
+    (n : ℕ) : ((impl f).node st n).fast.bootReadies ⊆ ((impl f).node st' n).fast.bootReadies := by
+  rcases step_fast hstep n with e | ⟨-, e | ⟨msg, -, e⟩⟩
+  · rw [e]
+  · rw [e]
+    intro k hk
+    obtain ⟨hk, h⟩ := Fast.mem_bootReadies.1 hk
+    apply Fast.mem_bootReadies.2
+    rw [Node.fastSend_bootReadyMsgs, (Node.fastSend_fast _ _).2.2.2.2]
+    exact ⟨hk, h⟩
+  · rw [e]
+    intro k hk
+    obtain ⟨hk, h⟩ := Fast.mem_bootReadies.1 hk
+    refine Fast.mem_bootReadies.2 ⟨hk, h.imp (fun hm => (Node.handleMsg_bootReady_fields _ _).2 hm) ?_⟩
+    rintro ⟨o, ho⟩
+    refine ⟨o, ?_⟩
+    rcases Node.handleMsg_grp msg ((impl f).node st n) with e | ⟨q, b, -, -, e⟩ | ⟨-, e⟩ |
+        ⟨q, b, -, -, e⟩ <;> rw [e]
+    · exact ho
+    · rwa [((Group.recv_fields _ _).1 _).2.2.1]
+    · exact ((Group.recv_fields _ _).2 _).2.2.2.1 ho
+    · exact ((Group.recv_fields _ _).2 _).2.2.2.1 ho
+
 /-- An open gate stays open after an implementation step. -/
 theorem step_gate {st st' : (impl f).State} (hstep : (impl f).sem.step st st')
     {n : ℕ} (h : ((impl f).node st n).fast.Gate) : ((impl f).node st' n).fast.Gate :=
   have hs := das_bootstrap_step hstep n
-  h.mono hs.2.2.1 hs.2.2.2.2.2
+  h.mono hs.2.2.1 hs.2.2.2.2.2 (step_bootReadies hstep n)
 
 /-- Every activated TRO instance belongs to a node with an open gate. -/
 theorem das_tro_activation_gate {st : (impl f).State} (hval : (impl f).sem.ValidState st)
