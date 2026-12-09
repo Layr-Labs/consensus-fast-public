@@ -1685,7 +1685,7 @@ theorem _root_.Das.Fast.castVote_row {nid : ℕ} {proposal : Option ConsensusVal
     · rw [if_pos h1] at h
       exact .inl h
     · rw [if_neg h1] at h ⊢
-      by_cases h2 : decide ((F.validInputs votes).length = participants.length) = true
+      by_cases h2 : positiveReady (F.validInputs votes) votes = true
       · rw [if_pos h2] at h
         exact .inl h
       · rw [if_neg h2] at h ⊢
@@ -1702,17 +1702,17 @@ theorem _root_.Das.Fast.castVote_row {nid : ℕ} {proposal : Option ConsensusVal
             simp only [hm] at h ⊢
             split_ifs at h ⊢ with hk hnc
             · cases h
-              refine .inr ⟨rfl, trivial, rfl, ?_, h3.1, by simpa using h2⟩
+              refine .inr ⟨rfl, trivial, rfl, ?_, h3.1, by intro he; exact h2 (by simp [positiveReady, he])⟩
               refine List.Subset.trans ?_ (List.subset_append_right _ _)
               unfold rowValues
               rw [if_pos hk]
               exact List.filter_subset_self _
             · cases h
-              refine .inr ⟨rfl, trivial, rfl, ?_, h3.1, by simpa using h2⟩
+              refine .inr ⟨rfl, trivial, rfl, ?_, h3.1, by intro he; exact h2 (by simp [positiveReady, he])⟩
               exact List.append_subset.2 ⟨List.subset_append_left _ _,
                 List.Subset.trans (List.filter_subset_self _) (List.subset_append_right _ _)⟩
             · cases h
-              exact .inr ⟨rfl, trivial, rfl, List.nil_subset _, h3.1, by simpa using h2⟩
+              exact .inr ⟨rfl, trivial, rfl, List.nil_subset _, h3.1, by intro he; exact h2 (by simp [positiveReady, he])⟩
         · rw [if_neg h3] at h
           exact .inl h
 
@@ -1744,7 +1744,7 @@ theorem _root_.Das.Fast.castVote_vote {nid : ℕ} {proposal : Option ConsensusVa
     by_cases h1 : tro = true
     · rw [if_pos h1] at h; cases h
     · rw [if_neg h1] at h
-      by_cases h2 : decide ((F.validInputs votes).length = participants.length) = true
+      by_cases h2 : positiveReady (F.validInputs votes) votes = true
       · rw [if_pos h2] at h
         refine .inr ⟨rfl, by simpa using h1, ?_⟩
         obtain ⟨⟨j, w⟩, he, hw⟩ := List.mem_map.1 (minVal_mem (Option.some.inj h))
@@ -1839,7 +1839,7 @@ theorem _root_.Das.Fast.mem_castVote {nid : ℕ} {proposal : Option ConsensusVal
     · simp only [if_pos h1] at h ⊢
       exact .inl ⟨none, rfl, .inl (List.mem_singleton.1 h)⟩
     · simp only [if_neg h1] at h ⊢
-      by_cases h2 : decide ((F.validInputs votes).length = participants.length) = true
+      by_cases h2 : positiveReady (F.validInputs votes) votes = true
       · simp only [if_pos h2] at h ⊢
         cases hm : minVal ((F.validInputs votes).map Prod.snd) with
         | none =>
@@ -1902,7 +1902,7 @@ theorem _root_.Das.Fast.castVote_new {nid : ℕ} {proposal : Option ConsensusVal
     by_cases h1 : tro = true
     · simp only [if_pos h1] at h ⊢; exact .inl h
     · simp only [if_neg h1] at h ⊢
-      by_cases h2 : decide ((F.validInputs votes).length = participants.length) = true
+      by_cases h2 : positiveReady (F.validInputs votes) votes = true
       · simp only [if_pos h2] at h ⊢; exact .inl h
       · simp only [if_neg h2] at h ⊢
         cases hm : minVal ((F.validInputs votes).map Prod.snd) <;> simp only [hm] at h ⊢
@@ -1939,7 +1939,7 @@ theorem _root_.Das.Fast.castVote_vote_new {nid : ℕ} {proposal : Option Consens
     · simp only [if_pos h1] at h ⊢
       cases h; exact .inr (.inl (List.mem_singleton_self _))
     · simp only [if_neg h1] at h ⊢
-      by_cases h2 : decide ((F.validInputs votes).length = participants.length) = true
+      by_cases h2 : positiveReady (F.validInputs votes) votes = true
       · simp only [if_pos h2] at h ⊢
         cases h
         cases hm : minVal ((F.validInputs votes).map Prod.snd) with
@@ -1998,7 +1998,7 @@ theorem _root_.Das.Fast.castVote_ready {nid : ℕ} {proposal : Option ConsensusV
     by_cases h1 : tro = true
     · simp [if_pos h1]
     · simp only [if_neg h1]
-      by_cases h2 : decide ((F.validInputs votes).length = participants.length) = true
+      by_cases h2 : positiveReady (F.validInputs votes) votes = true
       · simp only [if_pos h2]; simp
       · simp only [if_neg h2]
         cases hm : minVal ((F.validInputs votes).map Prod.snd) <;> simp only [hm]

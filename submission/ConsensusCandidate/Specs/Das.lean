@@ -1827,6 +1827,13 @@ def nextChunkVals (v : ConsensusVal) (votes : List ConsensusVal)
   votes.filter fun w => !lexLt e (ConsensusValSerial.encode w) &&
     !(sentChunks.any fun c => isValid c w)
 
+/-- A positive vote may also start when a quorum of authenticated valid inputs includes
+    the node's least locally validated value. This predicts a common preference; a mistaken
+    prediction does not constitute a certificate. -/
+def positiveReady (c : List (ℕ × ConsensusVal)) (votes : List ConsensusVal) : Bool :=
+  decide (c.length = participants.length) ||
+    (isQuorumB (c.map Prod.fst) && (minVal votes).any fun v => isValid (c.map Prod.snd) v)
+
 /-- Cast the vote: for the smallest input once the inputs of all participants are there and valid
 (using the 1-byte self-vote when that minimum equals the node's own already-broadcast input); a row
 if the node has the valid inputs of a quorum and either its ping has come back to it, an input of
@@ -1839,7 +1846,7 @@ def Fast.castVote (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
   | none =>
     let c := F.validInputs votes
     if tro then ({ F with vote := some none }, [encodeVote none])
-    else if decide (c.length = participants.length) then
+    else if positiveReady c votes then
       let mv := minVal (c.map Prod.snd)
       let pkt :=
         match mv with
