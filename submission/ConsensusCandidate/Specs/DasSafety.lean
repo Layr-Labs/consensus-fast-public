@@ -1222,6 +1222,43 @@ theorem _root_.Das.isVoteFor_iff {v : ConsensusVal} {o : Option ConsensusVal} :
   | none => simp [isVoteFor]
   | some w => simp [isVoteFor, bytesEqual_eq, encode_inj_iff]
 
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+theorem compactCommit_cases (state : Option (Option Ballot)) (cand : Option ConsensusVal)
+    (msgs : List ByteString) :
+    compactCommit state cand msgs = msgs ∨
+    ∃ b, state = some (some b) ∧ cand = some b.2 ∧
+      compactCommit state cand msgs = [encodeStateConfirm] := by
+  unfold compactCommit
+  split
+  · split
+    · next h => exact .inr ⟨_, rfl, isVoteFor_iff.1 h, rfl⟩
+    · exact .inl rfl
+  · exact .inl rfl
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+theorem mem_compactCommit {state cand msgs p} (h : p ∈ compactCommit state cand msgs) :
+    p ∈ msgs ∨ ∃ b, state = some (some b) ∧ cand = some b.2 ∧ p = encodeStateConfirm := by
+  rcases compactCommit_cases state cand msgs with he | ⟨b, hs, hc, he⟩
+  · rw [he] at h
+    exact .inl h
+  · rw [he] at h
+    exact .inr ⟨b, hs, hc, List.mem_singleton.1 h⟩
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+theorem compactCommit_covers {state cand msgs o} {pre post : List ByteString}
+    (hs : state = some o) (h : encodeState o ∈ msgs) :
+    encodeState o ∈ pre ++ (compactCommit state cand msgs ++ post) ∨
+    ∃ b, o = some b ∧ encodeStateConfirm ∈ pre ++ (compactCommit state cand msgs ++ post) := by
+  rcases compactCommit_cases state cand msgs with he | ⟨b, hb, _, he⟩
+  · rw [he]
+    exact .inl (List.mem_append_right _ (List.mem_append_left _ h))
+  · rw [he]
+    exact .inr ⟨b, Option.some.inj (hs.symm.trans hb),
+      List.mem_append_right _ (List.mem_append_left _ List.mem_cons_self)⟩
+
 /-- The participants that have voted otherwise than for `v`, as far as the node knows. -/
 abbrev _root_.Das.Fast.Against [ConsensusValSerial] (F : Fast) (v : ConsensusVal) : Prop :=
   IsWeakQuorum (F.voters fun o => !isVoteFor v o)
@@ -4366,10 +4403,14 @@ theorem mem_fastSend {nid : ℕ} {s : Node} {p : ByteString} (h : p ∈ (s.fastS
             · exact .inr (.inl (.inr (.inl h1)))
             · exact .inr (.inl (.inr (.inr (.inl h1))))
     · rcases List.mem_append.1 h with h | h
-      · obtain ⟨o, h1, h2⟩ := Group.mem_fix h
-        refine .inr (.inr (.inr (.inr (.inr (.inl ⟨o, ?_, h2⟩)))))
-        rw [(fastSend_fast nid s).2.2.2.2.1]
-        exact h1
+      · rcases mem_compactCommit h with h | ⟨b, hs, hc, he⟩
+        · obtain ⟨o, h1, h2⟩ := Group.mem_fix h
+          refine .inr (.inr (.inr (.inr (.inr (.inl ⟨o, ?_, h2⟩)))))
+          rw [(fastSend_fast nid s).2.2.2.2.1]
+          exact h1
+        · refine .inr (.inr (.inr (.inr (.inr (.inr ⟨b, ?_, hc, he⟩)))))
+          rw [(fastSend_fast nid s).2.2.2.2.1]
+          exact hs
       · rcases Lock.mem_send h with h1 | h1 | h1
         · exact .inr (.inl (.inl h1))
         · exact .inr (.inl (.inr (.inl h1)))
@@ -4416,7 +4457,7 @@ theorem fastSend_grp_new {nid : ℕ} {s : Node} :
       · cases Node.candInput _
         · exact .inr (.inl (List.mem_append_right _ (List.mem_append_left _ h)))
         · exact .inr (.inl (List.mem_append_right _ (List.mem_append_left _ h)))
-      · exact .inr (.inl (List.mem_append_right _ (List.mem_append_left _ h)))
+      · exact .inr (compactCommit_covers ho h)
 
 omit [ConsensusCommittee] in
 variable [ConsensusValSerial] in

@@ -1915,6 +1915,14 @@ def Node.candInput (s : Node) : Option ConsensusVal :=
 def Fast.fix (tro : Bool) (F : Fast) : Fast :=
   { F with grp := (F.grp.fix F.pick.isNone tro F.earlyVoters).1 }
 
+/-- When a fresh commit agrees with an already announced candidate, confirm the sender's cast
+instead of transmitting its members and value again. An idle group emits no confirmation. -/
+def compactCommit (state : Option (Option Ballot)) (cand : Option ConsensusVal)
+    (messages : List ByteString) : List ByteString :=
+  match messages, state with
+  | [_], some (some b) => if isVoteFor b.2 cand then [encodeStateConfirm] else messages
+  | _, _ => messages
+
 /-- The step of the fast choice at a send: fix the state of the group decision, choose if possible, and
 send the new messages. Coalesces a newly committed ballot with the node's first candidate into the
 1-byte `StateConfirm` (`[11]`). -/
@@ -1942,7 +1950,7 @@ def Node.fastSend (nid : ℕ) (s : Node) : Node × List ByteString :=
       match Node.candInput { s with fast := p3.1 } with
       | some v => gf.2 ++ candMsg v :: ((p3.1.lock.sendCand (some v)).1.sendMark tro).2
       | none => gf.2 ++ p4.2
-    | _, _, _ => gf.2 ++ p4.2
+    | _, _, _ => compactCommit gf.1.state p4.1.cand gf.2 ++ p4.2
   ({ s with fast := { p3.1 with lock := p4.1, wait := w } },
     p1.2 ++ pe.2 ++ p2.2 ++ p3.2 ++ tail)
 
