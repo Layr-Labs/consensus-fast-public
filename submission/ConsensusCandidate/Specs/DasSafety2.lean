@@ -522,13 +522,13 @@ candidates and marks of honest nodes are theirs. A marked value is the candidate
 value is marked by the node; or there is a quorum of marks against each other value, and it is the
 candidate of the node or of a weak quorum. -/
 structure LockInv (st : (impl f).State) : Prop where
-  candSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → ∀ q, msg.2 = 253 :: 5 :: q →
+  candSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → ∀ q, msg.2 = 6 :: q →
     ∃ v, ((impl f).node st msg.1).fast.lock.cand = some v ∧ q = ConsensusValSerial.encode v
   candRecv : ∀ n, ∀ e ∈ ((impl f).node st n).fast.lock.candMsgs, nodeIsByz e.1 = false →
     ((impl f).node st e.1).fast.lock.cand = some e.2
-  blankSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → msg.2 = [253, 6] →
+  blankSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → msg.2 = [7] →
     ((impl f).node st msg.1).fast.lock.mark = some none
-  markSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → ∀ q, msg.2 = 253 :: 7 :: q →
+  markSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → ∀ q, msg.2 = 8 :: q →
     ∃ v, ((impl f).node st msg.1).fast.lock.mark = some (some v) ∧ q = ConsensusValSerial.encode v
   markRecv : ∀ n, ∀ e ∈ ((impl f).node st n).fast.lock.markMsgs, nodeIsByz e.1 = false →
     ((impl f).node st e.1).fast.lock.mark = some e.2
@@ -558,33 +558,44 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
       fun msg hm hh q hq => ?_, fun n e h hh => ?_, fun n v h => ?_, fun n v h => ?_,
       fun n v h => ?_⟩
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, -, he⟩ | he |
-          ⟨o, -, he⟩ | ⟨v, -, -, he⟩ | ⟨v, hv, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩ |
-          ⟨S, v, L, -, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩
+          ⟨o, -, he⟩ | ⟨v, hv, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩
       · obtain ⟨v, h1, h2⟩ := ih.candSent msg hm hh q hq
         exact ⟨v, (M _).1 _ h1, h2⟩
-      · rw [hh] at hb; cases hb
-      · rw [hq] at he; simp [encodeActivated] at he
-      · rw [hq] at he; simp [encodeInput] at he
-      · rw [hq] at he; simp [encodePing] at he
-      · rw [hq] at he; exact absurd he.symm (encodeVote_ne_253 (by decide) (by decide))
-      · rw [hq] at he; simp [encodeVoteOwn] at he
+      · rw [hh] at hb
+        cases hb
+      · rw [hq] at he
+        simp [encodeActivated] at he
+      · rw [hq] at he
+        simp [encodeInput] at he
+      · rw [hq] at he
+        simp [encodePing] at he
+      · rw [hq] at he
+        cases o <;> simp [encodeVote] at he
       · rw [hq] at he
         simp only [encodeCand, List.cons.injEq, true_and] at he
         exact ⟨v, hv, he⟩
-      · rw [hq] at he; cases o <;> simp [encodeMark] at he
-      · rw [hq] at he; exact absurd he.symm (encodeRow_ne_253 (by decide) (by decide) (by decide) (by decide) (by decide))
-      · rw [hq] at he; exact absurd he.symm (encodeCastOwn_ne_253 (by decide) (by decide) (by decide))
+      · rw [hq] at he
+        cases o <;> simp [encodeMark] at he
+      · rw [hq] at he
+        simp only [encodeCast, encodeRow] at he
+        split_ifs at he <;> simp at he
       · rw [hq] at he
         cases o with
         | none => simp [encodeState] at he
-        | some b => exact absurd he.symm (encodeBallot_ne_253 (by decide) (by decide))
-      · rw [hq] at he; exact absurd he.symm (encodeAck_ne_253 (by decide) (by decide))
+        | some b =>
+          simp only [encodeState, encodeBallot] at he
+          split_ifs at he <;> simp at he
+      · rw [hq] at he
+        simp only [encodeAck] at he
+        split_ifs at he <;> simp at he
     · have hold : e ∈ ((impl f).node st n).fast.lock.candMsgs →
           ((impl f).node st' e.1).fast.lock.cand = some e.2 := fun h =>
         (M _).1 _ (ih.candRecv n e h hh)
       rcases step_lock hstep n with e1 | ⟨-, ⟨-, e1⟩ | ⟨msg, hm, e1⟩⟩
-      · rw [e1] at h; exact hold h
-      · rw [e1, (Lock.send_fields _ _ _).1] at h; exact hold h
+      · rw [e1] at h
+        exact hold h
+      · rw [e1, (Lock.send_fields _ _ _).1] at h
+        exact hold h
       · rw [e1] at h
         rcases Lock.recv_candMsgs h with h | ⟨q, h1, h2, hd⟩ | ⟨b, h1, hd, hb⟩
         · exact hold h
@@ -602,52 +613,70 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
           rw [← h1, ← hb]
           exact (M _).1 _ hCand
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, -, he⟩ | he |
-          ⟨o, -, he⟩ | ⟨v, -, -, he⟩ | ⟨v, -, he⟩ | ⟨o, ho, he⟩ | ⟨b, -, -, he⟩ |
-          ⟨S, v, L, -, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩
+          ⟨o, -, he⟩ | ⟨v, -, he⟩ | ⟨o, ho, he⟩ | ⟨b, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩
       · exact (M _).2.1 _ (ih.blankSent msg hm hh hq)
-      · rw [hh] at hb; cases hb
-      · rw [hq] at he; simp [encodeActivated] at he
-      · rw [hq] at he; simp [encodeInput] at he
-      · rw [hq] at he; simp [encodePing] at he
-      · rw [hq] at he; exact absurd he.symm (encodeVote_ne_253 (by decide) (by decide))
-      · rw [hq] at he; simp [encodeVoteOwn] at he
-      · rw [hq] at he; simp [encodeCand] at he
+      · rw [hh] at hb
+        cases hb
+      · rw [hq] at he
+        simp [encodeActivated] at he
+      · rw [hq] at he
+        simp [encodeInput] at he
+      · rw [hq] at he
+        simp [encodePing] at he
+      · rw [hq] at he
+        cases o <;> simp [encodeVote] at he
+      · rw [hq] at he
+        simp [encodeCand] at he
       · rw [hq] at he
         cases o with
         | none => exact ho
         | some v => simp [encodeMark] at he
-      · rw [hq] at he; exact absurd he.symm (encodeRow_ne_253 (by decide) (by decide) (by decide) (by decide) (by decide))
-      · rw [hq] at he; exact absurd he.symm (encodeCastOwn_ne_253 (by decide) (by decide) (by decide))
+      · rw [hq] at he
+        simp only [encodeCast, encodeRow] at he
+        split_ifs at he <;> simp at he
       · rw [hq] at he
         cases o with
         | none => simp [encodeState] at he
-        | some b => exact absurd he.symm (encodeBallot_ne_253 (by decide) (by decide))
-      · rw [hq] at he; exact absurd he.symm (encodeAck_ne_253 (by decide) (by decide))
+        | some b =>
+          simp only [encodeState, encodeBallot] at he
+          split_ifs at he <;> simp at he
+      · rw [hq] at he
+        simp only [encodeAck] at he
+        split_ifs at he <;> simp at he
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, -, he⟩ | he |
-          ⟨o, -, he⟩ | ⟨v, -, -, he⟩ | ⟨v, -, he⟩ | ⟨o, ho, he⟩ | ⟨b, -, -, he⟩ |
-          ⟨S, v, L, -, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩
+          ⟨o, -, he⟩ | ⟨v, -, he⟩ | ⟨o, ho, he⟩ | ⟨b, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩
       · obtain ⟨v, h1, h2⟩ := ih.markSent msg hm hh q hq
         exact ⟨v, (M _).2.1 _ h1, h2⟩
-      · rw [hh] at hb; cases hb
-      · rw [hq] at he; simp [encodeActivated] at he
-      · rw [hq] at he; simp [encodeInput] at he
-      · rw [hq] at he; simp [encodePing] at he
-      · rw [hq] at he; exact absurd he.symm (encodeVote_ne_253 (by decide) (by decide))
-      · rw [hq] at he; simp [encodeVoteOwn] at he
-      · rw [hq] at he; simp [encodeCand] at he
+      · rw [hh] at hb
+        cases hb
+      · rw [hq] at he
+        simp [encodeActivated] at he
+      · rw [hq] at he
+        simp [encodeInput] at he
+      · rw [hq] at he
+        simp [encodePing] at he
+      · rw [hq] at he
+        cases o <;> simp [encodeVote] at he
+      · rw [hq] at he
+        simp [encodeCand] at he
       · rw [hq] at he
         cases o with
         | none => simp [encodeMark] at he
         | some v =>
           simp only [encodeMark, List.cons.injEq, true_and] at he
           exact ⟨v, ho, he⟩
-      · rw [hq] at he; exact absurd he.symm (encodeRow_ne_253 (by decide) (by decide) (by decide) (by decide) (by decide))
-      · rw [hq] at he; exact absurd he.symm (encodeCastOwn_ne_253 (by decide) (by decide) (by decide))
+      · rw [hq] at he
+        simp only [encodeCast, encodeRow] at he
+        split_ifs at he <;> simp at he
       · rw [hq] at he
         cases o with
         | none => simp [encodeState] at he
-        | some b => exact absurd he.symm (encodeBallot_ne_253 (by decide) (by decide))
-      · rw [hq] at he; exact absurd he.symm (encodeAck_ne_253 (by decide) (by decide))
+        | some b =>
+          simp only [encodeState, encodeBallot] at he
+          split_ifs at he <;> simp at he
+      · rw [hq] at he
+        simp only [encodeAck] at he
+        split_ifs at he <;> simp at he
     · have hold : e ∈ ((impl f).node st n).fast.lock.markMsgs →
           ((impl f).node st' e.1).fast.lock.mark = some e.2 := fun h =>
         (M _).2.1 _ (ih.markRecv n e h hh)
@@ -788,7 +817,7 @@ def _root_.Das.Lock.Sure (v : ConsensusVal) (L : Lock) : Prop :=
 all members of its group, or it knows it from the lock. -/
 def Node.Sure (v : ConsensusVal) (s : Node) : Prop :=
   (∀ n ∈ participants, (n, some v) ∈ s.fast.voteMsgs) ∨
-    (∃ b, b.2 = v ∧ s.fast.GrpDecided b) ∨ s.fast.lock.Sure v
+    (∃ b, b.2 = v ∧ s.fast.grp.Decided b) ∨ s.fast.lock.Sure v
 
 omit [ConsensusNodeAssump] [AsksConfig] [TroConfig] [ConsensusAssump] in
 theorem Node.sure_of_decided {s : Node} {v : ConsensusVal} (h : s.fast.decided = some v) :
@@ -796,9 +825,9 @@ theorem Node.sure_of_decided {s : Node} {v : ConsensusVal} (h : s.fast.decided =
   unfold Fast.decided at h
   rcases hu : s.fast.unanimous with _ | w
   · rw [hu] at h
-    change (s.fast.grpDecided.map Prod.snd <|>
+    change (s.fast.grp.decided.map Prod.snd <|>
       (s.fast.lock.unanimous <|> s.fast.lock.decided)) = some v at h
-    rcases hg : s.fast.grpDecided with _ | b
+    rcases hg : s.fast.grp.decided with _ | b
     · rw [hg] at h
       change (s.fast.lock.unanimous <|> s.fast.lock.decided) = some v at h
       rcases hl : s.fast.lock.unanimous with _ | w
@@ -809,7 +838,7 @@ theorem Node.sure_of_decided {s : Node} {v : ConsensusVal} (h : s.fast.decided =
         exact .inr (.inr (.inl (Lock.unanimous_spec hl)))
     · rw [hg] at h
       cases h
-      exact .inr (.inl ⟨b, rfl, Fast.grpDecided_spec hg⟩)
+      exact .inr (.inl ⟨b, rfl, Group.decided_spec hg⟩)
   · rw [hu] at h
     cases h
     exact .inl (Fast.unanimous_spec hu)
@@ -854,59 +883,27 @@ theorem das_rowKeep_props (f : ℕ) [StandardConfig f] {S : List ℕ} (hq : IsQu
     omega
   exact ⟨hsubR, hnodupR, hclen, hrlen⟩
 
-/-- In a standard configuration, `fullStateSize = f + 1`. -/
-theorem das_fullStateSize_eq (f : ℕ) [StandardConfig f] : fullStateSize = f + 1 := by
-  unfold fullStateSize
-  have hne : weakQuorums ≠ [] := by
-    obtain ⟨wq, ⟨w, hw, _⟩, _, _⟩ := quorum_exists_honest_weak_quorum honest_set_quorum
-    intro he
-    rw [he] at hw
-    cases hw
-  cases hw : weakQuorums with
-  | nil => exact absurd hw hne
-  | cons q qs =>
-    have hq : q ∈ weakQuorums := by rw [hw]; exact List.mem_cons_self
-    simp [weak_quorum_len f hq]
-
-/-- In a standard configuration, `rowFull S` is always a weak quorum when `S` is a quorum. -/
-theorem das_rowFull_weak_quorum (f : ℕ) [StandardConfig f] {S : List ℕ} (hq : IsQuorum S) :
-    IsWeakQuorum (rowFull S) := by
+/-- In a standard configuration, `rowKeep S` is always a weak quorum when `S` is a quorum. -/
+theorem das_rowKeep_weak_quorum (f : ℕ) [StandardConfig f] {S : List ℕ} (hq : IsQuorum S) :
+    IsWeakQuorum (rowKeep S) := by
   obtain ⟨hsubR, -, hclen, hrlen⟩ := das_rowKeep_props f hq
-  have hsubF : (rowFull S).Sublist (List.range (3 * f + 1)) :=
-    (rowFull_sublist_rowKeep S).trans hsubR
-  have hle : f + 1 ≤ (rowFull S).length := by
-    unfold rowFull
-    cases h : rowKeep S with
-    | nil => rw [h] at hrlen; simp at hrlen; omega
-    | cons a rest =>
-      cases rest with
-      | nil => dsimp only; rw [h] at hrlen; simp at hrlen ⊢; omega
-      | cons b rest' =>
-        dsimp only
-        split_ifs with hc
-        · simp only [List.length_cons] at h ⊢
-          rw [decide_eq_true_eq, das_fullStateSize_eq f] at hc
-          simp only [List.length_cons] at hc
-          omega
-        · rw [← h]
-          omega
-  refine ⟨(rowFull S).take (f + 1), ?_, List.take_subset _ _⟩
+  have hle : f + 1 ≤ (rowKeep S).length := by omega
+  refine ⟨(rowKeep S).take (f + 1), ?_, List.take_subset _ _⟩
   rw [StandardConfig.weak_quorums_eq (f := f), List.mem_sublistsLen]
-  exact ⟨(List.take_sublist _ _).trans hsubF, by rw [List.length_take]; omega⟩
+  exact ⟨(List.take_sublist _ _).trans hsubR, by rw [List.length_take]; omega⟩
 
-/-- In a standard configuration with `1 ≤ f`, `rowKeep S` has an honest member in `rowFull S` and a
-distinct honest member in `rowKeep S` whenever `S` is a quorum. -/
-theorem das_rowKeep_full_and_other_honest (f : ℕ) [StandardConfig f] (hf : 1 ≤ f) {S : List ℕ}
+/-- In a standard configuration with `1 ≤ f`, `rowKeep S` has two distinct honest members whenever
+`S` is a quorum. -/
+theorem das_rowKeep_two_honest (f : ℕ) [StandardConfig f] (hf : 1 ≤ f) {S : List ℕ}
     (hq : IsQuorum S) :
-    ∃ a ∈ rowFull S, ∃ b ∈ rowKeep S, a ≠ b ∧ nodeAssump a = .honest ∧ nodeAssump b = .honest := by
+    ∃ a ∈ rowKeep S, ∃ b ∈ rowKeep S, a ≠ b ∧ nodeAssump a = .honest ∧ nodeAssump b = .honest := by
   obtain ⟨hsubR, hnodupR, hclen, hrlen⟩ := das_rowKeep_props f hq
   have hlen : (rowKeep S).length = f + 2 := by omega
-  obtain ⟨a, ha, hah⟩ := weak_quorum_exists_honest (das_rowFull_weak_quorum f hq)
-  have haK : a ∈ rowKeep S := (rowFull_sublist_rowKeep S).subset ha
+  obtain ⟨a, ha, hah⟩ := weak_quorum_exists_honest (das_rowKeep_weak_quorum f hq)
   let R' := (rowKeep S).erase a
   have hsub' : R'.Sublist (List.range (3 * f + 1)) := (List.erase_sublist).trans hsubR
   have hlen' : R'.length = f + 1 := by
-    rw [List.length_erase_of_mem haK, hlen]
+    rw [List.length_erase_of_mem ha, hlen]
     omega
   have hwq' : IsWeakQuorum R' := by
     refine ⟨R', ?_, List.Subset.refl _⟩
@@ -918,16 +915,16 @@ theorem das_rowKeep_full_and_other_honest (f : ℕ) [StandardConfig f] (hf : 1 �
     exact (List.Nodup.not_mem_erase hnodupR) hb
   exact ⟨a, ha, b, List.mem_of_mem_erase hb, hne, hah, hbh⟩
 
-/-- A commit of an honest node is to the vote of an honest participant, or to a value of its full row. -/
+/-- A commit of an honest node is to the vote of an honest participant, or to a value of its row. -/
 theorem das_commit_report {st : (impl f).State} (hval : (impl f).sem.ValidState st) {n : ℕ}
     {b : Ballot} (h : ((impl f).node st n).fast.grp.state = some (some b)) :
     ∃ j ∈ participants, nodeAssump j = .honest ∧
       (((impl f).node st j).fast.vote = some (some b.2) ∨
-        ∃ c, ((impl f).node st j).fast.grp.row = some c ∧ ∃ L, c.2 = .full L ∧ b.2 ∈ L) := by
+        ∃ c, ((impl f).node st j).fast.grp.row = some c ∧ b.2 ∈ c.2) := by
   obtain ⟨-, -, hq, -, hC⟩ := (das_groupInv hval).commit n b h
-  obtain ⟨j, hj, hjh⟩ := weak_quorum_exists_honest (das_rowFull_weak_quorum f hq)
-  exact ⟨j, (mem_rowFull_mem hj).1, hjh, (hC.keep j hj ((node_is_byz_false j).2 hjh)).imp id
-    fun ⟨L, h1, h2⟩ => ⟨_, h1, L, rfl, h2⟩⟩
+  obtain ⟨j, hj, hjh⟩ := weak_quorum_exists_honest (das_rowKeep_weak_quorum f hq)
+  exact ⟨j, (mem_rowKeep_mem hj).1, hjh, (hC.keep j hj ((node_is_byz_false j).2 hjh)).imp id
+    fun ⟨L, h1, h2⟩ => ⟨_, h1, h2⟩⟩
 
 /-- A value backed by a weak quorum, as far as a node knows, is backed by an honest participant that
 either voted for it or cast a row. -/
@@ -945,12 +942,12 @@ theorem das_backers_report {st : (impl f).State} (hval : (impl f).sem.ValidState
 /-- The value of a report of an honest participant is one of its valid votes and has been proposed. -/
 theorem das_report_origin {st : (impl f).State} (hval : (impl f).sem.ValidState st) {j : ℕ}
     {v : ConsensusVal} (h : ((impl f).node st j).fast.vote = some (some v) ∨
-      ∃ c, ((impl f).node st j).fast.grp.row = some c ∧ ∃ L, c.2 = .full L ∧ v ∈ L) :
+      ∃ c, ((impl f).node st j).fast.grp.row = some c ∧ v ∈ c.2) :
     j ∈ participants ∧ v ∈ ((impl f).node st j).validVotes ∧ FastProposed f st v := by
-  rcases h with h | ⟨c, h1, L, hL, h2⟩
+  rcases h with h | ⟨c, h1, h2⟩
   · exact (das_fastInv hval).vote j v h
-  · obtain ⟨-, -, h3, -, h4, -, -, h5⟩ := (das_groupInv hval).row j c h1
-    exact ⟨h3, h4 L hL h2, .inr (.inr h5)⟩
+  · obtain ⟨-, -, h3, -, h4, h5⟩ := (das_groupInv hval).row j c h1
+    exact ⟨h3, h4 h2, .inr (.inr h5)⟩
 
 /-- If an honest node knows votes for `v` from all participants, then no honest node has another
 candidate. -/
@@ -1020,23 +1017,30 @@ theorem das_commit_uniq {st : (impl f).State} (hval : (impl f).sem.ValidState st
   have e0 : (b.1, L) = (b'.1, L') := Option.some.inj (h1.symm.trans h2)
   have hS : b.1 = b'.1 := (Prod.mk.inj e0).1
   obtain ⟨a, ha, k, hk, hne, hah, hkh⟩ :=
-    das_rowKeep_full_and_other_honest f (G.row j _ h1).2.2.2.2.2.2.2 hq
+    das_rowKeep_two_honest f (G.row j _ h1).2.2.2.2.2 hq
   have hab := (node_is_byz_false a).2 hah
   have hkb := (node_is_byz_false k).2 hkh
-  rcases key a (mem_rowFull_mem ha).2 (hS ▸ (mem_rowFull_mem ha).2) hab with h3 | ⟨Ba, _, h3, _⟩
+  rcases key a (mem_rowKeep_mem ha).2 (hS ▸ (mem_rowKeep_mem ha).2) hab with h3 | ⟨La, _, h3, _⟩
   · exact h3
-  rcases key k (mem_rowKeep_mem hk).2 (hS ▸ (mem_rowKeep_mem hk).2) hkb with h4 | ⟨Bk, _, h4, _⟩
+  rcases key k (mem_rowKeep_mem hk).2 (hS ▸ (mem_rowKeep_mem hk).2) hkb with h4 | ⟨Lk, _, h4, _⟩
   · exact h4
-  obtain ⟨La, rfl⟩ := (G.row a _ h3).2.2.2.2.2.1 ha
-  by_cases hkf : k ∈ rowFull b.1
-  · obtain ⟨Lk, rfl⟩ := (G.row k _ h4).2.2.2.2.2.1 hkf
-    have e1 := C.pairFull a ha k hkf hne hab hkb La Lk h3 h4
-    have e2 := C'.pairFull a (hS ▸ ha) k (hS ▸ hkf) hne hab hkb La Lk (hS ▸ h3) (hS ▸ h4)
-    exact Option.some.inj (e1.symm.trans e2)
-  · obtain ⟨Pk, rfl⟩ := (G.row k _ h4).2.2.2.2.2.2.1 hk hkf
-    have e1 := C.pairPref a ha k hk hkf hab hkb La Pk h3 h4
-    have e2 := C'.pairPref a (hS ▸ ha) k (hS ▸ hk) (hS ▸ hkf) hab hkb La Pk (hS ▸ h3) (hS ▸ h4)
-    exact Option.some.inj (e1.symm.trans e2)
+  have e1 := C.pair a ha k hk hne hab hkb La Lk h3 h4
+  have e2 := C'.pair a (hS ▸ ha) k (hS ▸ hk) hne hab hkb La Lk (hS ▸ h3) (hS ▸ h4)
+  exact Option.some.inj (e1.symm.trans e2)
+
+/-- In a standard configuration, `fullStateSize = f + 1`. -/
+theorem das_fullStateSize_eq (f : ℕ) [StandardConfig f] : fullStateSize = f + 1 := by
+  unfold fullStateSize
+  have hne : weakQuorums ≠ [] := by
+    obtain ⟨wq, ⟨w, hw, _⟩, _, _⟩ := quorum_exists_honest_weak_quorum honest_set_quorum
+    intro he
+    rw [he] at hw
+    cases hw
+  cases hw : weakQuorums with
+  | nil => exact absurd hw hne
+  | cons q qs =>
+    have hq : q ∈ weakQuorums := by rw [hw]; exact List.mem_cons_self
+    simp [weak_quorum_len f hq]
 
 /-- In a standard configuration, `stateFull S` is a weak quorum whenever `S` is a quorum. -/
 theorem das_stateFull_weak_quorum (f : ℕ) [StandardConfig f] {S : List ℕ} (hq : IsQuorum S) :
@@ -1060,26 +1064,13 @@ theorem das_stateFull_weak_quorum (f : ℕ) [StandardConfig f] {S : List ℕ} (h
 
 /-- If a node knows that `b` is decided, its honest members have committed to `b`. -/
 theorem das_decided_commit {st : (impl f).State} (hval : (impl f).sem.ValidState st) {m : ℕ}
-    {b : Ballot} (h : ((impl f).node st m).fast.GrpDecided b) {j : ℕ} (hj : j ∈ b.1)
+    {b : Ballot} (h : ((impl f).node st m).fast.grp.Decided b) {j : ℕ} (hj : j ∈ b.1)
     (hh : nodeAssump j = .honest) : ((impl f).node st j).fast.grp.state = some (some b) := by
   have G := das_groupInv hval
   rcases h.2.2 j hj with hs | ha
   · exact G.stateRecv m _ hs ((node_is_byz_false j).2 hh)
   · obtain ⟨k, hk, hkh⟩ := weak_quorum_exists_honest (das_stateFull_weak_quorum f h.1)
-    have hkb := (node_is_byz_false k).2 hkh
-    have hks : ((impl f).node st k).fast.grp.state = some (some b) := by
-      rcases h.2.1 k hk with hst | ⟨hv, hack⟩
-      · exact G.stateRecv m _ hst hkb
-      · have hkv := (das_fastInv hval).voteRecv m _ hv hkb
-        obtain ⟨c, hkc, hc1⟩ := G.ackRecv m _ hack hkb
-        obtain ⟨-, -, -, hkin, hcert⟩ := G.commit k c hkc
-        rcases hcert.report k hkin hkb with hcv | ⟨L, hkr⟩
-        · rw [hkv] at hcv
-          have hc2 : c.2 = b.2 := (Option.some.inj (Option.some.inj hcv)).symm
-          have hcb : c = b := Prod.ext hc1 hc2
-          rwa [← hcb]
-        · rw [(G.row k _ hkr).1] at hkv
-          cases hkv
+    have hks := G.stateRecv m _ (h.2.1 k hk) ((node_is_byz_false k).2 hkh)
     obtain ⟨c, hjs, hc1⟩ := G.ackRecv m _ ha ((node_is_byz_false j).2 hh)
     have hc2 := das_commit_uniq hval hjs hks
     have hcb : c = b := Prod.ext hc1 hc2
@@ -1109,7 +1100,7 @@ theorem das_dead {st : (impl f).State} (hval : (impl f).sem.ValidState st) {n : 
 /-- If a node knows that the commit `b` is decided, then no honest node has another candidate than the
 value of `b`. -/
 theorem das_cand_of_group {st : (impl f).State} (hval : (impl f).sem.ValidState st) {m : ℕ}
-    {b : Ballot} (h : ((impl f).node st m).fast.GrpDecided b)
+    {b : Ballot} (h : ((impl f).node st m).fast.grp.Decided b)
     {n : ℕ} {w : ConsensusVal} (_hh : nodeAssump n = .honest)
     (hc : ((impl f).node st n).fast.lock.cand = some w) : w = b.2 := by
   have hdead : ¬ ((impl f).node st n).fast.grp.Dead b := fun hd => by
@@ -1335,7 +1326,7 @@ theorem das_sure_uniq {st : (impl f).State} (hval : (impl f).sem.ValidState st) 
     (h' : ((impl f).node st m').Sure v') : v = v' := by
   have hvg : ∀ {m m' : ℕ} {v : ConsensusVal} {b : Ballot},
       (∀ j ∈ participants, (j, some v) ∈ ((impl f).node st m).fast.voteMsgs) →
-      ((impl f).node st m').fast.GrpDecided b → v = b.2 := by
+      ((impl f).node st m').fast.grp.Decided b → v = b.2 := by
     intro m m' v b hv hb
     obtain ⟨i, hi, hih⟩ := quorum_exists_honest hb.1
     obtain ⟨j, hj, hjh, h1⟩ := das_commit_report hval (das_decided_commit hval hb hi hih)
@@ -1428,7 +1419,7 @@ theorem das_cand_origin {st : (impl f).State} (hval : (impl f).sem.ValidState st
     have hfp : FastProposed f st v := by
       rcases h1 with h1 | ⟨c, h1⟩
       · exact ((das_fastInv hval).vote j v h1).2.2
-      · exact .inr (.inr ((das_groupInv hval).row j c h1).2.2.2.2.2.2.2)
+      · exact .inr (.inr ((das_groupInv hval).row j c h1).2.2.2.2.2)
     exact ⟨n, hh, .inr ⟨hn, hv, hfp⟩⟩
   · exact ⟨n, hh, .inr (das_report_origin hval (.inl h))⟩
   · exact ⟨n, hh, .inl (Node.troInput_spec h)⟩
