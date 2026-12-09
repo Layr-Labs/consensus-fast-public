@@ -1601,7 +1601,7 @@ def decodeRowValues (budget : ℕ) (bytes : ByteString) : Option (List Consensus
 
 /-- Prefix width (in bytes) carried by a compact prefix row (`RowPrefix`). 8 bytes (64 bits)
 gives `< 2e-17` collision probability across 32 valid votes while shrinking a 15-value row by ~8x. -/
-def prefWidth : ℕ := 8
+def prefWidth : ℕ := 4
 
 /-- Compact prefix of a consensus value (up to `prefWidth` leading bytes of its encoding). -/
 def valPrefix (v : ConsensusVal) : ByteString :=
@@ -2263,75 +2263,6 @@ def Fast.sendInput (proposal : Option ConsensusVal) (F : Fast) : Fast × List By
   | false, some v => ({ F with inSent := true }, [encodeInput v])
   | _, _ => (F, [])
 
-/-- Advertise the application proposal once locally validated. A multi-member committee may begin
-with the oldest locally validated value while the application proposal is awaiting validation. -/
-def Node.advertisement (s : Node) : Option ConsensusVal :=
-  s.proposal.bind fun v =>
-    if v ∈ s.validVotes then some v
-    else if 1 < participants.length then s.validVotes.getLast? else none
-
-/-- A wire input was locally validated, and only a multi-member committee permits an advertisement
-different from the application proposal. -/
-def Node.AdvertisementOrigin (s : Node) (v : ConsensusVal) : Prop :=
-  v ∈ s.validVotes ∧ (s.proposal = some v ∨ (1 < participants.length ∧ s.validVotes.getLast? = some v))
-
-omit [ConsensusValSerial] [Byzantine.ConsensusCommittee] in
-theorem Node.advertisement_origin {s : Node} {v : ConsensusVal}
-    (h : s.advertisement = some v) : s.AdvertisementOrigin v := by
-  unfold Node.advertisement at h
-  rcases hp : s.proposal with _ | p
-  · simp [hp] at h
-  · simp only [hp, Option.bind_some] at h
-    by_cases hv : p ∈ s.validVotes
-    · rw [if_pos hv] at h
-      have hvalue := Option.some.inj h
-      subst v
-      exact ⟨hv, .inl hp⟩
-    · by_cases hm : 1 < participants.length
-      · rw [if_neg hv, if_pos hm] at h
-        exact ⟨List.mem_of_getLast? h, .inr ⟨hm, h⟩⟩
-      · simp [hv, hm] at h
-
-omit [ConsensusValSerial] [Byzantine.ConsensusCommittee] in
-theorem Node.advertisement_exists {s : Node} {p : ConsensusVal}
-    (hp : s.proposal = some p) (hv : p ∈ s.validVotes) : s.advertisement ≠ none := by
-  simp [Node.advertisement, hp, hv]
-
-/-- An own-value packet may elide its value when both permitted advertisement choices agree. -/
-def Node.ownReference (s : Node) : Option ConsensusVal :=
-  s.proposal.bind fun p => if s.validVotes.getLast? = some p then some p else none
-
-omit [ConsensusValSerial] [Byzantine.ConsensusCommittee] in
-theorem Node.ownReference_spec {s : Node} {v : ConsensusVal} :
-    s.ownReference = some v ↔ s.proposal = some v ∧ s.validVotes.getLast? = some v := by
-  constructor
-  · intro h
-    unfold Node.ownReference at h
-    cases hp : s.proposal with
-    | none => simp [hp] at h
-    | some p =>
-      by_cases ho : s.validVotes.getLast? = some p
-      · have he : p = v := by simpa [hp, ho] using h
-        subst v
-        exact ⟨by simp [hp], ho⟩
-      · simp [hp, ho] at h
-  · rintro ⟨hp, ho⟩
-    simp [Node.ownReference, hp, ho]
-
-omit [ConsensusValSerial] [Byzantine.ConsensusCommittee] in
-theorem Node.ownReference_agrees {s : Node} {u v : ConsensusVal}
-    (hu : s.ownReference = some u) (hv : s.AdvertisementOrigin v) : u = v := by
-  obtain ⟨hp, ho⟩ := Node.ownReference_spec.1 hu
-  rcases hv.2 with h | ⟨_, h⟩
-  · exact Option.some.inj (hp.symm.trans h)
-  · exact Option.some.inj (ho.symm.trans h)
-
-omit [ConsensusValSerial] [Byzantine.ConsensusCommittee] in
-theorem Node.advertisement_of_ownReference {s : Node} {v : ConsensusVal}
-    (h : s.ownReference = some v) : s.advertisement = some v := by
-  obtain ⟨hp, ho⟩ := Node.ownReference_spec.1 h
-  simp [Node.advertisement, hp, List.mem_of_getLast? ho]
-
 /-- The ping of the node, sent early once enough valid votes have been processed, or once it has two
 valid inputs or those of a quorum. -/
 def Fast.sendPing (votes : List ConsensusVal) (F : Fast) : Fast × List ByteString :=
@@ -2375,8 +2306,8 @@ messages. -/
 def Node.fastSend (nid : ℕ) (s : Node) : Node × List ByteString :=
   let tro := (s.troOutputs.lookup 0).isSome
   let p0 := s.fast.fix nid tro
-  let p1 := p0.1.sendInput s.advertisement
-  let p2 := p1.1.castVote nid s.ownReference s.validVotes tro
+  let p1 := p0.1.sendInput s.proposal
+  let p2 := p1.1.castVote nid s.proposal s.validVotes tro
   let p3 := p2.1.sendPing s.validVotes
   let p4 := p3.1.lock.send (Node.candInput { s with fast := p3.1 }) tro
   let lockPackets :=
