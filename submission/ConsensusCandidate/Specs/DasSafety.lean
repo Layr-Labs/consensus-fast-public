@@ -2388,8 +2388,14 @@ variable [ConsensusValSerial] in
 private theorem decodeComb16Vals3_encodeComb16Vals3 {l : List ConsensusVal} {rem : ℕ}
     {payload : ByteString} (h : encodeComb16Vals3 l = some (rem, payload)) :
     rem < 3 ∧ decodeComb16Vals3 rem payload = some l := by
+  by_cases hempty : l = []
+  · subst l
+    change some (0, []) = some (rem, payload) at h
+    cases h
+    exact ⟨by decide, rfl⟩
+  have hnonempty := List.isEmpty_eq_false_iff.mpr hempty
   unfold encodeComb16Vals3 at h
-  dsimp only at h
+  simp only [hnonempty, Bool.false_eq_true, ite_false] at h
   split_ifs at h with hc hr
   cases h
   simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, beq_iff_eq] at hc hr
@@ -2408,6 +2414,13 @@ private theorem decodeComb16Vals3_encodeComb16Vals3 {l : List ConsensusVal} {rem
       l.flatMap fun v => (ConsensusValSerial.encode v).drop 2).length % 62 =
       (natToBytes256 (r / 3)).length := by
     rw [hplen]; omega
+  have hpayload : (natToBytes256 (r / 3) ++
+      l.flatMap fun v => (ConsensusValSerial.encode v).drop 2).isEmpty = false := by
+    apply List.isEmpty_eq_false_iff.mpr
+    intro he
+    rw [he] at hdiv
+    change 0 = l.length at hdiv
+    omega
   have hpw : (combYs 0 l).reverse.Pairwise (· > ·) :=
     List.pairwise_reverse.2 (combYs_pairwise 0 l hsort)
   have hbd : ∀ z ∈ (combYs 0 l).reverse, z < 65576 := by
@@ -2419,7 +2432,7 @@ private theorem decodeComb16Vals3_encodeComb16Vals3 {l : List ConsensusVal} {rem
     rwa [List.length_reverse, combYs_length] at hsd0
   refine ⟨Nat.mod_lt _ (by omega), ?_⟩
   unfold decodeComb16Vals3
-  dsimp only
+  simp only [hpayload, Bool.false_and, Bool.false_eq_true, ite_false]
   rw [hdiv, hmod, List.take_left, List.drop_left, hrt, Nat.div_add_mod,
     combUnrankRev_combRankRev hsd, List.reverse_reverse]
   simp only [h1, h40, decide_true, Bool.and_self, ite_true]
@@ -3523,12 +3536,11 @@ theorem _root_.Das.Group.mem_acks {G : Group} {p : List ℕ → Bool} {n : ℕ} 
   · rintro ⟨o, h1, h2⟩
     exact ⟨_, h1, rfl, h2⟩
 
-/-- The node knows that the members of `b`, a quorum, have all committed to `b`: value-bearing
-confirmations (full state or positive vote + compact ack) from `stateFull b.1` and either full
-state or compact ack from every member of `b.1`. -/
+/-- Every group member confirms the commit group, and a weak quorum of group members provides
+value-bearing evidence through a full state or a matching positive vote and acknowledgment. -/
 def _root_.Das.Fast.GrpDecided (F : Fast) (b : Ballot) : Prop :=
   IsQuorum b.1 ∧
-    (∀ j ∈ stateFull b.1, (j, some b) ∈ F.grp.stateMsgs ∨
+    (∃ q ⊆ b.1, IsWeakQuorum q ∧ ∀ j ∈ q, (j, some b) ∈ F.grp.stateMsgs ∨
       ((j, some b.2) ∈ F.voteMsgs ∧ (j, b.1) ∈ F.grp.ackMsgs)) ∧
     ∀ j ∈ b.1, (j, some b) ∈ F.grp.stateMsgs ∨ (j, b.1) ∈ F.grp.ackMsgs
 
@@ -3564,10 +3576,10 @@ variable [ConsensusValSerial] in
 theorem _root_.Das.Fast.grpDecided_spec {F : Fast} {b : Ballot} (h : F.grpDecided = some b) :
     F.GrpDecided b := by
   have h1 := List.find?_some h
-  rw [Bool.and_eq_true, Bool.and_eq_true, isQuorumB_eq, decide_eq_true_iff, List.all_eq_true,
-    List.all_eq_true] at h1
-  refine ⟨h1.1.1, fun j hj => ?_, fun j hj => ?_⟩
-  · have h2 := h1.1.2 j hj
+  rw [Bool.and_eq_true, Bool.and_eq_true, isQuorumB_eq, isWeakQuorumB_eq,
+    decide_eq_true_iff, decide_eq_true_iff, List.all_eq_true] at h1
+  refine ⟨h1.1.1, ⟨_, List.filter_subset_self _, h1.1.2, fun j hj => ?_⟩, fun j hj => ?_⟩
+  · have h2 := (List.mem_filter.1 hj).2
     unfold Fast.confirms at h2
     rw [Bool.or_eq_true, Bool.and_eq_true, inNats_iff, inNats_iff, inNats_iff] at h2
     rcases h2 with h2 | ⟨hv, ha⟩

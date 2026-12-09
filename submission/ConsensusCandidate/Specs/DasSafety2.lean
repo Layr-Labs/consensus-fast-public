@@ -1065,10 +1065,11 @@ theorem das_decided_commit {st : (impl f).State} (hval : (impl f).sem.ValidState
   have G := das_groupInv hval
   rcases h.2.2 j hj with hs | ha
   · exact G.stateRecv m _ hs ((node_is_byz_false j).2 hh)
-  · obtain ⟨k, hk, hkh⟩ := weak_quorum_exists_honest (das_stateFull_weak_quorum f h.1)
+  · obtain ⟨q, _, hq, hConfirmed⟩ := h.2.1
+    obtain ⟨k, hk, hkh⟩ := weak_quorum_exists_honest hq
     have hkb := (node_is_byz_false k).2 hkh
     have hks : ((impl f).node st k).fast.grp.state = some (some b) := by
-      rcases h.2.1 k hk with hst | ⟨hv, hack⟩
+      rcases hConfirmed k hk with hst | ⟨hv, hack⟩
       · exact G.stateRecv m _ hst hkb
       · have hkv := (das_fastInv hval).voteRecv m _ hv hkb
         obtain ⟨c, hkc, hc1⟩ := G.ackRecv m _ hack hkb

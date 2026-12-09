@@ -1505,10 +1505,11 @@ def decodeComb16Vals (p : ByteString) : Option (List ConsensusVal) :=
       (p.drop (p.length % 62))
   else none
 
-/-- Mod-3 variant of `encodeComb16Vals` that splits `r = 3 * q + rem`, returning `(rem, payload)`
-so `rem ∈ {0, 1, 2}` is absorbed into the leading row quorum tag (`127..189`). -/
+/-- Mod-3 variant of `encodeComb16Vals` that absorbs the rank remainder into the row quorum tag.
+An empty row uses remainder zero and no payload. -/
 def encodeComb16Vals3 (l : List ConsensusVal) : Option (ℕ × ByteString) :=
-  if decide (1 ≤ l.length) && decide (l.length ≤ 40) && isSortedHead16 l &&
+  if l.isEmpty then some (0, [])
+  else if decide (1 ≤ l.length) && decide (l.length ≤ 40) && isSortedHead16 l &&
       l.all (fun v => (ConsensusValSerial.encode v).length == 64) then
     let r := combRankRev l.length (combYs 0 l).reverse
     let rem := r % 3
@@ -1521,7 +1522,8 @@ def encodeComb16Vals3 (l : List ConsensusVal) : Option (ℕ × ByteString) :=
 
 /-- Inverse of `encodeComb16Vals3`. -/
 def decodeComb16Vals3 (rem : ℕ) (p : ByteString) : Option (List ConsensusVal) :=
-  if decide (1 ≤ p.length / 62) && decide (p.length / 62 ≤ 40) then
+  if p.isEmpty && rem == 0 then some []
+  else if decide (1 ≤ p.length / 62) && decide (p.length / 62 ≤ 40) then
     let r := 3 * bytes256ToNat (p.take (p.length % 62)) + rem
     decodeCombTails 0 (combUnrankRev (p.length / 62) r).reverse (p.drop (p.length % 62))
   else none
@@ -1599,9 +1601,9 @@ def decodeRowValues (budget : ℕ) (bytes : ByteString) : Option (List Consensus
         else none
     else none
 
-/-- Prefix width (in bytes) carried by a compact prefix row (`RowPrefix`). 8 bytes (64 bits)
-gives `< 2e-17` collision probability across 32 valid votes while shrinking a 15-value row by ~8x. -/
-def prefWidth : ℕ := 8
+/-- Prefix width in bytes for compact rows. Commit certification still compares full values
+from the full rows against these prefixes. -/
+def prefWidth : ℕ := 4
 
 /-- Compact prefix of a consensus value (up to `prefWidth` leading bytes of its encoding). -/
 def valPrefix (v : ConsensusVal) : ByteString :=
@@ -1640,9 +1642,9 @@ def decodePrefixes : ByteString → Option (List ByteString)
   | _ => none
 
 /-- The encoding of a row:
-- `RowBody.full l`: uses a 3-way quorum tag (`127..189`) plus mod-3 combinadic 16-bit prefix
-  packing when `b.1` is a canonical 5-of-7 quorum and `l` is combinadic-eligible, a stub tag
-  `253 :: 9` when `l` is empty, or general fallback `253 :: 10` / `253 :: 11`.
+- `RowBody.full l`: uses a 3-way quorum tag (`127..189`) for a canonical 5-of-7 quorum
+  with an empty or combinadic-eligible list. Other rows use the bitmask stub tag `253 :: 9`
+  or general fallback `253 :: 10` / `253 :: 11`.
 - `RowBody.pref ps`: uses `253 :: 4` (bitmask quorum) or `253 :: 16` (general quorum) plus
   `encodePrefixes ps`. -/
 def encodeRow (b : Row) : ByteString :=
@@ -1941,9 +1943,7 @@ def fullStateSize : ℕ :=
   | q :: _ => q.length
   | [] => 0
 
-/-- Canonical prefix of `S` whose members send full `encodeState` payloads on commit; remaining
-members send a compact 1-byte `encodeAck` during the fast path and defer full `encodeState` until
-TRO fallback if needed. -/
+/-- Canonical prefix of `S` from which full state senders are chosen. -/
 def stateFull (S : List ℕ) : List ℕ :=
   (canonNodes S).take fullStateSize
 
@@ -1952,10 +1952,8 @@ guaranteeing at least two honest non-stub row senders whenever `1 ≤ f`). -/
 def rowKeep (S : List ℕ) : List ℕ :=
   (canonNodes S).drop ((canonNodes S).length - fullRowSize)
 
-/-- Weak-quorum subset of `rowKeep S` (`f + 1` members in `StandardConfig f`) whose members send
-full candidate value lists; the remaining member of `rowKeep S` (`S[2]` when `f = 2`) sends a
-compact 8-byte prefix row (`RowBody.pref`), cutting downlink contention at `S[4]` and speeding up
-`S[2]`'s `stateFull` commit broadcast while preserving unconditional uniqueness of commits. -/
+/-- Weak-quorum subset of non-stub senders whose rows carry full candidate lists.
+Other non-stub senders carry compact prefixes. -/
 def rowFull (S : List ℕ) : List ℕ :=
   let R := rowKeep S
   match R with
@@ -1969,7 +1967,7 @@ def rowValues (v : ConsensusVal) (votes : List ConsensusVal) : List ConsensusVal
   let e := ConsensusValSerial.encode v
   sortByHead16 (votes.filter fun w => !lexLt e (ConsensusValSerial.encode w))
 
-/-- Compact 8-byte prefixes of filtered candidate values carried by a prefix-row sender. -/
+/-- Compact prefixes of filtered candidate values carried by a prefix-row sender. -/
 def prefValues (v : ConsensusVal) (votes : List ConsensusVal) : List ByteString :=
   let e := ConsensusValSerial.encode v
   (votes.filter fun w => !lexLt e (ConsensusValSerial.encode w)).map valPrefix
@@ -2118,10 +2116,16 @@ def hasVotedFor (v : ConsensusVal) : Option (Option ConsensusVal) → Bool
   | some (some w) => bytesEqual (ConsensusValSerial.encode w) (ConsensusValSerial.encode v)
   | _ => false
 
-/-- Fix the state of the node: its commit, if it can make one (sending a compact ack on the fast path
-when not in `stateFull` or when already having broadcast a matching positive vote in Hop 2, or full
-state otherwise). With the TRO output of round `0`, a node that has not committed gives up, and a
-committed node that only sent an ack broadcasts its full state. -/
+/-- Choose full state senders for the places left in a weak quorum after matching voters. -/
+def Fast.fullSenders (b : Ballot) (F : Fast) : List ℕ :=
+  let positives := (F.voters (isVoteFor b.2)).filter fun j => inNats j b.1
+  let remaining := (stateFull b.1).filter fun j => !inNats j positives
+  remaining.take (fullStateSize - positives.length)
+
+/-- Fix the state of the node. Matching group votes can carry the value when their senders
+acknowledge the group. Fill the remaining weak-quorum slots from `stateFull` with full states.
+With a round-zero TRO output, a committed node broadcasts its full state and an uncommitted
+node gives up. -/
 def Fast.fix (nid : ℕ) (tro : Bool) (F : Fast) : Fast × List ByteString :=
   match F.grp.state with
   | some (some b) =>
@@ -2132,7 +2136,8 @@ def Fast.fix (nid : ℕ) (tro : Bool) (F : Fast) : Fast × List ByteString :=
   | none =>
     match F.commit nid with
     | some b =>
-      if !tro && !F.grp.stateSent && (!inNats nid (stateFull b.1) || hasVotedFor b.2 F.vote) then
+      if !tro && !F.grp.stateSent &&
+          (!inNats nid (F.fullSenders b) || hasVotedFor b.2 F.vote) then
         ({ F with grp := { F.grp with state := some (some b), stateSent := false } }, [encodeAck b.1])
       else
         ({ F with grp := { F.grp with state := some (some b), stateSent := true } }, [encodeState (some b)])
@@ -2154,13 +2159,12 @@ def Fast.ballotCands (F : Fast) : List Ballot :=
       (F.voteMsgs.find? fun vm => decide (vm.1 = m.1)).bind fun vm =>
         vm.2.map fun v => (m.2, v)
 
-/-- The commit made by all members of its group, a quorum: value-bearing confirmations from
-`stateFull b.1` (either full state or positive vote + compact ack) and either full state or compact
-ack from every member of `b.1`. -/
+/-- Decide a group commit when all members of the quorum confirm the group, with matching
+value-bearing evidence from a weak quorum of those members. -/
 def Fast.grpDecided (F : Fast) : Option Ballot :=
   F.ballotCands.find? fun b =>
     isQuorumB b.1 &&
-    (stateFull b.1).all (fun j => F.confirms b j) &&
+    isWeakQuorumB (b.1.filter fun j => F.confirms b j) &&
     b.1.all fun j => inNats j (F.grp.states (isCommitTo b)) || inNats j (F.grp.acks fun S => decide (S = b.1))
 
 /-- The participants that have voted for `v` or cast a row. -/
