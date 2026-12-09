@@ -48,6 +48,14 @@ theorem step_bootTicks {st st' : (impl f).State} (hstep : (impl f).sem.step st s
     exact Node.fastSend_bootTicks_mono n _
   · rw [e, Node.handleMsg_bootTicks]
 
+theorem step_voteTicks {st st' : (impl f).State} (hstep : (impl f).sem.step st st')
+    (n : ℕ) : ((impl f).node st n).fast.voteTicks ≤ ((impl f).node st' n).fast.voteTicks := by
+  rcases step_fast hstep n with e | ⟨-, e | ⟨msg, -, e⟩⟩
+  · rw [e]
+  · rw [e]
+    exact Node.fastSend_voteTicks_mono n _
+  · rw [e, Node.handleMsg_voteTicks]
+
 /-- An open gate stays open after an implementation step. -/
 theorem step_gate {st st' : (impl f).State} (hstep : (impl f).sem.step st st')
     {n : ℕ} (h : ((impl f).node st n).fast.Gate) : ((impl f).node st' n).fast.Gate :=
