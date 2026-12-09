@@ -242,7 +242,6 @@ theorem mem_rbcActivate_round {nid : ℕ} {s : Node} {i : RbcId} {b : UInt8} {r 
   all_goals
     have hrange : r' < s.actRound + 1 := by
       unfold Node.rounds at hr'
-      dsimp only at hr'
       split at hr'
       · exact List.mem_range.1 hr'
       · simp at hr'
