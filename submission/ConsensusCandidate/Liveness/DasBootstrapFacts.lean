@@ -61,7 +61,7 @@ theorem Fast.castVote_report {F : Fast} {nid : ℕ} {proposal : Option Consensus
     exact .inl ⟨_, List.mem_singleton_self _, .inl ⟨_, rfl⟩⟩
   · simp only [if_neg h1] at hnew ⊢
     by_cases h2 : (decide ((F.validInputs votes).length = participants.length) ||
-        F.early nid (F.validInputs votes)) = true
+        F.early nid (F.validInputs votes) votes) = true
     · simp only [if_pos h2]
       cases hm : minVal ((F.validInputs votes).map Prod.snd) with
       | none =>

@@ -1686,7 +1686,7 @@ theorem _root_.Das.Fast.castVote_row {nid : ℕ} {proposal : Option ConsensusVal
       exact .inl h
     · rw [if_neg h1] at h ⊢
       by_cases h2 : (decide ((F.validInputs votes).length = participants.length) ||
-          F.early nid (F.validInputs votes)) = true
+          F.early nid (F.validInputs votes) votes) = true
       · rw [if_pos h2] at h
         exact .inl h
       · rw [if_neg h2] at h ⊢
@@ -1746,7 +1746,7 @@ theorem _root_.Das.Fast.castVote_vote {nid : ℕ} {proposal : Option ConsensusVa
     · rw [if_pos h1] at h; cases h
     · rw [if_neg h1] at h
       by_cases h2 : (decide ((F.validInputs votes).length = participants.length) ||
-          F.early nid (F.validInputs votes)) = true
+          F.early nid (F.validInputs votes) votes) = true
       · rw [if_pos h2] at h
         refine .inr ⟨rfl, by simpa using h1, ?_⟩
         obtain ⟨⟨j, w⟩, he, hw⟩ := List.mem_map.1 (minVal_mem (Option.some.inj h))
@@ -1842,7 +1842,7 @@ theorem _root_.Das.Fast.mem_castVote {nid : ℕ} {proposal : Option ConsensusVal
       exact .inl ⟨none, rfl, .inl (List.mem_singleton.1 h)⟩
     · simp only [if_neg h1] at h ⊢
       by_cases h2 : (decide ((F.validInputs votes).length = participants.length) ||
-          F.early nid (F.validInputs votes)) = true
+          F.early nid (F.validInputs votes) votes) = true
       · simp only [if_pos h2] at h ⊢
         cases hm : minVal ((F.validInputs votes).map Prod.snd) with
         | none =>
@@ -1906,7 +1906,7 @@ theorem _root_.Das.Fast.castVote_new {nid : ℕ} {proposal : Option ConsensusVal
     · simp only [if_pos h1] at h ⊢; exact .inl h
     · simp only [if_neg h1] at h ⊢
       by_cases h2 : (decide ((F.validInputs votes).length = participants.length) ||
-          F.early nid (F.validInputs votes)) = true
+          F.early nid (F.validInputs votes) votes) = true
       · simp only [if_pos h2] at h ⊢; exact .inl h
       · simp only [if_neg h2] at h ⊢
         cases hm : minVal ((F.validInputs votes).map Prod.snd) <;> simp only [hm] at h ⊢
@@ -1944,7 +1944,7 @@ theorem _root_.Das.Fast.castVote_vote_new {nid : ℕ} {proposal : Option Consens
       cases h; exact .inr (.inl (List.mem_singleton_self _))
     · simp only [if_neg h1] at h ⊢
       by_cases h2 : (decide ((F.validInputs votes).length = participants.length) ||
-          F.early nid (F.validInputs votes)) = true
+          F.early nid (F.validInputs votes) votes) = true
       · simp only [if_pos h2] at h ⊢
         cases h
         cases hm : minVal ((F.validInputs votes).map Prod.snd) with
@@ -2004,7 +2004,7 @@ theorem _root_.Das.Fast.castVote_ready {nid : ℕ} {proposal : Option ConsensusV
     · simp [if_pos h1]
     · simp only [if_neg h1]
       by_cases h2 : (decide ((F.validInputs votes).length = participants.length) ||
-          F.early nid (F.validInputs votes)) = true
+          F.early nid (F.validInputs votes) votes) = true
       · simp only [if_pos h2]; simp
       · simp only [if_neg h2]
         cases hm : minVal ((F.validInputs votes).map Prod.snd) <;> simp only [hm]

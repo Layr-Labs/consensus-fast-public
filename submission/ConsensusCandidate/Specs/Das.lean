@@ -1315,7 +1315,7 @@ theorem decodeActivated_encodeActivated (r : ℕ) : decodeActivated (encodeActiv
 that the participants send at the same time, a node handles the larger ones later. -/
 def inputPad (v : ConsensusVal) : ℕ :=
   match ConsensusValSerial.encode v with
-  | b :: _ => b.toNat / 8
+  | b :: _ => b.toNat / 12
   | [] => 0
 
 /-- The payload carrying the sender's input, behind its padding. -/
@@ -1855,15 +1855,47 @@ def orderly (nid : ℕ) : List (ℕ × ℕ) → Bool
   | e :: l =>
     (decide (e.1 ≤ nid) || l.all fun k => decide (nid < k.1) && decide (e.2 ≤ k.2)) && orderly nid l
 
+/-- `j` is in the last group of `nid`: the participants after `nid`, or all the other participants if
+there is none after it. A sender serves its receivers in order, so that the inputs that the participants
+send at the same time reach `nid` group by group, those of this group last and by increasing padding. -/
+def lastGroup (nid j : ℕ) : Bool :=
+  decide (j ≠ nid) && (decide (nid < j) || !(participants.any fun k => decide (nid < k)))
+
+/-- No valid vote with at least `p` bytes of padding is smaller than `u`, except the valid inputs `c`
+that the node has recorded. An input that is still to come with at least this padding is then not
+smaller than `u`. -/
+def noneBelow (c : List (ℕ × ConsensusVal)) (votes : List ConsensusVal) (p : ℕ) (u : ConsensusVal) :
+    Bool :=
+  votes.all fun w => isValid (c.map Prod.snd) w || decide (inputPad w < p) ||
+    !lexLt (ConsensusValSerial.encode w) (ConsensusValSerial.encode u)
+
+/-- The last input that the node has recorded is of its last group, and no valid vote with at least its
+padding is smaller than the smallest input `u`, except the recorded ones. An input of this group that
+comes later has at least this padding. -/
+def Fast.lastAbove (nid : ℕ) (c : List (ℕ × ConsensusVal)) (votes : List ConsensusVal)
+    (u : ConsensusVal) (F : Fast) : Bool :=
+  match F.inMsgs.getLast? with
+  | some m => lastGroup nid m.1 && noneBelow c votes (inputPad m.2) u
+  | none => false
+
 /-- The node can vote without the last input: it has the valid inputs `c` of all participants but one,
-this one and at least three others come after `nid`, and the inputs have come in order. The inputs that
-the participants after `nid` send at the same time reach it by increasing padding, those with the
-largest leading byte last, so that the smallest input is not the one that is missing. -/
-def Fast.early (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : Bool :=
+and the missing input is not the smallest one. Either no other valid vote is smaller than the smallest
+input; or the missing input is of the last group of the node and one of the following holds. At most
+one participant comes before the node or none after it, and the last input recorded bounds the missing
+one (`Fast.lastAbove`). Or at least four participants come after the node and the inputs have come in
+order (`orderly`). -/
+def Fast.early (nid : ℕ) (c : List (ℕ × ConsensusVal)) (votes : List ConsensusVal) (F : Fast) :
+    Bool :=
   decide (c.length + 1 = participants.length) && decide (F.inMsgs.length = c.length) &&
-    decide (4 ≤ (participants.filter fun j => decide (nid < j)).length) &&
-    (participants.all fun j => inNats j (c.map Prod.fst) || decide (nid < j)) &&
-    orderly nid (F.inMsgs.map fun m => (m.1, inputPad m.2))
+    match minVal (c.map Prod.snd) with
+    | none => false
+    | some u =>
+      noneBelow c votes 0 u ||
+        ((participants.all fun j => inNats j (c.map Prod.fst) || lastGroup nid j) &&
+          (((decide ((participants.filter fun j => decide (j < nid)).length ≤ 1) ||
+              !(participants.any fun k => decide (nid < k))) && F.lastAbove nid c votes u) ||
+            (decide (4 ≤ (participants.filter fun j => decide (nid < j)).length) &&
+              orderly nid (F.inMsgs.map fun m => (m.1, inputPad m.2)))))
 
 /-- Cast the vote: for the smallest input once the inputs of all participants are there and valid, or
 those of all but the last one when the node can vote without it (`Fast.early`)
@@ -1878,7 +1910,7 @@ def Fast.castVote (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
   | none =>
     let c := F.validInputs votes
     if tro then ({ F with vote := some none }, [encodeVote none])
-    else if decide (c.length = participants.length) || F.early nid c then
+    else if decide (c.length = participants.length) || F.early nid c votes then
       let mv := minVal (c.map Prod.snd)
       let pkt :=
         match mv with
