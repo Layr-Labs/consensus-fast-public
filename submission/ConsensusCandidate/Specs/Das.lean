@@ -1328,16 +1328,31 @@ def decodeVals : ℕ → ByteString → Option (List ConsensusVal)
     (decodeNat p).bind fun m => (ConsensusValSerial.decode (m.2.take m.1)).bind fun v =>
       (decodeVals k (m.2.drop m.1)).map fun l => v :: l
 
+/-- A zero count with trailing bytes carries one value delimited by the end of the row.
+A zero count without trailing bytes still encodes the empty list. -/
+def rowContents (vs : List ConsensusVal) : ℕ × ByteString :=
+  match vs with
+  | [v] =>
+    let bytes := ConsensusValSerial.encode v
+    if bytes = [] then (1, encodeVals [v]) else (0, bytes)
+  | _ => (vs.length, encodeVals vs)
+
+/-- Interpret the value count after the member list. Literal lists keep their count bound. -/
+def readRowContents (k limit : ℕ) (p : ByteString) : Option (List ConsensusVal) :=
+  if k = 0 ∧ p ≠ [] then (ConsensusValSerial.decode p).map fun v => [v]
+  else if k ≤ limit then decodeVals k p else none
+
 /-- The encoding of a row. -/
 def encodeRow (b : Row) : ByteString :=
-  encodeNat b.1.length ++ (encodeNats b.1 ++ (encodeNat b.2.length ++ encodeVals b.2))
+  let c := rowContents b.2
+  encodeNat b.1.length ++ (encodeNats b.1 ++ (encodeNat c.1 ++ c.2))
 
 /-- Parse a row of at most `n` nodes. -/
 def decodeRow (n : ℕ) (p : ByteString) : Option Row :=
   (decodeNat p).bind fun m =>
     if m.1 ≤ n then
       (decodeNats m.1 m.2).bind fun l => (decodeNat l.2).bind fun k =>
-        if k.1 ≤ p.length then (decodeVals k.1 k.2).map fun v => (l.1, v) else none
+        (readRowContents k.1 p.length k.2).map fun v => (l.1, v)
     else none
 
 /-- The payload casting the row `b`. -/

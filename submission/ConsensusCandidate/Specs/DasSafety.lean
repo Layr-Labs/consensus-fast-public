@@ -1643,18 +1643,38 @@ theorem _root_.Das.length_le_encodeVals (l : List ConsensusVal) :
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
+theorem _root_.Das.readRowContents_roundtrip (vs : List ConsensusVal) (limit : ℕ)
+    (h : (rowContents vs).2.length ≤ limit) :
+    readRowContents (rowContents vs).1 limit (rowContents vs).2 = some vs := by
+  have literal (xs : List ConsensusVal) (bound : (encodeVals xs).length ≤ limit)
+      (hc : ¬ (xs.length = 0 ∧ encodeVals xs ≠ [])) :
+      readRowContents xs.length limit (encodeVals xs) = some xs := by
+    rw [readRowContents, if_neg hc, if_pos (Nat.le_trans (length_le_encodeVals xs) bound)]
+    exact decodeVals_encodeVals xs
+  cases vs with
+  | nil => rfl
+  | cons x xs =>
+    cases xs with
+    | nil =>
+      by_cases he : ConsensusValSerial.encode x = []
+      · simpa only [rowContents, he, if_true, List.length_cons, List.length_nil] using
+          literal [x] (by simpa only [rowContents, he, if_true] using h) (by simp)
+      · simp [rowContents, he, readRowContents, ConsensusValSerial.decode_encode]
+    | cons y ys => exact literal (x :: y :: ys) h (by simp)
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
 theorem _root_.Das.decodeRow_encodeRow {n : ℕ} {b : Row} (h : b.1.length ≤ n) :
     decodeRow n (encodeRow b) = some b := by
-  have h1 : b.2.length ≤ (encodeRow b).length := by
-    have := length_le_encodeVals b.2
+  have hb : (rowContents b.2).2.length ≤ (encodeRow b).length := by
     simp only [encodeRow, List.length_append]
     omega
   unfold decodeRow
-  generalize (encodeRow b).length = L at h1
+  generalize (encodeRow b).length = L at hb
   unfold encodeRow
   rw [Serialize.decodeNat_encodeNat]
-  simp only [Option.bind_some, if_pos h, decodeNats_encodeNats, Serialize.decodeNat_encodeNat, if_pos h1,
-    decodeVals_encodeVals, Option.map_some]
+  simp only [Option.bind_some, if_pos h, decodeNats_encodeNats, Serialize.decodeNat_encodeNat,
+    readRowContents_roundtrip _ _ hb, Option.map_some]
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
@@ -1664,7 +1684,6 @@ theorem _root_.Das.decodeRow_length {n : ℕ} {p : ByteString} {b : Row} (h : de
   split_ifs at h with hm
   obtain ⟨l, hl, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨k, -, h⟩ := Option.bind_eq_some_iff.1 h
-  split_ifs at h
   obtain ⟨v, -, rfl⟩ := Option.map_eq_some_iff.1 h
   exact (decodeNats_length hl).le.trans hm
 
