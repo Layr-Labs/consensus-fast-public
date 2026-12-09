@@ -31,6 +31,10 @@ on:
       - 'simulator/OBJECTS.json'
       - 'simulator/object_cache.py'
       - 'verifier/Dockerfile'
+      - 'verifier/IMAGE.json'
+      - 'verifier/IMAGE_PACKAGES.tsv'
+      - 'verifier/grader_image.py'
+      - 'verifier/setup_tools.sh'
       - '.github/workflows/object-store.yml'
 permissions:
   contents: read
@@ -47,6 +51,13 @@ jobs:
         with:
           path: trusted
           persist-credentials: false
+      - name: Look for saved grader packages with these pins
+        id: packages
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: trusted/.cache/grader-packages
+          key: grader-packages-${{ hashFiles('trusted/verifier/IMAGE.json') }}
+          lookup-only: true
       - name: Look for a saved store with these pins
         id: store
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -54,6 +65,35 @@ jobs:
           path: trusted/.cache/sim-objects
           key: sim-objects-${{ hashFiles('trusted/simulator/OBJECTS.json') }}
           lookup-only: true
+      # Fetch all locked .deb archives strictly from the pinned URLs in verifier/IMAGE.json.
+      # grader_image.py keeps each SHA-256-verified archive on disk and skips it on retry,
+      # so retrying recovers cleanly from transient snapshot.ubuntu.com 5xx responses.
+      - name: Download and verify the locked grader packages
+        if: steps.packages.outputs.cache-hit != 'true'
+        working-directory: trusted
+        run: |
+          for attempt in $(seq 1 10); do
+            if python3 verifier/grader_image.py setup; then
+              exit 0
+            fi
+            if [[ "$attempt" -eq 10 ]]; then
+              exit 1
+            fi
+            echo "Retrying grader package setup after transient download failure (attempt $attempt/10)..." >&2
+            sleep 15
+          done
+      - name: Save the locked grader packages
+        if: steps.packages.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: trusted/.cache/grader-packages
+          key: grader-packages-${{ hashFiles('trusted/verifier/IMAGE.json') }}
+      - name: Restore the locked grader packages
+        if: steps.store.outputs.cache-hit != 'true' && steps.packages.outputs.cache-hit == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: trusted/.cache/grader-packages
+          key: grader-packages-${{ hashFiles('trusted/verifier/IMAGE.json') }}
       - name: Setup
         if: steps.store.outputs.cache-hit != 'true'
         working-directory: trusted
