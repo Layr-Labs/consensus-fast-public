@@ -559,7 +559,10 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
       fun n v h => ?_⟩
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, -, he⟩ | he |
           ⟨o, -, he⟩ | ⟨v, -, -, he⟩ | ⟨v, hv, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩ |
-          ⟨S, v, L, -, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩
+          ⟨S, v, L, -, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩ |
+          ⟨S'', late, -, -, hvH, he⟩ | ⟨pre, fresh, -, he⟩ | ⟨vK, kK, hvK, hkK, heK⟩
+      rotate_right
+      · rw [hq] at heK; simp [encodeHintVote] at heK
       · obtain ⟨v, h1, h2⟩ := ih.candSent msg hm hh q hq
         exact ⟨v, (M _).1 _ h1, h2⟩
       · rw [hh] at hb; cases hb
@@ -579,6 +582,8 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
         | none => simp [encodeState] at he
         | some b => exact absurd he.symm (encodeBallot_ne_253 (by decide) (by decide))
       · rw [hq] at he; exact absurd he.symm (encodeAck_ne_253 (by decide) (by decide))
+      · rw [hq] at he; simp [encodeHintRow] at he
+      · rw [hq] at he; simp [encodeHint] at he
     · have hold : e ∈ ((impl f).node st n).fast.lock.candMsgs →
           ((impl f).node st' e.1).fast.lock.cand = some e.2 := fun h =>
         (M _).1 _ (ih.candRecv n e h hh)
@@ -603,7 +608,10 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
           exact (M _).1 _ hCand
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, -, he⟩ | he |
           ⟨o, -, he⟩ | ⟨v, -, -, he⟩ | ⟨v, -, he⟩ | ⟨o, ho, he⟩ | ⟨b, -, -, he⟩ |
-          ⟨S, v, L, -, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩
+          ⟨S, v, L, -, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩ |
+          ⟨S'', late, -, -, hvH, he⟩ | ⟨pre, fresh, -, he⟩ | ⟨vK, kK, hvK, hkK, heK⟩
+      rotate_right
+      · rw [hq] at heK; simp [encodeHintVote] at heK
       · exact (M _).2.1 _ (ih.blankSent msg hm hh hq)
       · rw [hh] at hb; cases hb
       · rw [hq] at he; simp [encodeActivated] at he
@@ -623,9 +631,14 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
         | none => simp [encodeState] at he
         | some b => exact absurd he.symm (encodeBallot_ne_253 (by decide) (by decide))
       · rw [hq] at he; exact absurd he.symm (encodeAck_ne_253 (by decide) (by decide))
+      · rw [hq] at he; simp [encodeHintRow] at he
+      · rw [hq] at he; simp [encodeHint] at he
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, -, he⟩ | he |
           ⟨o, -, he⟩ | ⟨v, -, -, he⟩ | ⟨v, -, he⟩ | ⟨o, ho, he⟩ | ⟨b, -, -, he⟩ |
-          ⟨S, v, L, -, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩
+          ⟨S, v, L, -, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩ |
+          ⟨S'', late, -, -, hvH, he⟩ | ⟨pre, fresh, -, he⟩ | ⟨vK, kK, hvK, hkK, heK⟩
+      rotate_right
+      · rw [hq] at heK; simp [encodeHintVote] at heK
       · obtain ⟨v, h1, h2⟩ := ih.markSent msg hm hh q hq
         exact ⟨v, (M _).2.1 _ h1, h2⟩
       · rw [hh] at hb; cases hb
@@ -648,6 +661,8 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
         | none => simp [encodeState] at he
         | some b => exact absurd he.symm (encodeBallot_ne_253 (by decide) (by decide))
       · rw [hq] at he; exact absurd he.symm (encodeAck_ne_253 (by decide) (by decide))
+      · rw [hq] at he; simp [encodeHintRow] at he
+      · rw [hq] at he; simp [encodeHint] at he
     · have hold : e ∈ ((impl f).node st n).fast.lock.markMsgs →
           ((impl f).node st' e.1).fast.lock.mark = some e.2 := fun h =>
         (M _).2.1 _ (ih.markRecv n e h hh)
@@ -1053,9 +1068,9 @@ theorem das_stateFull_weak_quorum (f : ℕ) [StandardConfig f] {S : List ℕ} (h
     exact this
   refine ⟨stateFull S, ?_, List.Subset.refl _⟩
   rw [StandardConfig.weak_quorums_eq (f := f), List.mem_sublistsLen]
-  refine ⟨(List.take_sublist _ _).trans hsubC, ?_⟩
+  refine ⟨(List.drop_sublist _ _).trans hsubC, ?_⟩
   unfold stateFull
-  rw [List.length_take, das_fullStateSize_eq f]
+  rw [List.length_drop, das_fullStateSize_eq f]
   omega
 
 /-- If a node knows that `b` is decided, its honest members have committed to `b`. -/

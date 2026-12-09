@@ -42,6 +42,19 @@ theorem das_row_voted {st st' : (impl f).State} (hr : (impl f).sem.Reachable st 
     · rw [e]
       exact Node.handleMsg_row msg _
 
+/-- Once a node has had the chance to send its row again, this stays so. -/
+theorem das_resent_mono {st st' : (impl f).State} (hr : (impl f).sem.Reachable st st') (n : ℕ)
+    (h : ((impl f).node st n).fast.rowResent = true) :
+    ((impl f).node st' n).fast.rowResent = true := by
+  induction hr with
+  | refl => exact h
+  | @tail mid st' hmid hstep ih =>
+    rcases step_fast hstep n with e | ⟨-, e | ⟨msg, -, e⟩⟩
+    · rw [e]; exact ih
+    · rw [e, (Node.fastSend_resend n _).1, ih]
+      rfl
+    · rw [e, Node.handleMsg_rowResent]; exact ih
+
 /-- Once a node has the valid inputs of a quorum, it keeps them. -/
 theorem das_ready_mono {st st' : (impl f).State} (hr : (impl f).sem.Reachable st st') (n : ℕ)
     (h : ((impl f).node st n).fast.ready ((impl f).node st n).validVotes = true) :
