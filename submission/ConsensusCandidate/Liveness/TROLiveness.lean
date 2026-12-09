@@ -1530,7 +1530,7 @@ theorem xnode_doDeliver (nid : ℕ) (msg : Message) (st : (J.troX f).icgM.State)
   · subst hn
     simp only [MvaImplWithRBC.brachaHandleMsg]
     rcases rbcPayload msg.2 with _ | bm
-    · rcases protoPayload msg.2 with _ | q
+    · rcases outerProtoPayload msg.2 with _ | q
       · rfl
       · simp only [MvaImplWithRbcIcg.icgHandleMsg]
         rcases instPayload q with _ | ⟨j, q'⟩
