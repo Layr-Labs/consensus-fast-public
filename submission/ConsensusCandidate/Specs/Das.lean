@@ -1571,7 +1571,7 @@ so `rem ∈ {0, 1, 2}` is absorbed into the leading row quorum tag (`127..189`),
 stub list `[]` as `(0, [0])` (a 2-byte `73 B`-wire stub row, strictly larger than 1-byte `72 B`
 votes so rows never preempt early positive votes on receiver links). -/
 def encodeComb16Vals3 (l : List ConsensusVal) : Option (ℕ × ByteString) :=
-  if l.isEmpty then some (0, [0])
+  if l.isEmpty then some (0, [])
   else if decide (1 ≤ l.length) && decide (l.length ≤ 40) && isSortedHead16 l &&
       l.all (fun v => (ConsensusValSerial.encode v).length == 64) then
     let r := combRankRev l.length (combYs 0 l).reverse
@@ -1585,7 +1585,7 @@ def encodeComb16Vals3 (l : List ConsensusVal) : Option (ℕ × ByteString) :=
 
 /-- Inverse of `encodeComb16Vals3`. -/
 def decodeComb16Vals3 (rem : ℕ) (p : ByteString) : Option (List ConsensusVal) :=
-  if p == [0] then if rem = 0 then some [] else none
+  if p.isEmpty then if rem = 0 then some [] else none
   else if decide (1 ≤ p.length / 62) && decide (p.length / 62 ≤ 40) then
     let r := 3 * bytes256ToNat (p.take (p.length % 62)) + rem
     decodeCombTails 0 (combUnrankRev (p.length / 62) r).reverse (p.drop (p.length % 62))
@@ -1768,7 +1768,7 @@ or falling back to full `encodeRow (S, .full (v :: L_strict))`. -/
 def encodeCastOwn (S : List ℕ) (v : ConsensusVal) (L_strict : List ConsensusVal) : ByteString :=
   match packQuorum5 S with
   | some idx =>
-    if L_strict.isEmpty then [(190 + idx).toUInt8, 0]
+    if L_strict.isEmpty then [(190 + idx).toUInt8]
     else
       match encodeComb16Vals L_strict with
       | some payload => (190 + idx).toUInt8 :: payload
@@ -1780,7 +1780,7 @@ def decodeOwnRow (n : ℕ) : ByteString → Option FullRow
   | [] => none
   | tag :: p =>
     if decide (190 ≤ tag.toNat) && decide (tag.toNat < 211) && decide (5 ≤ n) then
-      if p == [0] then some (unpackQuorum5 (tag.toNat - 190), [])
+      if p.isEmpty then some (unpackQuorum5 (tag.toNat - 190), [])
       else (decodeComb16Vals p).map fun l => (unpackQuorum5 (tag.toNat - 190), l)
     else none
 
@@ -2290,7 +2290,7 @@ def Fast.castRow (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) : Fast × 
     if inNats nid (rowFull r.1) && !F.hintOut.isEmpty && (nodesOfMask (maskOfNodes r.1) == r.1) &&
         !F.rowResent then
       let late := L.filter fun w => !isValid F.hintOut w
-      let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.head? == some nid)
+      let isFinal := F.hintFinalSent
       ({ F with vote := some none, grp := { F.grp with row := some (r.1, .full (F.hintOut ++ late)) } },
         [encodeHintRow r.1 F.hintOut.length isFinal (.full late)])
     else ({ F with vote := some none, grp := { F.grp with row := some r } }, [dflt])
@@ -2298,7 +2298,7 @@ def Fast.castRow (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) : Fast × 
     if inNats nid (rowKeep r.1) && !inNats nid (rowFull r.1) && !F.hintOut.isEmpty &&
         (nodesOfMask (maskOfNodes r.1) == r.1) && !F.rowResent then
       let lateP := P.filter fun p => !F.hintOut.any fun w => bytesEqual (valPrefix w) p
-      let isFinal := false
+      let isFinal := F.hintFinalSent && lateP.isEmpty
       ({ F with vote := some none,
                 grp := { F.grp with row := some (r.1, .pref (F.hintOut.map valPrefix ++ lateP)) } },
         [encodeHintRow r.1 F.hintOut.length isFinal (.pref lateP)])
@@ -2506,11 +2506,11 @@ def Fast.earlyVote (nid : ℕ) (c : List (ℕ × ConsensusVal)) (votes : List Co
             else false
   else false
 
-/-- At least two validated inputs have arrived (own proposal plus at least one peer input) and an
-authenticated advertisement already names the least value in the entire local validation set.
-Any additional advertisement drawn from that set leaves the least value unchanged. -/
-def validatedMinimumAdvertised (c : List (ℕ × ConsensusVal)) (votes : List ConsensusVal) : Bool :=
-  decide (2 ≤ c.length) &&
+/-- At least two input advertisements have arrived (own proposal plus at least one peer message)
+and an authenticated valid advertisement already names the least value in the entire local validation
+set. Any additional advertisement drawn from that set leaves the least value unchanged. -/
+def validatedMinimumAdvertised (inCount : ℕ) (c : List (ℕ × ConsensusVal)) (votes : List ConsensusVal) : Bool :=
+  decide (2 ≤ inCount) &&
     match minVal votes with
     | some v => isValid (c.map Prod.snd) v
     | none => false
@@ -2529,7 +2529,7 @@ def Fast.castVote (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
     let c := F.validInputs votes
     if tro then ({ F with vote := some none }, [encodeVote none])
     else if decide (c.length = participants.length) || F.earlyVote nid c votes ||
-        validatedMinimumAdvertised c votes then
+        validatedMinimumAdvertised F.inMsgs.length c votes then
       match minVal (c.map Prod.snd) with
       | some v =>
         let ownMatch :=
