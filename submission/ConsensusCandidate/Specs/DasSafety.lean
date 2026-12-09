@@ -1591,14 +1591,35 @@ theorem _root_.Das.decodeNats_encodeNats (l : List ℕ) (p : ByteString) :
     rw [h, List.length_cons, decodeNats, Serialize.decodeNat_encodeNat]
     simp [ih]
 
+omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
+theorem _root_.Das.decodeBits_length (n m : ℕ) : (decodeBits n m).length ≤ n := by
+  induction n generalizing m with
+  | zero => simp [decodeBits]
+  | succ n ih =>
+    have := ih (m / 2)
+    simp only [decodeBits, List.length_append, List.length_map]
+    split_ifs <;> simp <;> omega
+
+omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
+theorem _root_.Das.decodeSet_encodeSet {n : ℕ} {l : List ℕ} (h : l.length ≤ n) (p : ByteString) :
+    decodeSet n (encodeSet n l ++ p) = some (l, p) := by
+  unfold encodeSet decodeSet
+  split_ifs with hc
+  · rw [Serialize.decodeNat_encodeNat]
+    simp [hc.1, hc.2]
+  · rw [List.append_assoc, Serialize.decodeNat_encodeNat]
+    have h1 : ¬ 2 ^ n + l.length < 2 ^ n := by omega
+    simp [h1, h, decodeNats_encodeNats]
+    omega
+
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
-theorem _root_.Das.decodeBallot_encodeBallot {n : ℕ} {b : Ballot} (h : b.1.length ≤ n) :
-    decodeBallot n (encodeBallot b) = some b := by
+theorem _root_.Das.decodeBallot_encodeBallot [ConsensusParticipant] {b : Ballot}
+    (h : b.1.length ≤ participants.length) :
+    decodeBallot participants.length (encodeBallot b) = some b := by
   unfold decodeBallot encodeBallot
-  rw [Serialize.decodeNat_encodeNat]
-  simp only [Option.bind_some, if_pos h, decodeNats_encodeNats, ConsensusValSerial.decode_encode,
-    Option.map_some]
+  rw [decodeSet_encodeSet h]
+  simp [ConsensusValSerial.decode_encode]
 
 omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
 theorem _root_.Das.decodeNats_length {k : ℕ} {p : ByteString} {l : List ℕ × ByteString}
@@ -1611,6 +1632,16 @@ theorem _root_.Das.decodeNats_length {k : ℕ} {p : ByteString} {l : List ℕ ×
     obtain ⟨m, -, h⟩ := Option.bind_eq_some_iff.1 h
     obtain ⟨l', hl', rfl⟩ := Option.map_eq_some_iff.1 h
     simp [ih hl']
+
+omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
+theorem _root_.Das.decodeSet_length {n : ℕ} {p : ByteString} {l : List ℕ × ByteString}
+    (h : decodeSet n p = some l) : l.1.length ≤ n := by
+  unfold decodeSet at h
+  obtain ⟨m, -, h⟩ := Option.bind_eq_some_iff.1 h
+  split_ifs at h with h1 h2
+  · cases h
+    exact decodeBits_length _ _
+  · exact (decodeNats_length h).le.trans h2
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
@@ -1728,10 +1759,10 @@ private theorem rowValues_decode_encode (l : List ConsensusVal) {budget : ℕ}
     simp only [Option.bind_some, hcount, if_pos h, if_neg htag, inferWidth]
     simp [spec.1, size, fixed_row_values spec.2]
 
-omit [ConsensusParticipant] [ConsensusCommittee] in
+omit [ConsensusCommittee] in
 variable [ConsensusValSerial] in
-theorem _root_.Das.decodeRow_encodeRow {n : ℕ} {b : Row} (h : b.1.length ≤ n) :
-    decodeRow n (encodeRow b) = some b := by
+theorem _root_.Das.decodeRow_encodeRow {b : Row} (h : b.1.length ≤ participants.length) :
+    decodeRow participants.length (encodeRow b) = some b := by
   have h1 : b.2.length ≤ (encodeRow b).length := by
     have := rowValues_length_le b.2
     simp only [encodeRow, List.length_append]
@@ -1739,18 +1770,16 @@ theorem _root_.Das.decodeRow_encodeRow {n : ℕ} {b : Row} (h : b.1.length ≤ n
   unfold decodeRow
   generalize (encodeRow b).length = length at h1
   unfold encodeRow
-  rw [Serialize.decodeNat_encodeNat]
-  simp [h, decodeNats_encodeNats, rowValues_decode_encode b.2 h1]
+  rw [decodeSet_encodeSet h]
+  simp [rowValues_decode_encode b.2 h1]
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
 theorem _root_.Das.decodeRow_length {n : ℕ} {p : ByteString} {b : Row} (h : decodeRow n p = some b) :
     b.1.length ≤ n := by
-  obtain ⟨m, -, h⟩ := Option.bind_eq_some_iff.1 h
-  split_ifs at h with hm
   obtain ⟨l, hl, h⟩ := Option.bind_eq_some_iff.1 h
   obtain ⟨v, -, rfl⟩ := Option.map_eq_some_iff.1 h
-  exact (decodeNats_length hl).le.trans hm
+  exact decodeSet_length hl
 
 omit [ConsensusCommittee] in
 theorem _root_.Das.Group.mem_casters {G : Group} {p : Row → Bool} {n : ℕ} :

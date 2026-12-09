@@ -1306,16 +1306,35 @@ def decodeNats : ℕ → ByteString → Option (List ℕ × ByteString)
   | k + 1, p =>
     (decodeNat p).bind fun m => (decodeNats k m.2).map fun l => (m.1 :: l.1, l.2)
 
+/-- The participants `j < n` whose bit is set in `m`. -/
+def decodeBits : ℕ → ℕ → List ℕ
+  | 0, _ => []
+  | n + 1, m => (if m % 2 = 1 then [0] else []) ++ (decodeBits n (m / 2)).map (· + 1)
+
+/-- The bitmask of the numbers `l`. -/
+def maskOf (l : List ℕ) : ℕ := (l.map fun j => 2 ^ j).sum
+
+/-- The set `l` among `n` nodes: a bitmask of `⌈n / 7⌉` bytes if it is its own decoding, else an escape
+number `2 ^ n + length` followed by the numbers. -/
+def encodeSet (n : ℕ) (l : List ℕ) : ByteString :=
+  if maskOf l < 2 ^ n ∧ decodeBits n (maskOf l) = l then encodeNat (maskOf l)
+  else encodeNat (2 ^ n + l.length) ++ encodeNats l
+
+/-- Parse a set of at most `n` nodes among `n` nodes. -/
+def decodeSet (n : ℕ) (p : ByteString) : Option (List ℕ × ByteString) :=
+  (decodeNat p).bind fun m =>
+    if m.1 < 2 ^ n then some (decodeBits n m.1, m.2)
+    else if m.1 - 2 ^ n ≤ n then decodeNats (m.1 - 2 ^ n) m.2
+    else none
+
+variable [ConsensusParticipant] in
 /-- The encoding of a commit. -/
 def encodeBallot (b : Ballot) : ByteString :=
-  encodeNat b.1.length ++ (encodeNats b.1 ++ ConsensusValSerial.encode b.2)
+  encodeSet participants.length b.1 ++ ConsensusValSerial.encode b.2
 
 /-- Parse a commit of at most `n` nodes. -/
 def decodeBallot (n : ℕ) (p : ByteString) : Option Ballot :=
-  (decodeNat p).bind fun m =>
-    if m.1 ≤ n then
-      (decodeNats m.1 m.2).bind fun l => (ConsensusValSerial.decode l.2).map fun v => (l.1, v)
-    else none
+  (decodeSet n p).bind fun l => (ConsensusValSerial.decode l.2).map fun v => (l.1, v)
 
 /-- The values `l`, each after the length of its encoding. -/
 def encodeVals (l : List ConsensusVal) : ByteString :=
@@ -1359,21 +1378,20 @@ def decodeRowValues (budget : ℕ) (bytes : ByteString) : Option (List Consensus
         else none
     else none
 
+variable [ConsensusParticipant] in
 /-- The encoding of a row. -/
 def encodeRow (b : Row) : ByteString :=
-  encodeNat b.1.length ++ (encodeNats b.1 ++ encodeRowValues b.2)
+  encodeSet participants.length b.1 ++ encodeRowValues b.2
 
 /-- Parse a row of at most `n` nodes. -/
 def decodeRow (n : ℕ) (p : ByteString) : Option Row :=
-  (decodeNat p).bind fun m =>
-    if m.1 ≤ n then
-      (decodeNats m.1 m.2).bind fun l =>
-        (decodeRowValues p.length l.2).map fun v => (l.1, v)
-    else none
+  (decodeSet n p).bind fun l => (decodeRowValues p.length l.2).map fun v => (l.1, v)
 
+variable [ConsensusParticipant] in
 /-- The payload casting the row `b`. -/
 def encodeCast (b : Row) : ByteString := 0 :: 8 :: encodeRow b
 
+variable [ConsensusParticipant] in
 /-- The payload carrying the state `o`. -/
 def encodeState : Option Ballot → ByteString
   | none => [0, 9]
