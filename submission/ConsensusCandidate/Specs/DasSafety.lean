@@ -2675,12 +2675,14 @@ private theorem decodeComb16Vals3_encodeComb16Vals3 {l : List ConsensusVal} {rem
         l.flatMap fun v => (ConsensusValSerial.encode v).drop 2).length % 62 =
         (natToBytes256 (r / 3)).length := by
       rw [hplen]; omega
-    have hne : (natToBytes256 (r / 3) ++
-        l.flatMap fun v => (ConsensusValSerial.encode v).drop 2).isEmpty = false := by
-      cases hpl : natToBytes256 (r / 3) ++
-          l.flatMap fun v => (ConsensusValSerial.encode v).drop 2 with
-      | nil => rw [hpl] at hplen; simp at hplen; omega
-      | cons _ _ => rfl
+    have hne : ((natToBytes256 (r / 3) ++
+        l.flatMap fun v => (ConsensusValSerial.encode v).drop 2) == [0]) = false := by
+      rw [beq_eq_false_iff_ne]
+      intro heq
+      have hlen1 := congrArg List.length heq
+      rw [hplen] at hlen1
+      simp at hlen1
+      omega
     have hpw : (combYs 0 l).reverse.Pairwise (· > ·) :=
       List.pairwise_reverse.2 (combYs_pairwise 0 l hsort)
     have hbd : ∀ z ∈ (combYs 0 l).reverse, z < 65576 := by
@@ -3375,8 +3377,8 @@ theorem _root_.Das.decodeAck_encodeCastOwn (n : ℕ) (S : List ℕ) (v : Consens
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
-private theorem encodeComb16Vals_nonempty {l : List ConsensusVal} {payload : ByteString}
-    (h : encodeComb16Vals l = some payload) : payload ≠ [] := by
+private theorem encodeComb16Vals_ne_zero {l : List ConsensusVal} {payload : ByteString}
+    (h : encodeComb16Vals l = some payload) : payload ≠ [0] := by
   unfold encodeComb16Vals at h
   dsimp only at h
   split_ifs at h with hc hr
@@ -3385,7 +3387,7 @@ private theorem encodeComb16Vals_nonempty {l : List ConsensusVal} {payload : Byt
   have htlen := comb_tails_length l hc.2
   intro he
   have hlen : (natToBytes256 (combRankRev l.length (combYs 0 l).reverse) ++
-      l.flatMap fun v => (ConsensusValSerial.encode v).drop 2).length = 0 := by rw [he]; rfl
+      l.flatMap fun v => (ConsensusValSerial.encode v).drop 2).length = 1 := by rw [he]; rfl
   rw [List.length_append, htlen] at hlen
   omega
 
@@ -3713,7 +3715,7 @@ theorem _root_.Das.encodeCastOwn_decode {n : ℕ} {S : List ℕ} {v : ConsensusV
         left
         refine ⟨?_, ?_⟩
         · simp only [decodeOwnRow, hge, hlt2, h5, decide_true, Bool.and_self, ite_true,
-            List.isEmpty_nil, hsub, heq]
+            beq_self_eq_true, hsub, heq]
         · simp only [decodeRow, hne, ite_false, hnl, decide_false, Bool.and_false, Bool.false_and,
             Bool.false_eq_true]
       | cons _ _ => simp at he
@@ -3721,10 +3723,7 @@ theorem _root_.Das.encodeCastOwn_decode {n : ℕ} {S : List ℕ} {v : ConsensusV
       | none => exact .inr ⟨decodeOwnRow_encodeRow n _, decodeRow_encodeRow h⟩
       | some payload =>
         left
-        have hne_p : payload.isEmpty = false := by
-          cases hpe : payload with
-          | nil => exact absurd hpe (encodeComb16Vals_nonempty hc)
-          | cons _ _ => rfl
+        have hne_p : (payload == [0]) = false := beq_eq_false_iff_ne.2 (encodeComb16Vals_ne_zero hc)
         have hdec := decodeComb16Vals_encodeComb16Vals hc
         refine ⟨?_, ?_⟩
         · simp only [decodeOwnRow, hge, hlt2, h5, decide_true, Bool.and_self, ite_true, hne_p,
