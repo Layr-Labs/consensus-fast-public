@@ -42,6 +42,19 @@ theorem das_row_voted {st st' : (impl f).State} (hr : (impl f).sem.Reachable st 
     · rw [e]
       exact Node.handleMsg_row msg _
 
+/-- Once a node has had the chance to send its row again, this stays so. -/
+theorem das_resent_mono {st st' : (impl f).State} (hr : (impl f).sem.Reachable st st') (n : ℕ)
+    (h : ((impl f).node st n).fast.rowResent = true) :
+    ((impl f).node st' n).fast.rowResent = true := by
+  induction hr with
+  | refl => exact h
+  | @tail mid st' hmid hstep ih =>
+    rcases step_fast hstep n with e | ⟨-, e | ⟨msg, -, e⟩⟩
+    · rw [e]; exact ih
+    · rw [e, (Node.fastSend_resend n _).1, ih]
+      rfl
+    · rw [e, Node.handleMsg_rowResent]; exact ih
+
 /-- Once a node has the valid inputs of a quorum, it keeps them. -/
 theorem das_ready_mono {st st' : (impl f).State} (hr : (impl f).sem.Reachable st st') (n : ℕ)
     (h : ((impl f).node st n).fast.ready ((impl f).node st n).validVotes = true) :
@@ -55,31 +68,5 @@ theorem das_ready_mono {st st' : (impl f).State} (hr : (impl f).sem.Reachable st
   simp only [isValid, List.any_eq_true] at hval ⊢
   obtain ⟨w, hw, he⟩ := hval
   exact ⟨w, das_valid_vote_mono hr n hw, he⟩
-
-/-- Recorded self-proposal votes persist along a reachable execution. -/
-theorem das_ownVote_mono {st st' : (impl f).State} (hr : (impl f).sem.Reachable st st') (n : ℕ) :
-    ((impl f).node st n).fast.ownVoteMsgs ⊆ ((impl f).node st' n).fast.ownVoteMsgs := by
-  induction hr with
-  | refl => exact List.Subset.refl _
-  | @tail mid st' _ hstep ih =>
-    refine List.Subset.trans ih ?_
-    rcases step_fast hstep n with e | ⟨-, e | ⟨msg, -, e⟩⟩
-    · rw [e]
-    · rw [e, Node.fastSend_ownVoteMsgs]
-    · rw [e]
-      exact Node.handleMsg_ownVote_mono msg _
-
-/-- Recorded chunk-referenced votes persist along a reachable execution. -/
-theorem das_chunkVote_mono {st st' : (impl f).State} (hr : (impl f).sem.Reachable st st') (n : ℕ) :
-    ((impl f).node st n).fast.chunkVoteMsgs ⊆ ((impl f).node st' n).fast.chunkVoteMsgs := by
-  induction hr with
-  | refl => exact List.Subset.refl _
-  | @tail mid st' _ hstep ih =>
-    refine List.Subset.trans ih ?_
-    rcases step_fast hstep n with e | ⟨-, e | ⟨msg, -, e⟩⟩
-    · rw [e]
-    · rw [e, Node.fastSend_chunkVoteMsgs]
-    · rw [e]
-      exact Node.handleMsg_chunkVote_mono msg _
 
 end Das

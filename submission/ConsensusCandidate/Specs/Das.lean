@@ -187,20 +187,6 @@ theorem inNats_iff (x : ℕ) (l : List ℕ) : inNats x l = true ↔ x ∈ l := b
   | nil => simp [inNats]
   | cons y l ih => simp [inNats, ih]
 
-/-- `k ∈ l` for pairs of natural numbers, decided by a loop over `l` (`inPairs_iff`). -/
-def inPairs (k : ℕ × ℕ) : List (ℕ × ℕ) → Bool
-  | [] => false
-  | y :: l => (decide (k.1 = y.1) && decide (k.2 = y.2)) || inPairs k l
-
-theorem inPairs_iff (k : ℕ × ℕ) (l : List (ℕ × ℕ)) : inPairs k l = true ↔ k ∈ l := by
-  induction l with
-  | nil => simp [inPairs]
-  | cons y l ih =>
-    cases k with
-    | mk a b =>
-      cases y with
-      | mk c d => simp [inPairs, ih]
-
 /-- `q ⊆ l`, decided by a loop over `q` (`subNats_iff`). -/
 def subNats (l : List ℕ) : List ℕ → Bool
   | [] => true
@@ -299,33 +285,42 @@ structure Lock where
 /-- A commit `(S, v)` to the value `v` of the group `S`. -/
 abbrev Ballot := List ℕ × ConsensusVal
 
-/-- A row `(S, L)`: the node has the valid inputs of the nodes in `S`, and `L` are its valid votes up to
-the smallest of these inputs. -/
-abbrev Row := List ℕ × List ConsensusVal
+/-- Body of a row: either full candidate values (`full`, or `full []` for a stub row) or compact
+leading-byte prefixes (`pref`) sent by the non-`rowFull` member of `rowKeep`. -/
+inductive RowBody where
+  | full (l : List ConsensusVal)
+  | pref (p : List ByteString)
+
+/-- A full-value row `(S, L)` (used for own-input-omitted deferred resolution). -/
+abbrev FullRow := List ℕ × List ConsensusVal
+
+/-- A row `(S, body)`: the node has the valid inputs of the nodes in `S`, and `body` carries its
+filtered valid votes (full values for `rowFull S`, compact prefixes for `rowKeep S \ rowFull S`,
+or an empty list for stub senders outside `rowKeep S`). -/
+abbrev Row := List ℕ × RowBody
 
 /-- The state of the group decision of round `0`. A node that does not have the inputs of all
-participants casts a row `(S, L)`. A member of `S` commits to `(S, v)` when each member of `S` has voted for
-`v` or cast a row `(S, L)` with `v` in `L`, and `v` is the smallest common value of every two of these
-lists. The value `v` is decided when all members have committed to `(S, v)`. -/
+participants casts a row `(S, body)`. A member of `S` commits to `(S, v)` when each member of `S` has
+voted for `v` or cast a row for `S`, every `rowFull S` row contains `v`, and `v` is the smallest
+common value of every full-full and full-prefix row pair. The value `v` is decided when all members
+have committed to `(S, v)`. -/
 structure Group where
   /-- The row of the node, once cast. -/
   row : Option Row
   /-- The first row received from each node, as `(sender, row)`. -/
   rowMsgs : List (ℕ × Row)
-  /-- The state of the node, once fixed: its committed value, or `none`. -/
-  state : Option (Option ConsensusVal)
+  /-- Own-input-omitted rows received from each node, as `(sender, (S, L_strict))`. -/
+  ownRowMsgs : List (ℕ × FullRow)
+  /-- The state of the node, once fixed: its commit, or `none`. -/
+  state : Option (Option Ballot)
   /-- The first state received from each node, as `(sender, state)`. -/
-  stateMsgs : List (ℕ × Option ConsensusVal)
-  /-- The senders of compact commit acknowledgments received. -/
-  ackMsgs : List ℕ
+  stateMsgs : List (ℕ × Option Ballot)
+  /-- The first compact commit ack received from each node, as `(sender, group)`. -/
+  ackMsgs : List (ℕ × List ℕ)
+  /-- Senders from whom a 0-byte commit ack (`encodeRowAck`) was received. -/
+  rowAckMsgs : List ℕ
   /-- Whether the node has broadcast its full state message (`encodeState`). -/
   stateSent : Bool
-  /-- Chunks of valid votes pre-streamed before voting, in index order. -/
-  sentChunks : List (List ConsensusVal)
-  /-- The first pre-streamed chunk received for each `(sender, idx)`. -/
-  chunkMsgs : List ((ℕ × ℕ) × List ConsensusVal)
-  /-- The first streamed row header received from each sender: `(S, nchunks, tail)`. -/
-  streamRows : List (ℕ × List ℕ × ℕ × List ConsensusVal)
 
 /-- The state of the fast choice of round `0`. -/
 structure Fast where
@@ -341,13 +336,34 @@ structure Fast where
   vote : Option (Option ConsensusVal)
   /-- The first vote received from each node, as `(sender, vote)`. A row counts as a blank vote. -/
   voteMsgs : List (ℕ × Option ConsensusVal)
-  /-- The senders of compact self-proposal votes (`encodeVoteOwn`) received. -/
-  ownVoteMsgs : List ℕ
-  /-- Buffered 1-byte pre-row chunk-referenced votes `(sender, chunkIdx, elemPos)`. -/
-  chunkVoteMsgs : List (ℕ × ℕ × ℕ)
+  /-- Senders from whom a compact own-proposal positive vote (`encodeVoteOwn`) was received. -/
+  voteOwnMsgs : List ℕ
   grp : Group
   lock : Lock
   bootTicks : ℕ
+  /-- The candidate values the node has broadcast early, in the order sent. -/
+  hintOut : List ConsensusVal
+  /-- The number of valid votes already examined for early candidates. -/
+  hintSeen : ℕ
+  /-- The number of early candidate chunks broadcast so far. -/
+  hintCount : ℕ
+  /-- Whether the final early candidate chunk has been broadcast (freezing `hintOut`). -/
+  hintFinalSent : Bool
+  /-- Early candidate values received, as `(sender, values so far)`. -/
+  hintMsgs : List (ℕ × List ConsensusVal)
+  /-- Final early candidate values received, as `(sender, complete hint list)`. -/
+  hintFinalMsgs : List (ℕ × List ConsensusVal)
+  /-- Senders from whom an initial early candidate chunk (`off = 0`) was received. -/
+  hint0Recv : List ℕ
+  /-- Senders from whom a subsequent early candidate chunk (`0 < off`) was received. -/
+  hint1Recv : List ℕ
+  /-- Rows received that refer to the early candidates of their sender, as
+  `(sender, (S, count?, lateBody))`, where `count? = none` refers to `hintFinalMsgs`. -/
+  hintRowMsgs : List (ℕ × (List ℕ × Option ℕ × RowBody))
+  /-- Whether the node has had the chance to send its row again in full, on the fallback path. -/
+  rowResent : Bool
+  /-- The number of sends since the node voted, up to `voteResendDelay`. -/
+  voteTicks : ℕ
 
 /-- Local-step delay after the report gate before starting the fallback RBC/TRO rounds. -/
 def bootDelay : ℕ := 40
@@ -396,8 +412,8 @@ theorem encode_inj_iff [ConsensusValSerial] {x y : ConsensusVal} :
 namespace Node
 
 /-- Port of `das_node_init_state`. -/
-def init : Node := ⟨[], none, ∅, ∅, ∅, ∅, 0, 0, [], false, ⟨[], false, false, [], none, [], [], [],
-  ⟨none, [], none, [], [], false, [], [], []⟩, ⟨none, [], none, [], none⟩, 0⟩⟩
+def init : Node := ⟨[], none, ∅, ∅, ∅, ∅, 0, 0, [], false, ⟨[], false, false, [], none, [], [],
+  ⟨none, [], [], none, [], [], [], false⟩, ⟨none, [], none, [], none⟩, 0, [], 0, 0, false, [], [], [], [], [], false, 0⟩⟩
 
 /-- The decision of round `r`. -/
 def decision (s : Node) (r : ℕ) : Decision := (s.decisions.lookup r).getD .undecided
@@ -1294,15 +1310,20 @@ def Node.recvRbcOutput (i : RbcId) (p : ByteString) (s : Node) : Node :=
   | _, _ => s
 
 /-- The payload of the message `<Activated, r>`. -/
-def encodeActivated (r : ℕ) : ByteString := 230 :: encodeNat r
+def encodeActivated (r : ℕ) : ByteString := 253 :: 0 :: encodeNat r
 
 /-- Parse the payload of a message `<Activated, r>`. -/
 def decodeActivated : ByteString → Option ℕ
-  | 230 :: p =>
-    match decodeNat p with
-    | some (r, []) => some r
-    | _ => none
-  | _ => none
+  | [] => none
+  | b :: p =>
+    if b = 253 then
+      match p with
+      | 0 :: q =>
+        match decodeNat q with
+        | some (r, []) => some r
+        | _ => none
+      | _ => none
+    else none
 
 omit [ConsensusInputConfig] [ConsensusValSerial] in
 theorem decodeActivated_encodeActivated (r : ℕ) : decodeActivated (encodeActivated r) = some r := by
@@ -1310,98 +1331,74 @@ theorem decodeActivated_encodeActivated (r : ℕ) : decodeActivated (encodeActiv
   rw [List.append_nil] at this
   simp [decodeActivated, encodeActivated, this]
 
-/-- The number of padding bytes in the payload carrying the input `v`: the larger the leading byte of
-`v`, the longer the padding. The links serve the datagrams in order and by size, so that, of the inputs
-that the participants send at the same time, a node handles the larger ones later. -/
+/-- Value-monotone padding length (0..31 bytes) derived from the leading byte of the encoded value,
+ordering simultaneous equal-slot input transmissions by value under FIFO bandwidth-proportional links. -/
 def inputPad (v : ConsensusVal) : ℕ :=
   match ConsensusValSerial.encode v with
-  | b :: _ => b.toNat / 12
+  | b :: _ => b.toNat / 8
   | [] => 0
 
-/-- The payload carrying the sender's input, behind its padding. -/
+/-- The payload carrying the sender's input, with a leading padding-length byte and zero padding. -/
 def encodeInput (v : ConsensusVal) : ByteString :=
-  231 :: (encodeNat (inputPad v) ++ (List.replicate (inputPad v) 0 ++ ConsensusValSerial.encode v))
+  let p := inputPad v
+  253 :: 1 :: p.toUInt8 :: (List.replicate p 0 ++ ConsensusValSerial.encode v)
 
-/-- Parse the input behind its padding. -/
-def decodeInput (q : ByteString) : Option ConsensusVal :=
-  (decodeNat q).bind fun m => ConsensusValSerial.decode (m.2.drop m.1)
+/-- Decode the body of an input payload (stripping the length-prefixed zero padding). -/
+def decodeInput : ByteString → Option ConsensusVal
+  | p :: r => ConsensusValSerial.decode (r.drop p.toNat)
+  | [] => none
 
-/-- Parsing recovers a padded input. -/
 theorem decodeInput_encodeInput (v : ConsensusVal) :
-    decodeInput (encodeNat (inputPad v) ++
-      (List.replicate (inputPad v) 0 ++ ConsensusValSerial.encode v)) = some v := by
-  rw [decodeInput, decodeNat_encodeNat]
-  simp [ConsensusValSerial.decode_encode]
+    decodeInput ((inputPad v).toUInt8 :: (List.replicate (inputPad v) 0 ++ ConsensusValSerial.encode v)) =
+      some v := by
+  have hlt : inputPad v < 256 := by
+    unfold inputPad
+    split
+    · next b _ _ =>
+      have : b.toNat < 256 := b.toNat_lt
+      omega
+    · decide
+  have hto : (inputPad v).toUInt8.toNat = inputPad v := by
+    simp [Nat.toUInt8, Nat.mod_eq_of_lt hlt]
+  simp only [decodeInput, hto, List.drop_left' (List.length_replicate ..),
+    ConsensusValSerial.decode_encode]
 
 /-- The payload of a ping. A node sends one to learn when it has handled what had arrived before. -/
-def encodePing : ByteString := [232]
+def encodePing : ByteString := [253, 2]
 
-/-- Tagless encoding of a positive vote `v` when its leading byte is `< 156`, escaped with `234`
-otherwise. -/
-def encodeVoteSome (v : ConsensusVal) : ByteString :=
-  let e := ConsensusValSerial.encode v
-  match e with
-  | b :: _ => if b.toNat < 156 then e else 234 :: e
-  | [] => [234]
+/-- The payload carrying the vote `o`. 64-byte encodings whose leading byte is below `125` are
+sent tagless; 64-byte encodings with leading byte `≥ 125` use 1-byte tag `125`; non-64-byte
+encodings use fallback tag `253 :: 20`. -/
+def encodeVote : Option ConsensusVal → ByteString
+  | none => [253, 3]
+  | some v =>
+    match ConsensusValSerial.encode v with
+    | b :: q =>
+      if q.length == 63 then
+        if b.toNat < 125 then b :: q else 125 :: b :: q
+      else 253 :: 20 :: b :: q
+    | [] => [253, 20]
 
-/-- Parse a positive vote payload (`0..155` tagless or `234`-escaped). -/
+/-- The 1-byte payload for a positive vote equal to the sender's own proposal. -/
+def encodeVoteOwn : ByteString := [126]
+
+/-- Parse a positive vote payload (64-byte tagless `< 125`, 65-byte tagged `125`, or fallback
+`253 :: 20`). -/
 def decodeVoteSome : ByteString → Option ConsensusVal
   | [] => none
-  | b :: r =>
-    if b = 234 then ConsensusValSerial.decode r
-    else if b.toNat < 156 then ConsensusValSerial.decode (b :: r)
+  | 253 :: 20 :: q => ConsensusValSerial.decode q
+  | b :: q =>
+    if b = 125 && q.length == 64 then ConsensusValSerial.decode q
+    else if b.toNat < 125 && q.length == 63 then ConsensusValSerial.decode (b :: q)
     else none
-
-/-- The payload carrying the vote `o`. -/
-def encodeVote : Option ConsensusVal → ByteString
-  | none => [233]
-  | some v => encodeVoteSome v
-
-/-- The 1-byte payload voting for the sender's own already-broadcast input. -/
-def encodeVoteOwn : ByteString := [235]
-
-/-- 1-byte positive vote referencing element `pos < 8` of the sender's pre-row chunk `idx < 4`. -/
-def encodeChunkVote (idx pos : ℕ) : ByteString :=
-  [UInt8.ofNat (198 + idx * 8 + pos)]
-
-/-- Parse a 1-byte pre-row chunk vote reference `(idx, pos)` (`idx < 4`, `pos < 8`). -/
-def decodeChunkVote : ByteString → Option (ℕ × ℕ)
-  | [b] =>
-    if 198 ≤ b.toNat && b.toNat < 230 then
-      some ((b.toNat - 198) / 8, (b.toNat - 198) % 8)
-    else none
-  | _ => none
-
-/-- Find the first index `< 8` in `c` whose encoding matches `e`. -/
-def findInChunk (e : ByteString) : ℕ → List ConsensusVal → Option ℕ
-  | _, [] => none
-  | pos, w :: rest =>
-    if pos < 8 then
-      if bytesEqual (ConsensusValSerial.encode w) e then some pos
-      else findInChunk e (pos + 1) rest
-    else none
-
-/-- Find `(idx, pos)` with `idx < 4`, `pos < 8` where `chunks[idx]?[pos]?` matches `e`. -/
-def findChunkValAux (e : ByteString) : ℕ → List (List ConsensusVal) → Option (ℕ × ℕ)
-  | _, [] => none
-  | idx, c :: rest =>
-    if idx < 4 then
-      match findInChunk e 0 c with
-      | some pos => some (idx, pos)
-      | none => findChunkValAux e (idx + 1) rest
-    else none
-
-/-- Find a compact pre-row chunk reference `(idx, pos)` (`idx < 4`, `pos < 8`) for `v`. -/
-def findChunkVal (v : ConsensusVal) (chunks : List (List ConsensusVal)) : Option (ℕ × ℕ) :=
-  findChunkValAux (ConsensusValSerial.encode v) 0 chunks
 
 /-- The payload carrying the candidate `v`. -/
-def encodeCand (v : ConsensusVal) : ByteString := 236 :: ConsensusValSerial.encode v
+def encodeCand (v : ConsensusVal) : ByteString := 253 :: 5 :: ConsensusValSerial.encode v
 
 /-- The payload carrying the mark `o`. -/
 def encodeMark : Option ConsensusVal → ByteString
-  | none => [237]
-  | some v => 238 :: ConsensusValSerial.encode v
+  | none => [253, 6]
+  | some v => 253 :: 7 :: ConsensusValSerial.encode v
 
 /-- The numbers `l`, one after the other. -/
 def encodeNats (l : List ℕ) : ByteString := l.flatMap encodeNat
@@ -1427,6 +1424,201 @@ def nodesOfMaskAux (i : ℕ) : ℕ → List ℕ
 
 /-- Decode a bitmask into a strictly increasing list of node identifiers. -/
 def nodesOfMask (m : ℕ) : List ℕ := nodesOfMaskAux 0 m
+
+/-- Canonical 5-node subsets of `{0, ..., 6}` indexed `0..20` (for compact 1-byte quorum tags). -/
+def unpackQuorum5 : ℕ → List ℕ
+  | 0 => [2, 3, 4, 5, 6]
+  | 1 => [1, 3, 4, 5, 6]
+  | 2 => [1, 2, 4, 5, 6]
+  | 3 => [1, 2, 3, 5, 6]
+  | 4 => [1, 2, 3, 4, 6]
+  | 5 => [1, 2, 3, 4, 5]
+  | 6 => [0, 3, 4, 5, 6]
+  | 7 => [0, 2, 4, 5, 6]
+  | 8 => [0, 2, 3, 5, 6]
+  | 9 => [0, 2, 3, 4, 6]
+  | 10 => [0, 2, 3, 4, 5]
+  | 11 => [0, 1, 4, 5, 6]
+  | 12 => [0, 1, 3, 5, 6]
+  | 13 => [0, 1, 3, 4, 6]
+  | 14 => [0, 1, 3, 4, 5]
+  | 15 => [0, 1, 2, 5, 6]
+  | 16 => [0, 1, 2, 4, 6]
+  | 17 => [0, 1, 2, 4, 5]
+  | 18 => [0, 1, 2, 3, 6]
+  | 19 => [0, 1, 2, 3, 5]
+  | 20 => [0, 1, 2, 3, 4]
+  | _ => []
+
+/-- Index in `0..20` when `S` is a canonical 5-node subset of `{0, ..., 6}`. -/
+def packQuorum5 (S : List ℕ) : Option ℕ :=
+  (List.range 21).find? fun idx => unpackQuorum5 idx == S
+
+/-- First two bytes of an encoded value as a big-endian 16-bit natural number. -/
+def valHead16 : ByteString → ℕ
+  | b0 :: b1 :: _ => b0.toNat * 256 + b1.toNat
+  | _ => 0
+
+/-- Reconstruct a 64-byte encoding from its 16-bit prefix and 62-byte tail. -/
+def rebuildVal64 (h : ℕ) (tail : ByteString) : ByteString :=
+  (h / 256).toUInt8 :: (h % 256).toUInt8 :: tail
+
+/-- Insert `x` into a list ordered non-decreasingly by `valHead16`. -/
+def insertByHead16 (x : ConsensusVal) : List ConsensusVal → List ConsensusVal
+  | [] => [x]
+  | y :: ys =>
+    if valHead16 (ConsensusValSerial.encode x) ≤ valHead16 (ConsensusValSerial.encode y) then
+      x :: y :: ys
+    else y :: insertByHead16 x ys
+
+/-- Insertion sort by 16-bit big-endian prefix `valHead16`. -/
+def sortByHead16 : List ConsensusVal → List ConsensusVal
+  | [] => []
+  | x :: xs => insertByHead16 x (sortByHead16 xs)
+
+/-- Check that a list of values is non-decreasing by `valHead16`. -/
+def isSortedHead16 : List ConsensusVal → Bool
+  | [] => true
+  | [_] => true
+  | x :: y :: rest =>
+    decide (valHead16 (ConsensusValSerial.encode x) ≤ valHead16 (ConsensusValSerial.encode y)) &&
+      isSortedHead16 (y :: rest)
+
+/-- Iterative `O(k)` binomial coefficient helper matching `Nat.choose`. -/
+def chooseFastAux (n k : ℕ) : ℕ → ℕ → ℕ
+  | 0, acc => acc
+  | j + 1, acc =>
+    let i := k - (j + 1)
+    chooseFastAux n k j (acc * (n - i) / (i + 1))
+
+/-- Fast exact `Nat.choose n k`. -/
+def chooseFast (n k : ℕ) : ℕ :=
+  if n < k then 0 else chooseFastAux n k k 1
+
+/-- Fuel-bounded binary search for the unique `y ∈ [lo, hi)` with `choose y k ≤ R < choose (y + 1) k`. -/
+def bsearchChooseAux : ℕ → ℕ → ℕ → ℕ → ℕ → ℕ
+  | 0, _, _, lo, _ => lo
+  | fuel + 1, k, R, lo, hi =>
+    if lo + 1 < hi then
+      let mid := (lo + hi) / 2
+      if chooseFast mid k ≤ R then bsearchChooseAux fuel k R mid hi
+      else bsearchChooseAux fuel k R lo mid
+    else lo
+
+/-- Binary search for `y ∈ [lo, hi)` (sufficient for `hi - lo ≤ 2^17 = 131072`). -/
+def bsearchChoose (k R lo hi : ℕ) : ℕ := bsearchChooseAux 17 k R lo hi
+
+/-- Build strictly increasing combinadic indices `y_i = head16(v_i) + i`. -/
+def combYs (i : ℕ) : List ConsensusVal → List ℕ
+  | [] => []
+  | v :: vs => (valHead16 (ConsensusValSerial.encode v) + i) :: combYs (i + 1) vs
+
+/-- Combinadic rank of a strictly decreasing list `[y_{k-1}, ..., y_0]`. -/
+def combRankRev : ℕ → List ℕ → ℕ
+  | 0, _ => 0
+  | _ + 1, [] => 0
+  | k + 1, y :: rest => chooseFast y (k + 1) + combRankRev k rest
+
+/-- Inverse of `combRankRev` for `y_i < 65576`. -/
+def combUnrankRev : ℕ → ℕ → List ℕ
+  | 0, _ => []
+  | k + 1, R =>
+    let y := bsearchChoose (k + 1) R k 65576
+    y :: combUnrankRev k (R - chooseFast y (k + 1))
+
+/-- Fuel-bounded minimal little-endian base-256 encoding (up to `fuel` bytes). -/
+def natToBytes256Aux : ℕ → ℕ → ByteString
+  | 0, _ => []
+  | fuel + 1, n => if n = 0 then [] else (n % 256).toUInt8 :: natToBytes256Aux fuel (n / 256)
+
+/-- Minimal little-endian base-256 encoding of a natural number (< 256^61). -/
+def natToBytes256 (n : ℕ) : ByteString := natToBytes256Aux 61 n
+
+/-- Decode a little-endian base-256 byte string. -/
+def bytes256ToNat : ByteString → ℕ
+  | [] => 0
+  | b :: bs => b.toNat + 256 * bytes256ToNat bs
+
+/-- Decode `k` values from combinadic indices `ys` and concatenated 62-byte tails. -/
+def decodeCombTails (i : ℕ) : List ℕ → ByteString → Option (List ConsensusVal)
+  | [], _ => some []
+  | y :: ys, bs =>
+    (ConsensusValSerial.decode (rebuildVal64 (y - i) (bs.take 62))).bind fun v =>
+      (decodeCombTails (i + 1) ys (bs.drop 62)).map fun l => v :: l
+
+/-- Losslessly encode a sorted list of `1..40` 64-byte values by combinadic-ranking their 16-bit
+prefixes and concatenating their 62-byte tails (requiring zero explicit count or length bytes). -/
+def encodeComb16Vals (l : List ConsensusVal) : Option ByteString :=
+  if decide (1 ≤ l.length) && decide (l.length ≤ 40) && isSortedHead16 l &&
+      l.all (fun v => (ConsensusValSerial.encode v).length == 64) then
+    let r := combRankRev l.length (combYs 0 l).reverse
+    let rb := natToBytes256 r
+    if decide (rb.length < 62) && (bytes256ToNat rb == r) then
+      some (rb ++ l.flatMap (fun v => (ConsensusValSerial.encode v).drop 2))
+    else none
+  else none
+
+/-- Inverse of `encodeComb16Vals`. -/
+def decodeComb16Vals (p : ByteString) : Option (List ConsensusVal) :=
+  if decide (1 ≤ p.length / 62) && decide (p.length / 62 ≤ 40) then
+    decodeCombTails 0 (combUnrankRev (p.length / 62) (bytes256ToNat (p.take (p.length % 62)))).reverse
+      (p.drop (p.length % 62))
+  else none
+
+/-- Mod-3 variant of `encodeComb16Vals` that splits `r = 3 * q + rem`, returning `(rem, payload)`
+so `rem ∈ {0, 1, 2}` is absorbed into the leading row quorum tag (`127..189`), and encodes the empty
+stub list `[]` as `(0, [])` (a single-byte `72 B`-wire stub row). -/
+def encodeComb16Vals3 (l : List ConsensusVal) : Option (ℕ × ByteString) :=
+  if l.isEmpty then some (0, [])
+  else if decide (1 ≤ l.length) && decide (l.length ≤ 40) && isSortedHead16 l &&
+      l.all (fun v => (ConsensusValSerial.encode v).length == 64) then
+    let r := combRankRev l.length (combYs 0 l).reverse
+    let rem := r % 3
+    let q := r / 3
+    let rb := natToBytes256 q
+    if decide (rb.length < 62) && (bytes256ToNat rb == q) then
+      some (rem, rb ++ l.flatMap (fun v => (ConsensusValSerial.encode v).drop 2))
+    else none
+  else none
+
+/-- Inverse of `encodeComb16Vals3`. -/
+def decodeComb16Vals3 (rem : ℕ) (p : ByteString) : Option (List ConsensusVal) :=
+  if p.isEmpty then if rem = 0 then some [] else none
+  else if decide (1 ≤ p.length / 62) && decide (p.length / 62 ≤ 40) then
+    let r := 3 * bytes256ToNat (p.take (p.length % 62)) + rem
+    decodeCombTails 0 (combUnrankRev (p.length / 62) r).reverse (p.drop (p.length % 62))
+  else none
+
+/-- The encoding of a commit, using a 1-byte quorum tag (`211..231`) for canonical 5-of-7 quorums
+or unified fallback `253 :: 12` / `253 :: 13`. -/
+def encodeBallot (b : Ballot) : ByteString :=
+  match packQuorum5 b.1 with
+  | some idx => (211 + idx).toUInt8 :: ConsensusValSerial.encode b.2
+  | none =>
+    if nodesOfMask (maskOfNodes b.1) == b.1 then
+      253 :: 12 :: (encodeNat (maskOfNodes b.1) ++ ConsensusValSerial.encode b.2)
+    else 253 :: 13 :: (encodeNat b.1.length ++ (encodeNats b.1 ++ ConsensusValSerial.encode b.2))
+
+/-- Parse a commit of at most `n` nodes. -/
+def decodeBallot (n : ℕ) : ByteString → Option Ballot
+  | [] => none
+  | tag :: p =>
+    if tag = 253 then
+      match p with
+      | 12 :: q =>
+        (decodeNat q).bind fun m =>
+          if (nodesOfMask m.1).length ≤ n then
+            (ConsensusValSerial.decode m.2).map fun v => (nodesOfMask m.1, v)
+          else none
+      | 13 :: q =>
+        (decodeNat q).bind fun m =>
+          if m.1 ≤ n then
+            (decodeNats m.1 m.2).bind fun l => (ConsensusValSerial.decode l.2).map fun v => (l.1, v)
+          else none
+      | _ => none
+    else if decide (211 ≤ tag.toNat) && decide (tag.toNat < 232) && decide (5 ≤ n) then
+      (ConsensusValSerial.decode p).map fun v => (unpackQuorum5 (tag.toNat - 211), v)
+    else none
 
 /-- The values `l`, each after the length of its encoding. -/
 def encodeVals (l : List ConsensusVal) : ByteString :=
@@ -1470,186 +1662,289 @@ def decodeRowValues (budget : ℕ) (bytes : ByteString) : Option (List Consensus
         else none
     else none
 
-/-- Canonical list of all 21 sorted 5-element subsets of `{0, ..., 6}` for 1-byte row framing. -/
-def quorum5List : List (List ℕ) :=
-  [[2, 3, 4, 5, 6], [1, 3, 4, 5, 6], [1, 2, 4, 5, 6], [1, 2, 3, 5, 6], [1, 2, 3, 4, 6],
-   [1, 2, 3, 4, 5], [0, 3, 4, 5, 6], [0, 2, 4, 5, 6], [0, 2, 3, 5, 6], [0, 2, 3, 4, 6],
-   [0, 2, 3, 4, 5], [0, 1, 4, 5, 6], [0, 1, 3, 5, 6], [0, 1, 3, 4, 6], [0, 1, 3, 4, 5],
-   [0, 1, 2, 5, 6], [0, 1, 2, 4, 6], [0, 1, 2, 4, 5], [0, 1, 2, 3, 6], [0, 1, 2, 3, 5],
-   [0, 1, 2, 3, 4]]
+/-- Prefix width (in bytes) carried by a compact prefix row (`RowPrefix`). 6 bytes (48 bits)
+gives `< 4e-12` collision probability across 32 valid votes and ensures `2 + 6 * k ≠ 64`. -/
+def prefWidth : ℕ := 6
 
-/-- Find the first index of `S` in `l`, offset by `i`. -/
-def findListIdx (S : List ℕ) : ℕ → List (List ℕ) → Option ℕ
-  | _, [] => none
-  | i, q :: rest => if q == S then some i else findListIdx S (i + 1) rest
+/-- Compact prefix of a consensus value (up to `prefWidth` leading bytes of its encoding). -/
+def valPrefix (v : ConsensusVal) : ByteString :=
+  (ConsensusValSerial.encode v).take prefWidth
 
-/-- Compact index `0..20` for a canonical 5-element subset of `{0, ..., 6}`. -/
-def quorum5Index (S : List ℕ) : Option ℕ := findListIdx S 0 quorum5List
+/-- Split a byte string into `k` fixed-width chunks of `w` bytes. -/
+def splitFixed (w : ℕ) : ℕ → ByteString → List ByteString
+  | 0, _ => []
+  | k + 1, bs => bs.take w :: splitFixed w k (bs.drop w)
 
-/-- The encoding of a row, using a 1-byte tag (`156..176`) for canonical 5-node stub rows, a
-compact bitmask when `b.1` is canonical, and a general framing otherwise. -/
+/-- Decode `k` length-prefixed byte strings. -/
+def decodeLenPrefixed : ℕ → ByteString → Option (List ByteString)
+  | 0, _ => some []
+  | k + 1, bs =>
+    (decodeNat bs).bind fun m =>
+      if m.1 ≤ m.2.length then
+        (decodeLenPrefixed k (m.2.drop m.1)).map fun rest => m.2.take m.1 :: rest
+      else none
+
+/-- Encode a list of compact value prefixes: concatenated raw `prefWidth`-byte chunks (`0 :: ...`)
+when every prefix has width `prefWidth`, or length-prefixed fallback (`1 :: ...`) otherwise. -/
+def encodePrefixes (ps : List ByteString) : ByteString :=
+  if ps.all (fun p => p.length == prefWidth) then
+    0 :: ps.flatMap id
+  else
+    1 :: (encodeNat ps.length ++ ps.flatMap fun p => encodeNat p.length ++ p)
+
+/-- Inverse of `encodePrefixes`. -/
+def decodePrefixes : ByteString → Option (List ByteString)
+  | 0 :: q =>
+    if q.length % prefWidth = 0 then some (splitFixed prefWidth (q.length / prefWidth) q)
+    else none
+  | 1 :: q =>
+    (decodeNat q).bind fun m =>
+      if m.1 ≤ q.length then decodeLenPrefixed m.1 m.2 else none
+  | _ => none
+
+/-- The encoding of a row:
+- `RowBody.full l`: uses a 3-way quorum tag (`127..189`) plus mod-3 combinadic 16-bit prefix
+  packing when `b.1` is a canonical 5-of-7 quorum and `l` is combinadic-eligible, a stub tag
+  `253 :: 9` when `l` is empty, or general fallback `253 :: 10` / `253 :: 11`.
+- `RowBody.pref ps`: uses `253 :: 4` (bitmask quorum) or `253 :: 16` (general quorum) plus
+  `encodePrefixes ps`. -/
 def encodeRow (b : Row) : ByteString :=
-  if b.2.isEmpty then
-    match quorum5Index b.1 with
-    | some k => [UInt8.ofNat (156 + k)]
-    | none =>
-      if nodesOfMask (maskOfNodes b.1) == b.1 then 241 :: encodeNat (maskOfNodes b.1)
-      else 240 :: (encodeNat b.1.length ++ (encodeNats b.1 ++ encodeRowValues b.2))
-  else if nodesOfMask (maskOfNodes b.1) == b.1 then
-    239 :: (encodeNat (maskOfNodes b.1) ++ encodeRowValues b.2)
-  else 240 :: (encodeNat b.1.length ++ (encodeNats b.1 ++ encodeRowValues b.2))
+  match b.2 with
+  | .full l =>
+    match packQuorum5 b.1, encodeComb16Vals3 l with
+    | some idx, some (rem, payload) => (127 + idx * 3 + rem).toUInt8 :: payload
+    | _, _ =>
+      if nodesOfMask (maskOfNodes b.1) == b.1 then
+        if l.isEmpty then 253 :: 9 :: encodeNat (maskOfNodes b.1)
+        else 253 :: 10 :: (encodeNat (maskOfNodes b.1) ++ encodeRowValues l)
+      else 253 :: 11 :: (encodeNat b.1.length ++ (encodeNats b.1 ++ encodeRowValues l))
+  | .pref ps =>
+    if nodesOfMask (maskOfNodes b.1) == b.1 then
+      253 :: 4 :: (encodeNat (maskOfNodes b.1) ++ encodePrefixes ps)
+    else 253 :: 16 :: (encodeNat b.1.length ++ (encodeNats b.1 ++ encodePrefixes ps))
 
 /-- Parse a row of at most `n` nodes. -/
 def decodeRow (n : ℕ) : ByteString → Option Row
-  | 241 :: p =>
-    (decodeNat p).bind fun m =>
-      if m.2.isEmpty && (nodesOfMask m.1).length ≤ n then some (nodesOfMask m.1, []) else none
-  | 239 :: p =>
-    (decodeNat p).bind fun m =>
-      if (nodesOfMask m.1).length ≤ n then
-        (decodeRowValues p.length m.2).map fun v => (nodesOfMask m.1, v)
-      else none
-  | 240 :: p =>
-    (decodeNat p).bind fun m =>
-      if m.1 ≤ n then
-        (decodeNats m.1 m.2).bind fun l =>
-          (decodeRowValues p.length l.2).map fun v => (l.1, v)
-      else none
-  | b :: p =>
-    if decide (156 ≤ b.toNat) && decide (b.toNat < 177) && p.isEmpty then
-      (quorum5List[b.toNat - 156]?).bind fun S =>
-        if S.length ≤ n then some (S, []) else none
-    else none
   | [] => none
+  | tag :: p =>
+    if tag = 253 then
+      match p with
+      | 4 :: q =>
+        (decodeNat q).bind fun m =>
+          if (nodesOfMask m.1).length ≤ n then
+            (decodePrefixes m.2).map fun ps => (nodesOfMask m.1, .pref ps)
+          else none
+      | 9 :: q =>
+        (decodeNat q).bind fun m =>
+          if m.2.isEmpty && (nodesOfMask m.1).length ≤ n then some (nodesOfMask m.1, .full []) else none
+      | 10 :: q =>
+        (decodeNat q).bind fun m =>
+          if (nodesOfMask m.1).length ≤ n then
+            (decodeRowValues q.length m.2).map fun v => (nodesOfMask m.1, .full v)
+          else none
+      | 11 :: q =>
+        (decodeNat q).bind fun m =>
+          if m.1 ≤ n then
+            (decodeNats m.1 m.2).bind fun l =>
+              (decodeRowValues q.length l.2).map fun v => (l.1, .full v)
+          else none
+      | 16 :: q =>
+        (decodeNat q).bind fun m =>
+          if m.1 ≤ n then
+            (decodeNats m.1 m.2).bind fun l =>
+              (decodePrefixes l.2).map fun ps => (l.1, .pref ps)
+          else none
+      | _ => none
+    else if decide (127 ≤ tag.toNat) && decide (tag.toNat < 190) && decide (5 ≤ n) then
+      let off := tag.toNat - 127
+      (decodeComb16Vals3 (off % 3) p).map fun v => (unpackQuorum5 (off / 3), .full v)
+    else none
+
+/-- The encoding of an own-input-omitted row `(S, .full (v :: L_strict))` when the sender's own
+proposal is `v`, using 1-byte quorum tag `190..210` plus `L_strict` (`[]` if empty, or `Comb16`),
+or falling back to full `encodeRow (S, .full (v :: L_strict))`. -/
+def encodeCastOwn (S : List ℕ) (v : ConsensusVal) (L_strict : List ConsensusVal) : ByteString :=
+  match packQuorum5 S with
+  | some idx =>
+    if L_strict.isEmpty then [(190 + idx).toUInt8]
+    else
+      match encodeComb16Vals L_strict with
+      | some payload => (190 + idx).toUInt8 :: payload
+      | none => encodeRow (S, .full (v :: L_strict))
+  | none => encodeRow (S, .full (v :: L_strict))
+
+/-- Parse an own-input-omitted row (`190..210`) of at most `n` nodes, returning `(S, L_strict)`. -/
+def decodeOwnRow (n : ℕ) : ByteString → Option FullRow
+  | [] => none
+  | tag :: p =>
+    if decide (190 ≤ tag.toNat) && decide (tag.toNat < 211) && decide (5 ≤ n) then
+      if p.isEmpty then some (unpackQuorum5 (tag.toNat - 190), [])
+      else (decodeComb16Vals p).map fun l => (unpackQuorum5 (tag.toNat - 190), l)
+    else none
 
 /-- The payload casting the row `b`. -/
 def encodeCast (b : Row) : ByteString := encodeRow b
 
 /-- The payload carrying the state `o`. -/
-def encodeState : Option ConsensusVal → ByteString
-  | none => [242]
-  | some v => 243 :: ConsensusValSerial.encode v
+def encodeState : Option Ballot → ByteString
+  | none => [253, 8]
+  | some b => encodeBallot b
 
-/-- The 0-byte payload acknowledging a commit. -/
-def encodeAck : ByteString := []
+/-- The payload acknowledging a commit for group `S` (1 byte for canonical 5-of-7 quorums via tags
+`232..252`, or unified fallback `253 :: 14` / `253 :: 15`). -/
+def encodeAck (S : List ℕ) : ByteString :=
+  match packQuorum5 S with
+  | some idx => [(232 + idx).toUInt8]
+  | none =>
+    if nodesOfMask (maskOfNodes S) == S then 253 :: 14 :: encodeNat (maskOfNodes S)
+    else 253 :: 15 :: (encodeNat S.length ++ encodeNats S)
 
-/-- The payload carrying pre-streamed row chunk `idx` with values `vals`. -/
-def encodePreRow (idx : ℕ) (vals : List ConsensusVal) : ByteString :=
-  if vals.isEmpty then 245 :: encodeNat idx
-  else 246 :: (encodeNat idx ++ encodeRowValues vals)
+/-- Parse a commit acknowledgment of at most `n` nodes. -/
+def decodeAck (n : ℕ) : ByteString → Option (List ℕ)
+  | [] => none
+  | tag :: p =>
+    if tag = 253 then
+      match p with
+      | 14 :: q =>
+        (decodeNat q).bind fun m =>
+          if m.2.isEmpty && (nodesOfMask m.1).length ≤ n then some (nodesOfMask m.1) else none
+      | 15 :: q =>
+        (decodeNat q).bind fun m =>
+          if m.1 ≤ n then
+            (decodeNats m.1 m.2).bind fun l => if l.2.isEmpty then some l.1 else none
+          else none
+      | _ => none
+    else if p.isEmpty && decide (232 ≤ tag.toNat) && decide (tag.toNat < 253) && decide (5 ≤ n) then
+      some (unpackQuorum5 (tag.toNat - 232))
+    else none
 
-/-- Parse a pre-streamed row chunk `(idx, vals)`. -/
-def decodePreRow : ByteString → Option (ℕ × List ConsensusVal)
-  | 245 :: p =>
-    (decodeNat p).bind fun m => if m.2.isEmpty then some (m.1, []) else none
-  | 246 :: p =>
-    (decodeNat p).bind fun m => (decodeRowValues p.length m.2).map fun v => (m.1, v)
+/-- The payload carrying early candidate values `vals`, which follow the `off` values sent before.
+When `isFinal = true`, uses tag `253 :: 22` to close the sender's early candidate stream. -/
+def encodeHint (isFinal : Bool) (off : ℕ) (vals : List ConsensusVal) : ByteString :=
+  if isFinal then 253 :: 22 :: (encodeNat off ++ encodeRowValues vals)
+  else 253 :: 17 :: (encodeNat off ++ encodeRowValues vals)
+
+/-- Parse early candidate values, returning `(isFinal, off, vals)`. -/
+def decodeHint : ByteString → Option (Bool × ℕ × List ConsensusVal)
+  | 253 :: 17 :: q =>
+    (decodeNat q).bind fun m => (decodeRowValues q.length m.2).map fun v => (false, m.1, v)
+  | 253 :: 22 :: q =>
+    (decodeNat q).bind fun m => (decodeRowValues q.length m.2).map fun v => (true, m.1, v)
   | _ => none
 
-/-- The payload casting a streamed row referencing `nchunks` pre-streamed chunks plus `tail`,
-using a 1-byte tag (`177..197`) for canonical 5-node 4-chunk empty-tail rows. -/
-def encodeStreamRow (S : List ℕ) (nchunks : ℕ) (tail : List ConsensusVal) : ByteString :=
-  if tail.isEmpty && decide (nchunks = 4) then
-    match quorum5Index S with
-    | some k => [UInt8.ofNat (177 + k)]
-    | none =>
-      if nodesOfMask (maskOfNodes S) == S then 250 :: encodeNat (maskOfNodes S)
-      else 253 :: (encodeNat S.length ++ (encodeNats S ++ (encodeNat nchunks ++ encodeRowValues tail)))
-  else if nodesOfMask (maskOfNodes S) == S then
-    if tail.isEmpty && decide (1 ≤ nchunks) && decide (nchunks ≤ 5) then
-      UInt8.ofNat (246 + nchunks) :: encodeNat (maskOfNodes S)
-    else 252 :: (encodeNat (maskOfNodes S) ++ (encodeNat nchunks ++ encodeRowValues tail))
-  else 253 :: (encodeNat S.length ++ (encodeNats S ++ (encodeNat nchunks ++ encodeRowValues tail)))
+/-- The payload casting a hint-backed row `(S, body)` referencing the sender's early candidate
+values (or final frozen early candidate list when `isFinal = true` and late values are empty):
+- 1-byte `83..103` (`isFinal`, `.full []`) and `104..124` (`isFinal`, `.pref []`)
+- 2-byte `[idx, c]` (`.full []`), 66-byte `idx :: c :: e` (`.full [v]`) for `idx < 21`
+- `(2 + 6*k)`-byte `(21 + idx) :: c :: ps.flatMap id` (`.pref ps`) for `idx < 21`
+- fallback `253 :: 18` (`.full`) and `253 :: 21` (`.pref`). -/
+def encodeHintRow (S : List ℕ) (c : ℕ) (isFinal : Bool) (body : RowBody) : ByteString :=
+  match body with
+  | .full late =>
+    match packQuorum5 S, isFinal, late with
+    | some idx, true, [] => [(83 + idx).toUInt8]
+    | some idx, _, [] =>
+      if c < 256 then [idx.toUInt8, c.toUInt8]
+      else 253 :: 18 :: (encodeNat (maskOfNodes S) ++ (encodeNat c ++ encodeRowValues late))
+    | some idx, _, [v] =>
+      let e := ConsensusValSerial.encode v
+      if c < 256 && e.length == 64 then idx.toUInt8 :: c.toUInt8 :: e
+      else 253 :: 18 :: (encodeNat (maskOfNodes S) ++ (encodeNat c ++ encodeRowValues late))
+    | _, _, _ => 253 :: 18 :: (encodeNat (maskOfNodes S) ++ (encodeNat c ++ encodeRowValues late))
+  | .pref lateP =>
+    match packQuorum5 S, isFinal, lateP with
+    | some idx, true, [] => [(104 + idx).toUInt8]
+    | some idx, _, ps =>
+      if c < 256 && ps.all (fun p => p.length == prefWidth) then
+        (21 + idx).toUInt8 :: c.toUInt8 :: ps.flatMap id
+      else 253 :: 21 :: (encodeNat (maskOfNodes S) ++ (encodeNat c ++ encodePrefixes ps))
+    | none, _, ps =>
+      253 :: 21 :: (encodeNat (maskOfNodes S) ++ (encodeNat c ++ encodePrefixes ps))
 
-/-- Parse a streamed row `(S, nchunks, tail)` of at most `n` nodes. -/
-def decodeStreamRow (n : ℕ) : ByteString → Option (List ℕ × ℕ × List ConsensusVal)
-  | 247 :: p =>
-    (decodeNat p).bind fun m =>
-      if m.2.isEmpty && (nodesOfMask m.1).length ≤ n then some (nodesOfMask m.1, 1, []) else none
-  | 248 :: p =>
-    (decodeNat p).bind fun m =>
-      if m.2.isEmpty && (nodesOfMask m.1).length ≤ n then some (nodesOfMask m.1, 2, []) else none
-  | 249 :: p =>
-    (decodeNat p).bind fun m =>
-      if m.2.isEmpty && (nodesOfMask m.1).length ≤ n then some (nodesOfMask m.1, 3, []) else none
-  | 250 :: p =>
-    (decodeNat p).bind fun m =>
-      if m.2.isEmpty && (nodesOfMask m.1).length ≤ n then some (nodesOfMask m.1, 4, []) else none
-  | 251 :: p =>
-    (decodeNat p).bind fun m =>
-      if m.2.isEmpty && (nodesOfMask m.1).length ≤ n then some (nodesOfMask m.1, 5, []) else none
-  | 252 :: p =>
-    (decodeNat p).bind fun m =>
+/-- Parse a row that refers to early candidate values, of at most `n` nodes. -/
+def decodeHintRow (n : ℕ) : ByteString → Option (List ℕ × Option ℕ × RowBody)
+  | 253 :: 18 :: q =>
+    (decodeNat q).bind fun m =>
       if (nodesOfMask m.1).length ≤ n then
-        (decodeNat m.2).bind fun nc =>
-          (decodeRowValues p.length nc.2).map fun v => (nodesOfMask m.1, nc.1, v)
+        (decodeNat m.2).bind fun k =>
+          (decodeRowValues q.length k.2).map fun v => (nodesOfMask m.1, some k.1, .full v)
       else none
-  | 253 :: p =>
-    (decodeNat p).bind fun m =>
-      if m.1 ≤ n then
-        (decodeNats m.1 m.2).bind fun l =>
-          (decodeNat l.2).bind fun nc =>
-            (decodeRowValues p.length nc.2).map fun v => (l.1, nc.1, v)
+  | 253 :: 21 :: q =>
+    (decodeNat q).bind fun m =>
+      if (nodesOfMask m.1).length ≤ n then
+        (decodeNat m.2).bind fun k =>
+          (decodePrefixes k.2).map fun ps => (nodesOfMask m.1, some k.1, .pref ps)
       else none
-  | b :: p =>
-    if decide (177 ≤ b.toNat) && decide (b.toNat < 198) && p.isEmpty then
-      (quorum5List[b.toNat - 177]?).bind fun S =>
-        if S.length ≤ n then some (S, 4, []) else none
+  | [b] =>
+    if decide (83 ≤ b.toNat) && decide (b.toNat < 104) && decide (5 ≤ n) then
+      some (unpackQuorum5 (b.toNat - 83), none, .full [])
+    else if decide (104 ≤ b.toNat) && decide (b.toNat < 125) && decide (5 ≤ n) then
+      some (unpackQuorum5 (b.toNat - 104), none, .pref [])
     else none
+  | [b0, b1] =>
+    if decide (b0.toNat < 21) && decide (5 ≤ n) then
+      some (unpackQuorum5 b0.toNat, some b1.toNat, .full [])
+    else if decide (21 ≤ b0.toNat) && decide (b0.toNat < 42) && decide (5 ≤ n) then
+      some (unpackQuorum5 (b0.toNat - 21), some b1.toNat, .pref [])
+    else none
+  | b0 :: b1 :: e =>
+    if decide (b0.toNat < 21) && e.length == 64 && decide (5 ≤ n) then
+      (ConsensusValSerial.decode e).map fun v => (unpackQuorum5 b0.toNat, some b1.toNat, .full [v])
+    else if decide (21 ≤ b0.toNat) && decide (b0.toNat < 42) && decide (e.length % prefWidth = 0) &&
+        decide (5 ≤ n) then
+      some (unpackQuorum5 (b0.toNat - 21), some b1.toNat,
+        .pref (splitFixed prefWidth (e.length / prefWidth) e))
+    else none
+  | _ => none
+
+/-- The payload voting for the early candidate value of index `k` of the sender (1 byte `[k]` for
+`k < 83`, or fallback `253 :: 19 :: encodeNat k`). -/
+def encodeHintVote (k : ℕ) : ByteString :=
+  if k < 83 then [k.toUInt8] else 253 :: 19 :: encodeNat k
+
+/-- Parse a vote that refers to an early candidate value. -/
+def decodeHintVote : ByteString → Option ℕ
+  | [b] => if b.toNat < 83 then some b.toNat else none
+  | 253 :: 19 :: q => (decodeNat q).map Prod.fst
+  | _ => none
+
+/-- The index of the first value of `l` that is `v`. -/
+def hintIndex (v : ConsensusVal) : List ConsensusVal → Option ℕ
   | [] => none
+  | w :: l =>
+    if bytesEqual (ConsensusValSerial.encode w) (ConsensusValSerial.encode v) then some 0
+    else (hintIndex v l).map fun k => k + 1
 
-/-- Payloads that act as the node's ping: `encodePing` or pre-row chunk 0. -/
-def PingPayload (p : ByteString) : Prop :=
-  p = encodePing ∨ ∃ vals, p = encodePreRow 0 vals
-
-/-- Record the row of `src`, unless one is recorded already. -/
-def Group.recvRow (src : ℕ) (b : Row) (G : Group) : Group :=
-  if inNats src (G.rowMsgs.map Prod.fst) then G else { G with rowMsgs := G.rowMsgs ++ [(src, b)] }
-
-/-- Record the state of `src`, unless one is recorded already. -/
-def Group.recvState (src : ℕ) (o : Option ConsensusVal) (G : Group) : Group :=
-  if inNats src (G.stateMsgs.map Prod.fst) then G else { G with stateMsgs := G.stateMsgs ++ [(src, o)] }
+/-- The 0-byte payload acknowledging a commit for the sender's Hop-2 row quorum or voted value. -/
+def encodeRowAck : ByteString := []
 
 /-- Record the commit acknowledgment of `src`, unless one is recorded already. -/
-def Group.recvAck (src : ℕ) (G : Group) : Group :=
-  if inNats src G.ackMsgs then G else { G with ackMsgs := G.ackMsgs ++ [src] }
+def Group.recvAck (src : ℕ) (S : List ℕ) (G : Group) : Group :=
+  if inNats src (G.ackMsgs.map Prod.fst) then G else { G with ackMsgs := G.ackMsgs ++ [(src, S)] }
 
-/-- Look up the recorded pre-streamed chunk `(src, idx)`. -/
-def Group.chunkOf (src idx : ℕ) (G : Group) : Option (List ConsensusVal) :=
-  (G.chunkMsgs.find? fun m => decide (m.1.1 = src) && decide (m.1.2 = idx)).map Prod.snd
-
-/-- Concatenate the recorded chunks `0 .. k - 1` from `src`, if all have arrived. -/
-def Group.gatherChunks (src : ℕ) (G : Group) : ℕ → Option (List ConsensusVal)
-  | 0 => some []
-  | k + 1 =>
-    (G.gatherChunks src k).bind fun acc =>
-      (G.chunkOf src k).map fun c => acc ++ c
-
-/-- Materialize `src`'s streamed row into `rowMsgs` once its header and all its chunks have arrived. -/
-def Group.tryAssemble (src : ℕ) (G : Group) : Group :=
+/-- Record the row of `src`, unless one is recorded already; if a 0-byte ack from `src` arrived
+earlier, resolve it immediately into `ackMsgs`. -/
+def Group.recvRow (src : ℕ) (b : Row) (G : Group) : Group :=
   if inNats src (G.rowMsgs.map Prod.fst) then G
   else
-    match G.streamRows.find? fun m => decide (m.1 = src) with
-    | none => G
-    | some (_, S, nc, tail) =>
-      match G.gatherChunks src nc with
-      | none => G
-      | some pref => G.recvRow src (S, pref ++ tail)
+    let G1 := { G with rowMsgs := G.rowMsgs ++ [(src, b)] }
+    if inNats src G1.rowAckMsgs then G1.recvAck src b.1 else G1
 
-/-- Record pre-streamed chunk `(src, idx)` (if new) and assemble `src`'s row if complete. -/
-def Group.recvChunk (src idx : ℕ) (vals : List ConsensusVal) (G : Group) : Group :=
-  let G1 :=
-    if inPairs (src, idx) (G.chunkMsgs.map Prod.fst) then G
-    else { G with chunkMsgs := G.chunkMsgs ++ [((src, idx), vals)] }
-  G1.tryAssemble src
+/-- Record a 0-byte commit ack from `src`, resolving it immediately into `ackMsgs` if `src`'s row is
+already recorded. -/
+def Group.recvRowAck (src : ℕ) (G : Group) : Group :=
+  let G1 := if inNats src G.rowAckMsgs then G else { G with rowAckMsgs := G.rowAckMsgs ++ [src] }
+  match G1.rowMsgs.find? fun m => decide (m.1 = src) with
+  | some (_, b) => G1.recvAck src b.1
+  | none => G1
 
-/-- Record streamed row header of `src` (if new) and assemble `src`'s row if all chunks are present. -/
-def Group.recvStreamRow (src : ℕ) (S : List ℕ) (nc : ℕ) (tail : List ConsensusVal)
-    (G : Group) : Group :=
-  let G1 :=
-    if inNats src (G.streamRows.map Prod.fst) then G
-    else { G with streamRows := G.streamRows ++ [(src, S, nc, tail)] }
-  G1.tryAssemble src
+/-- Record an own-input-omitted row of `src`, unless one is recorded already. -/
+def Group.recvOwnRowRaw (src : ℕ) (b : FullRow) (G : Group) : Group :=
+  if inNats src (G.ownRowMsgs.map Prod.fst) then G else { G with ownRowMsgs := G.ownRowMsgs ++ [(src, b)] }
+
+/-- Record the state of `src`, unless one is recorded already. -/
+def Group.recvState (src : ℕ) (o : Option Ballot) (G : Group) : Group :=
+  if inNats src (G.stateMsgs.map Prod.fst) then G else { G with stateMsgs := G.stateMsgs ++ [(src, o)] }
 
 /-- Record the candidate of `src`, unless one is recorded already. -/
 def Lock.recvCand (src : ℕ) (v : ConsensusVal) (L : Lock) : Lock :=
@@ -1660,104 +1955,189 @@ def Lock.recvMark (src : ℕ) (o : Option ConsensusVal) (L : Lock) : Lock :=
   if inNats src (L.markMsgs.map Prod.fst) then L else { L with markMsgs := L.markMsgs ++ [(src, o)] }
 
 /-- Handle the messages of the lock. -/
-def Lock.recv (_n src : ℕ) (p : ByteString) (L : Lock) : Lock :=
+def Lock.recv (n src : ℕ) (p : ByteString) (L : Lock) : Lock :=
   match p with
-  | 236 :: q =>
-    match ConsensusValSerial.decode q with
-    | some v => L.recvCand src v
-    | none => L
-  | [237] => L.recvMark src none
-  | 238 :: q =>
-    match ConsensusValSerial.decode q with
-    | some v => L.recvMark src (some v)
-    | none => L
-  | 243 :: q =>
-    match ConsensusValSerial.decode q with
-    | some v => L.recvCand src v
-    | none => L
-  | _ => L
+  | [] => L
+  | b :: q =>
+    if b = 253 then
+      match q with
+      | 5 :: r =>
+        match ConsensusValSerial.decode r with
+        | some v => L.recvCand src v
+        | none => L
+      | [6] => L.recvMark src none
+      | 7 :: r =>
+        match ConsensusValSerial.decode r with
+        | some v => L.recvMark src (some v)
+        | none => L
+      | _ =>
+        match decodeBallot n (b :: q) with
+        | some bl => L.recvCand src bl.2
+        | none => L
+    else
+      match decodeBallot n (b :: q) with
+      | some bl => L.recvCand src bl.2
+      | none => L
 
 /-- Record the vote of `src`, unless one is recorded already. -/
 def Fast.recvVote (src : ℕ) (o : Option ConsensusVal) (F : Fast) : Fast :=
   if inNats src (F.voteMsgs.map Prod.fst) then F else { F with voteMsgs := F.voteMsgs ++ [(src, o)] }
 
-/-- Record the input of `src`, unless one is recorded already, resolving any buffered self-vote. -/
+/-- Record the input of `src`, unless one is recorded already; if an own-input-omitted row or
+own-proposal vote from `src` arrived earlier, resolve it immediately. -/
 def Fast.recvInput (src : ℕ) (v : ConsensusVal) (F : Fast) : Fast :=
   if inNats src (F.inMsgs.map Prod.fst) then F
   else
-    let F1 := { F with inMsgs := F.inMsgs ++ [(src, v)] }
-    if inNats src F.ownVoteMsgs then F1.recvVote src (some v) else F1
+    let G :=
+      match F.grp.ownRowMsgs.find? fun m => decide (m.1 = src) with
+      | some (_, b) => F.grp.recvRow src (b.1, .full (v :: b.2))
+      | none => F.grp
+    let F1 := { F with inMsgs := F.inMsgs ++ [(src, v)], grp := G }
+    if inNats src F1.voteOwnMsgs then F1.recvVote src (some v) else F1
 
-/-- Record a compact self-proposal vote from `src` and resolve it if `src`'s input is already known. -/
+/-- Record a compact own-proposal positive vote from `src`, resolving it into `voteMsgs`
+immediately if `src`'s input is already recorded. -/
 def Fast.recvVoteOwn (src : ℕ) (F : Fast) : Fast :=
-  let F1 :=
-    if inNats src F.ownVoteMsgs then F
-    else { F with ownVoteMsgs := F.ownVoteMsgs ++ [src] }
+  let F1 := if inNats src F.voteOwnMsgs then F else { F with voteOwnMsgs := F.voteOwnMsgs ++ [src] }
   match F1.inMsgs.find? fun m => decide (m.1 = src) with
   | some (_, v) => F1.recvVote src (some v)
   | none => F1
 
-/-- Record a 1-byte chunk-referenced vote `(idx, pos)` from `src`, resolving it immediately if
-chunk `(src, idx)` is already recorded. -/
-def Fast.recvChunkVote (src idx pos : ℕ) (F : Fast) : Fast :=
-  let F1 :=
-    if F.chunkVoteMsgs.any fun m => decide (m.1 = src) && decide (m.2.1 = idx) && decide (m.2.2 = pos) then F
-    else { F with chunkVoteMsgs := F.chunkVoteMsgs ++ [(src, idx, pos)] }
-  match F1.grp.chunkOf src idx with
-  | some c =>
-    match c[pos]? with
-    | some v => F1.recvVote src (some v)
-    | none => F1
-  | none => F1
+/-- Record an own-input-omitted row `(S, L_strict)` from `src` (counting as a blank vote), resolving
+it immediately into `grp.rowMsgs` if `src`'s input is already recorded. -/
+def Fast.recvOwnRow (src : ℕ) (b : FullRow) (F : Fast) : Fast :=
+  let F0 := F.recvVote src none
+  let G1 := F0.grp.recvOwnRowRaw src b
+  let G2 :=
+    match F0.inMsgs.find? fun m => decide (m.1 = src) with
+    | some (_, v) => G1.recvRow src (b.1, .full (v :: b.2))
+    | none => G1
+  { F0 with grp := G2 }
 
-/-- Record pre-row chunk `(src, idx, vals)` (doubling as ping for `idx = 0`) and resolve any
-buffered chunk-referenced vote `(src, idx, pos)`. -/
-def Fast.recvPreRowChunk (src idx : ℕ) (vals : List ConsensusVal) (F : Fast) : Fast :=
-  let F1 := { F with grp := F.grp.recvChunk src idx vals }
-  let F2 := if idx = 0 then { F1 with pingMsgs := src :: F1.pingMsgs } else F1
-  match F2.grp.chunkOf src idx with
-  | some c =>
-    match F2.chunkVoteMsgs.find? fun m =>
-        decide (m.1 = src) && decide (m.2.1 = idx) && decide (m.2.2 < c.length) with
-    | some (_, _, pos) =>
-      match c[pos]? with
-      | some v => F2.recvVote src (some v)
-      | none => F2
-    | none => F2
-  | none => F2
+/-- Resolve the row of `src` that refers to its early candidate values, once these are there. -/
+def Fast.resolveHintRow (src : ℕ) (F : Fast) : Fast :=
+  match F.hintRowMsgs.find? fun m => decide (m.1 = src) with
+  | some m =>
+    let ho :=
+      match m.2.2.1 with
+      | some c => F.hintMsgs.find? fun (e : ℕ × List ConsensusVal) => decide (e.1 = src) && decide (e.2.length = c)
+      | none => F.hintFinalMsgs.find? fun (e : ℕ × List ConsensusVal) => decide (e.1 = src)
+    match ho with
+    | some e =>
+      let body :=
+        match m.2.2.2 with
+        | .full late => RowBody.full (e.2 ++ late)
+        | .pref lateP => RowBody.pref (e.2.map valPrefix ++ lateP)
+      { F with grp := F.grp.recvRow src (m.2.1, body) }
+    | none => F
+  | none => F
+
+/-- The early candidate values of `src` recorded so far, when the next ones follow the first `off`. -/
+def Fast.hintBase (src off : ℕ) (F : Fast) : Option (List ConsensusVal) :=
+  if off = 0 then some []
+  else
+    match F.hintMsgs.find? fun e => decide (e.1 = src) && decide (e.2.length = off) with
+    | some e => some e.2
+    | none => none
+
+/-- Record the early candidate values `L` of `src`. -/
+def Fast.addHint (src : ℕ) (L : List ConsensusVal) (F : Fast) : Fast :=
+  { F with hintMsgs := F.hintMsgs ++ [(src, L)] }
+
+/-- Record the final early candidate values `L` of `src`, unless one is recorded already. -/
+def Fast.addHintFinal (src : ℕ) (L : List ConsensusVal) (F : Fast) : Fast :=
+  if inNats src (F.hintFinalMsgs.map Prod.fst) then F
+  else { F with hintFinalMsgs := F.hintFinalMsgs ++ [(src, L)] }
+
+/-- Record early candidate values of `src` that follow those recorded, plus order-independent
+receipt tracking for `off = 0` vs `0 < off`. -/
+def Fast.recvHint (src : ℕ) (isFinal : Bool) (off : ℕ) (vals : List ConsensusVal) (F : Fast) : Fast :=
+  let F0 :=
+    if off = 0 then
+      if inNats src F.hint0Recv then F else { F with hint0Recv := F.hint0Recv ++ [src] }
+    else
+      if inNats src F.hint1Recv then F else { F with hint1Recv := F.hint1Recv ++ [src] }
+  match F0.hintBase src off with
+  | some L =>
+    let F1 := F0.addHint src (L ++ vals)
+    let F2 := if isFinal then F1.addHintFinal src (L ++ vals) else F1
+    F2.resolveHintRow src
+  | none => F0
+
+/-- Record the first row of `src` that refers to its early candidate values. -/
+def Fast.noteHintRow (src : ℕ) (b : List ℕ × Option ℕ × RowBody) (F : Fast) : Fast :=
+  if inNats src (F.hintRowMsgs.map Prod.fst) then F
+  else { F with hintRowMsgs := F.hintRowMsgs ++ [(src, b)] }
+
+/-- Record a row of `src` that refers to its early candidate values (counting as a blank vote). -/
+def Fast.recvHintRow (src : ℕ) (b : List ℕ × Option ℕ × RowBody) (F : Fast) : Fast :=
+  ((F.recvVote src none).noteHintRow src b).resolveHintRow src
+
+/-- Record the vote of `src` for its early candidate value of index `k`, if that value is recorded. A
+vote that cannot be resolved is dropped: its sender sends it again in full later. -/
+def Fast.recvHintVote (src k : ℕ) (F : Fast) : Fast :=
+  match F.hintMsgs.findSome? fun e => if e.1 = src then e.2[k]? else none with
+  | some v => F.recvVote src (some v)
+  | none => F
+
+/-- Handle early candidate values and the rows and votes that refer to them, among `n` nodes. -/
+def Fast.recvHints (n src : ℕ) (p : ByteString) (F : Fast) : Fast :=
+  match decodeHint p with
+  | some h => F.recvHint src h.1 h.2.1 h.2.2
+  | none =>
+    match decodeHintRow n p with
+    | some h => F.recvHintRow src h
+    | none =>
+      match decodeHintVote p with
+      | some k => F.recvHintVote src k
+      | none => F
 
 /-- Handle the messages of the fast choice, among `n` nodes. -/
 def Fast.recv (n src : ℕ) (p : ByteString) (F : Fast) : Fast :=
   match p with
-  | 231 :: q =>
-    match decodeInput q with
-    | some v => F.recvInput src v
-    | none => F
-  | [232] => { F with pingMsgs := src :: F.pingMsgs }
-  | [233] => F.recvVote src none
-  | [235] => F.recvVoteOwn src
-  | [242] => { F with grp := F.grp.recvState src none }
-  | 243 :: q =>
-    match ConsensusValSerial.decode q with
-    | some v => { F with grp := F.grp.recvState src (some v), lock := F.lock.recvCand src v }
-    | none => F
-  | [] => { F with grp := F.grp.recvAck src }
-  | _ =>
-    match decodeChunkVote p with
-    | some (idx, pos) => F.recvChunkVote src idx pos
-    | none =>
-      match decodeVoteSome p with
+  | [] => { F with grp := F.grp.recvRowAck src }
+  | b :: q =>
+    if b = 253 then
+      match q with
+      | 1 :: r =>
+        match decodeInput r with
+        | some v => F.recvInput src v
+        | none => F
+      | [2] => { F with pingMsgs := src :: F.pingMsgs }
+      | [3] => F.recvVote src none
+      | 20 :: r =>
+        match ConsensusValSerial.decode r with
+        | some v => F.recvVote src (some v)
+        | none => F
+      | [8] => { F with grp := F.grp.recvState src none }
+      | _ =>
+        match decodeRow n (b :: q) with
+        | some bl => { F.recvVote src none with grp := F.grp.recvRow src bl }
+        | none =>
+          match decodeBallot n (b :: q) with
+          | some bl => { F with grp := F.grp.recvState src (some bl), lock := F.lock.recvCand src bl.2 }
+          | none =>
+            match decodeAck n (b :: q) with
+            | some S => { F with grp := F.grp.recvAck src S }
+            | none => ({ F with lock := F.lock.recv n src (b :: q) }).recvHints n src (b :: q)
+    else
+      match decodeVoteSome (b :: q) with
       | some v => F.recvVote src (some v)
       | none =>
-        match decodeRow n p with
-        | some b => { F.recvVote src none with grp := F.grp.recvRow src b }
-        | none =>
-          match decodeStreamRow n p with
-          | some (S, nc, tail) => { F.recvVote src none with grp := F.grp.recvStreamRow src S nc tail }
+        if b = 126 && q.isEmpty then F.recvVoteOwn src
+        else
+          match decodeRow n (b :: q) with
+          | some bl => { F.recvVote src none with grp := F.grp.recvRow src bl }
           | none =>
-            match decodePreRow p with
-            | some (idx, vals) => F.recvPreRowChunk src idx vals
-            | none => { F with lock := F.lock.recv n src p }
+            match decodeOwnRow n (b :: q) with
+            | some bl => F.recvOwnRow src bl
+            | none =>
+              match decodeBallot n (b :: q) with
+              | some bl => { F with grp := F.grp.recvState src (some bl), lock := F.lock.recvCand src bl.2 }
+              | none =>
+                match decodeAck n (b :: q) with
+                | some S => { F with grp := F.grp.recvAck src S }
+                | none => F.recvHints n src (b :: q)
 
 /-- `a` is before `b` in the order of the encodings. -/
 def lexLt : ByteString → ByteString → Bool
@@ -1811,235 +2191,427 @@ def fullRowSize : ℕ :=
 def canonNodes (S : List ℕ) : List ℕ :=
   participants.filter fun j => inNats j S
 
-/-- Canonical suffix of `S` whose members send full candidate value lists in their rows; all other
-members of `S` send an empty stub row. -/
-def rowKeep (S : List ℕ) : List ℕ :=
-  (canonNodes S).drop ((canonNodes S).length - fullRowSize)
-
-/-- Candidate values carried by `nid`'s row for group `S`: full filtered `votes` if `nid ∈ rowKeep S`,
-or the empty stub list otherwise. -/
-def rowValues (nid : ℕ) (S : List ℕ) (v : ConsensusVal) (votes : List ConsensusVal) :
-    List ConsensusVal :=
-  if inNats nid (rowKeep S) then
-    let e := ConsensusValSerial.encode v
-    votes.filter fun w => !lexLt e (ConsensusValSerial.encode w)
-  else []
-
-/-- Number of leading participants that can never belong to `rowKeep S` for any quorum `S`. -/
-def preRowSkipCount : ℕ :=
-  match Byzantine.ConsensusCommittee.quorums with
-  | q :: _ => q.length - fullRowSize
+/-- Minimum number of full-state senders required in a quorum (`f + 1` in `StandardConfig f`,
+a weak quorum guaranteeing at least one honest full-state sender). -/
+def fullStateSize : ℕ :=
+  match Byzantine.ConsensusCommittee.weakQuorums with
+  | q :: _ => q.length
   | [] => 0
 
-/-- Leading participants skipped from pre-row streaming. -/
-def preRowSkip : List ℕ := participants.take preRowSkipCount
+/-- Canonical suffix of `S` whose members send full `encodeState` payloads on commit; remaining
+members send a compact 1-byte `encodeAck` during the fast path and defer full `encodeState` until
+TRO fallback if needed. The first members of `S` are served first by every sender and so commit
+first; the short payload comes from them. -/
+def stateFull (S : List ℕ) : List ℕ :=
+  (canonNodes S).drop ((canonNodes S).length - fullStateSize)
 
-/-- Maximum number of pre-row chunks streamed before voting. -/
-def preRowCap : ℕ := 4
+/-- Non-stub members of `S` (`f + 2` members in `StandardConfig f`, guaranteeing at least two
+honest non-stub row senders whenever `1 ≤ f`). When `S` has `fullRowSize + 1` members (e.g. 5 of 7),
+drops the middle member (`S[2]`) as the 1-byte stub sender to minimize critical-path preemption. -/
+def rowKeep (S : List ℕ) : List ℕ :=
+  let c := canonNodes S
+  if c.length = fullRowSize + 1 && 2 < c.length then
+    c.take 2 ++ c.drop 3
+  else
+    c.drop (c.length - fullRowSize)
 
-/-- Milestone spacing for pre-row chunk streaming. -/
-def preRowStep : ℕ := participants.length
+/-- Full-value members of `rowKeep S` (`f + 1` members in `StandardConfig f`, guaranteeing at least
+one honest full sender). When `rowKeep S` has `fullStateSize + 1` members, drops its 3rd entry
+(`S[3]` for 5 of 7) so that member sends compact hint-backed prefixes (`RowBody.pref`). -/
+def rowFull (S : List ℕ) : List ℕ :=
+  let k := rowKeep S
+  if k.length = fullStateSize + 1 && 2 < k.length then
+    k.take 2 ++ k.drop 3
+  else
+    k.drop (k.length - fullStateSize)
 
-/-- Values in `votes` at or below `v` that have not already been streamed in `sentChunks`. -/
-def nextChunkVals (v : ConsensusVal) (votes : List ConsensusVal)
-    (sentChunks : List (List ConsensusVal)) : List ConsensusVal :=
+/-- Candidate values carried by `nid`'s full row for group `S` (sorted by 16-bit prefix for
+combinadic packing). -/
+def rowValues (v : ConsensusVal) (votes : List ConsensusVal) : List ConsensusVal :=
   let e := ConsensusValSerial.encode v
-  votes.filter fun w => !lexLt e (ConsensusValSerial.encode w) &&
-    !(sentChunks.any fun c => isValid c w)
+  sortByHead16 (votes.filter fun w => !lexLt e (ConsensusValSerial.encode w))
 
-/-- The inputs `l`, as `(sender, padding)` in the order in which the node `nid` has recorded them, are
-in order: an input of a participant after `nid` is followed only by inputs of participants after `nid`
-that have at least its padding. -/
-def orderly (nid : ℕ) : List (ℕ × ℕ) → Bool
+/-- Compact 8-byte prefixes of filtered candidate values carried by a prefix-row sender. -/
+def prefValues (v : ConsensusVal) (votes : List ConsensusVal) : List ByteString :=
+  let e := ConsensusValSerial.encode v
+  (votes.filter fun w => !lexLt e (ConsensusValSerial.encode w)).map valPrefix
+
+/-- Row body emitted by `nid` for group `S` and threshold `v` (outside the `OwnRow` fast path). -/
+def rowBody (nid : ℕ) (S : List ℕ) (v : ConsensusVal) (votes : List ConsensusVal) : RowBody :=
+  if inNats nid (rowFull S) then .full (rowValues v votes)
+  else if inNats nid (rowKeep S) then .pref (prefValues v votes)
+  else .full []
+
+/-- Cast the row `r`, sent as `dflt`. Members of `rowFull` and `rowKeep \ rowFull` that have
+broadcast early candidate values refer to them instead of repeating them (`encodeHintRow`), using a
+1-byte final tag when `F.hintFinalSent = true` and no late values remain. -/
+def Fast.castRow (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) : Fast × List ByteString :=
+  match r.2 with
+  | .full L =>
+    if inNats nid (rowFull r.1) && !F.hintOut.isEmpty && (nodesOfMask (maskOfNodes r.1) == r.1) &&
+        !F.rowResent then
+      let late := L.filter fun w => !isValid F.hintOut w
+      let isFinal := F.hintFinalSent && late.isEmpty
+      ({ F with vote := some none, grp := { F.grp with row := some (r.1, .full (F.hintOut ++ late)) } },
+        [encodeHintRow r.1 F.hintOut.length isFinal (.full late)])
+    else ({ F with vote := some none, grp := { F.grp with row := some r } }, [dflt])
+  | .pref P =>
+    if inNats nid (rowKeep r.1) && !inNats nid (rowFull r.1) && !F.hintOut.isEmpty &&
+        (nodesOfMask (maskOfNodes r.1) == r.1) && !F.rowResent then
+      let lateP := P.filter fun p => !F.hintOut.any fun w => bytesEqual (valPrefix w) p
+      let isFinal := F.hintFinalSent && lateP.isEmpty
+      ({ F with vote := some none,
+                grp := { F.grp with row := some (r.1, .pref (F.hintOut.map valPrefix ++ lateP)) } },
+        [encodeHintRow r.1 F.hintOut.length isFinal (.pref lateP)])
+    else ({ F with vote := some none, grp := { F.grp with row := some r } }, [dflt])
+
+/-- Number of sends after which a node that has voted for a value sends its vote again in full, unless
+it has done so on the fallback path before. -/
+def voteResendDelay : ℕ := 128
+
+/-- The payload of a vote for `v`: a reference to an early candidate value of the node if `v` is one,
+the value otherwise. The reference is resolved only by a receiver that has the early values, so the
+node sends the vote again in full later, and does not use the reference once it has done so. -/
+def Fast.voteMsg (v : ConsensusVal) (F : Fast) : ByteString :=
+  if !F.rowResent && decide (F.voteTicks = 0) then
+    match hintIndex v F.hintOut with
+    | some k => encodeHintVote k
+    | none => encodeVote (some v)
+  else encodeVote (some v)
+
+/-- Whether a list of natural numbers is monotonically non-decreasing. -/
+def isMono : List ℕ → Bool
   | [] => true
-  | e :: l =>
-    (decide (e.1 ≤ nid) || l.all fun k => decide (nid < k.1) && decide (e.2 ≤ k.2)) && orderly nid l
+  | [_] => true
+  | a :: b :: l => decide (a ≤ b) && isMono (b :: l)
 
-/-- `j` is in the last group of `nid`: the participants after `nid`, or all the other participants if
-there is none after it. A sender serves its receivers in order, so that the inputs that the participants
-send at the same time reach `nid` group by group, those of this group last and by increasing padding. -/
-def lastGroup (nid j : ℕ) : Bool :=
-  decide (j ≠ nid) && (decide (nid < j) || !(participants.any fun k => decide (nid < k)))
+/-- Smallest starting index `k` such that `ps.drop k` is monotonically non-decreasing. -/
+def monoSuffixStart (ps : List ℕ) : ℕ :=
+  let rec go (k : ℕ) : List ℕ → ℕ
+    | [] => k
+    | [_] => k
+    | a :: b :: l => if isMono (a :: b :: l) then k else go (k + 1) (b :: l)
+  go 0 ps
 
-/-- No valid vote with at least `p` bytes of padding is smaller than `u`, except the valid inputs `c`
-that the node has recorded. An input that is still to come with at least this padding is then not
-smaller than `u`. -/
-def noneBelow (c : List (ℕ × ConsensusVal)) (votes : List ConsensusVal) (p : ℕ) (u : ConsensusVal) :
-    Bool :=
-  votes.all fun w => isValid (c.map Prod.snd) w || decide (inputPad w < p) ||
-    !lexLt (ConsensusValSerial.encode w) (ConsensusValSerial.encode u)
+/-- Whether the monotone suffix of `ps` contains an entry strictly above `minP` with enough
+preceding/tail witnesses (`≥ need`) to guarantee an honest peer above `minP` precedes the missing
+peer. -/
+def tailHasHonest (ps : List ℕ) (extraFaults minP need : ℕ) : Bool :=
+  if ps.isEmpty then false
+  else
+    let k := monoSuffixStart ps
+    let pk := ps.getD k 0
+    let inv := (ps.take k).countP fun x => decide (pk < x)
+    (List.range ps.length).any fun t =>
+      decide (k ≤ t) && decide (minP < ps.getD t 0) &&
+        decide (need ≤ (ps.length - t) + extraFaults + inv)
 
-/-- The last input that the node has recorded is of its last group, and no valid vote with at least its
-padding is smaller than the smallest input `u`, except the recorded ones. An input of this group that
-comes later has at least this padding. -/
-def Fast.lastAbove (nid : ℕ) (c : List (ℕ × ConsensusVal)) (votes : List ConsensusVal)
-    (u : ConsensusVal) (F : Fast) : Bool :=
-  match F.inMsgs.getLast? with
-  | some m => lastGroup nid m.1 && noneBelow c votes (inputPad m.2) u
-  | none => false
+/-- Index of the last element in `l` satisfying `p`, or `none`. -/
+def lastIdx? (p : ℕ → Bool) (l : List ℕ) : Option ℕ :=
+  let rec go (i : ℕ) (acc : Option ℕ) : List ℕ → Option ℕ
+    | [] => acc
+    | a :: r => go (i + 1) (if p a then some i else acc) r
+  go 0 none l
 
-/-- The node can vote without the last input: it has the valid inputs `c` of all participants but one,
-and the missing input is not the smallest one. Either no other valid vote is smaller than the smallest
-input; or the missing input is of the last group of the node and one of the following holds. At most
-one participant comes before the node or none after it, and the last input recorded bounds the missing
-one (`Fast.lastAbove`). Or at least four participants come after the node and the inputs have come in
-order (`orderly`). -/
-def Fast.early (nid : ℕ) (c : List (ℕ × ConsensusVal)) (votes : List ConsensusVal) (F : Fast) :
-    Bool :=
-  decide (c.length + 1 = participants.length) && decide (F.inMsgs.length = c.length) &&
-    match minVal (c.map Prod.snd) with
-    | none => false
-    | some u =>
-      noneBelow c votes 0 u ||
-        ((participants.all fun j => inNats j (c.map Prod.fst) || lastGroup nid j) &&
-          (((decide ((participants.filter fun j => decide (j < nid)).length ≤ 1) ||
-              !(participants.any fun k => decide (nid < k))) && F.lastAbove nid c votes u) ||
-            (decide (4 ≤ (participants.filter fun j => decide (nid < j)).length) &&
-              orderly nid (F.inMsgs.map fun m => (m.1, inputPad m.2)))))
+/-- Early positive vote gate when `n - 1` valid inputs (and no invalid inputs) are recorded and
+value-monotone input padding witnesses that the single missing participant's value is strictly
+larger than the current minimum. -/
+def Fast.earlyVote (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : Bool :=
+  if c.length + 1 == participants.length && F.inMsgs.length == c.length then
+    let peers := F.inMsgs.filter fun m => m.1 != nid
+    if peers.length + 2 != participants.length then false
+    else
+      match participants.find? fun j => !inNats j (c.map Prod.fst) with
+      | none => false
+      | some miss =>
+        let minP := (c.map fun m => inputPad m.2).foldl min 256
+        let pads := peers.map fun m => inputPad m.2
+        let srcs := peers.map Prod.fst
+        let ltCount := (participants.filter fun j => decide (j < nid)).length
+        let gtCount := (participants.filter fun j => decide (nid < j)).length
+        let need := fullStateSize
+        if ltCount == 0 then
+          isMono (pads.take (pads.length - 1)) && decide (minP < pads.getD (pads.length - 1) 0)
+        else if gtCount == 0 then
+          let nP := pads.length
+          let dropLast :=
+            decide (2 ≤ nP) && isMono (pads.take (nP - 1)) &&
+              decide (pads.getD (nP - 1) 0 < pads.getD (nP - 2) 0) &&
+              decide (minP < pads.getD (nP - 1) 0)
+          let dropPrev :=
+            decide (3 ≤ nP) && isMono (pads.take (nP - 2)) &&
+              decide (pads.getD (nP - 2) 0 < pads.getD (nP - 3) 0) &&
+              decide (minP < pads.getD (nP - 3) 0) &&
+              decide (minP < pads.getD (nP - 2) 0) &&
+              decide (minP < pads.getD (nP - 1) 0)
+          let k := monoSuffixStart pads
+          let pk := pads.getD k 0
+          let sufOk :=
+            if k == 0 then decide (need ≤ pads.countP fun x => decide (minP < x))
+            else if k == 1 || k == 2 then
+              let earlyF := (pads.take k).countP fun x => decide (pk < x)
+              (List.range nP).any fun t =>
+                decide (k ≤ t) && decide (minP < pads.getD t 0) &&
+                  decide (need ≤ (nP - t) + earlyF) &&
+                  (decide (minP < pk) || decide (need - 1 ≤ earlyF))
+            else false
+          dropLast || dropPrev || sufOk
+        else if ltCount == 1 && decide (nid < miss) then
+          let pos0 := srcs.findIdx fun j => decide (j < nid)
+          if pos0 == 0 then
+            let r := pads.drop 1
+            let monoPref := isMono (r.take (r.length - 1))
+            (monoPref && decide (minP < r.getD (r.length - 1) 0)) ||
+              (!monoPref && tailHasHonest r 0 minP need)
+          else if pos0 < srcs.length then
+            tailHasHonest (pads.drop (pos0 + 1)) pos0 minP need
+          else false
+        else if decide (2 ≤ ltCount) && decide (nid < miss) then
+          match srcs.head?, lastIdx? (fun j => decide (j < nid)) srcs with
+          | some h, some lastLt =>
+            if decide (nid < h) && (srcs.countP fun j => decide (j < nid)) == ltCount then
+              let earlyGt := (srcs.take lastLt).countP fun j => decide (nid < j)
+              tailHasHonest (pads.drop (lastLt + 1)) earlyGt minP need
+            else false
+          | _, _ => false
+        else if gtCount == 1 && decide (miss < nid) then
+          let lt := (peers.filter fun m => decide (m.1 < nid)).map fun m => inputPad m.2
+          let gt := (peers.filter fun m => decide (nid < m.1)).map fun m => inputPad m.2
+          decide (4 ≤ lt.length) && gt.all (fun x => decide (minP < x)) &&
+            ((isMono (lt.drop 1) && decide (minP < lt.getD 1 0)) ||
+              (isMono (lt.take (lt.length - 1)) && decide (minP < lt.getD (lt.length - 1) 0)))
+        else if gtCount == 2 && decide (miss < nid) then
+          let lt := (peers.filter fun m => decide (m.1 < nid)).map fun m => inputPad m.2
+          let gt := (peers.filter fun m => decide (nid < m.1)).map fun m => inputPad m.2
+          decide (3 ≤ lt.length) && gt.length == 2 && gt.all (fun x => decide (minP < x)) &&
+            isMono lt && decide (minP < lt.getD (lt.length - 1) 0)
+        else false
+  else false
 
-/-- Cast the vote: for the smallest input once the inputs of all participants are there and valid, or
-those of all but the last one when the node can vote without it (`Fast.early`)
-(using the 1-byte self-vote when that minimum equals the node's own already-broadcast input); a row
-if the node has the valid inputs of a quorum and either its ping has come back to it, an input of
-every participant is recorded, or an unvalidated input has arrived; a blank vote if it has the TRO
-output of round `0`. -/
-def Fast.castVote (nid : ℕ) (proposal : Option ConsensusVal) (votes : List ConsensusVal)
-    (tro : Bool) (F : Fast) : Fast × List ByteString :=
+/-- Cast the vote: for the smallest input once the inputs of all participants are there and valid
+(or an order-certified early-vote set is known); a row if the node has the valid inputs of a quorum
+and either its ping or early-candidate self-delivery has come back, an input of every participant is
+recorded, or an unvalidated input has arrived; a blank vote if it has the TRO output of round `0`.
+When a `rowFull` sender's own proposal equals the minimum input `v`, it omits `v` on the wire via
+`encodeCastOwn`. -/
+def Fast.castVote (nid : ℕ) (proposal : Option ConsensusVal) (votes : List ConsensusVal) (tro : Bool)
+    (F : Fast) : Fast × List ByteString :=
   match F.vote with
   | some _ => (F, [])
   | none =>
     let c := F.validInputs votes
     if tro then ({ F with vote := some none }, [encodeVote none])
-    else if decide (c.length = participants.length) || F.early nid c votes then
-      let mv := minVal (c.map Prod.snd)
-      let pkt :=
-        match mv with
-        | some v =>
-          let ownOk :=
-            match proposal with
-            | some pv => F.inSent && bytesEqual (ConsensusValSerial.encode v) (ConsensusValSerial.encode pv)
-            | none => false
-          if ownOk then encodeVoteOwn
-          else
-            match findChunkVal v F.grp.sentChunks with
-            | some (idx, pos) => encodeChunkVote idx pos
-            | none => encodeVote (some v)
-        | none => encodeVote none
-      ({ F with vote := some mv }, [pkt])
-    else if F.ready votes && (inNats nid F.pingMsgs || decide (participants.length ≤ F.inMsgs.length) ||
-        F.inMsgs.any fun m => !isValid votes m.2) then
+    else if decide (c.length = participants.length) || F.earlyVote nid c then
       match minVal (c.map Prod.snd) with
       | some v =>
-        let S := c.map Prod.fst
-        if inNats nid (rowKeep S) then
-          let nc := F.grp.sentChunks.length
-          if nc = 0 then
-            let r : Row := (S, rowValues nid S v votes)
-            ({ F with vote := some none, grp := { F.grp with row := some r } }, [encodeCast r])
-          else
-            let tail := nextChunkVals v votes F.grp.sentChunks
-            let r : Row := (S, F.grp.sentChunks.flatten ++ tail)
-            ({ F with vote := some none, grp := { F.grp with row := some r } },
-              [encodeStreamRow S nc tail])
-        else
-          let r : Row := (S, [])
-          ({ F with vote := some none, grp := { F.grp with row := some r } }, [encodeCast r])
+        let ownMatch :=
+          match proposal with
+          | some pv => bytesEqual (ConsensusValSerial.encode pv) (ConsensusValSerial.encode v)
+          | none => false
+        if ownMatch then ({ F with vote := some (some v) }, [encodeVoteOwn])
+        else ({ F with vote := some (some v) }, [F.voteMsg v])
       | none => ({ F with vote := some none }, [encodeVote none])
-    else (F, [])
+    else
+      let S := c.map Prod.fst
+      let rowGate :=
+        inNats nid F.pingMsgs || inNats nid F.hint0Recv ||
+          decide (participants.length ≤ F.inMsgs.length) ||
+          F.inMsgs.any fun m => !isValid votes m.2
+      if F.ready votes && rowGate then
+        match minVal (c.map Prod.snd) with
+        | some v =>
+          let ownMatch :=
+            match proposal with
+            | some pv => inNats nid (rowFull S) &&
+                bytesEqual (ConsensusValSerial.encode pv) (ConsensusValSerial.encode v)
+            | none => false
+          if ownMatch then
+            let e := ConsensusValSerial.encode v
+            let L_strict := sortByHead16 (votes.filter fun w => lexLt (ConsensusValSerial.encode w) e)
+            let r : Row := (S, .full (v :: L_strict))
+            F.castRow nid r (encodeCastOwn S v L_strict)
+          else
+            let r : Row := (S, rowBody nid S v votes)
+            F.castRow nid r (encodeCast r)
+        | none => ({ F with vote := some none }, [encodeVote none])
+      else (F, [])
 
 /-- The participants whose row was received and satisfies `p`. -/
 def Group.casters (p : Row → Bool) (G : Group) : List ℕ :=
   participants.filter fun n => G.rowMsgs.any fun m => decide (m.1 = n) && p m.2
 
 /-- The participants whose state was received and satisfies `p`. -/
-def Group.states (p : Option ConsensusVal → Bool) (G : Group) : List ℕ :=
+def Group.states (p : Option Ballot → Bool) (G : Group) : List ℕ :=
   participants.filter fun n => G.stateMsgs.any fun m => decide (m.1 = n) && p m.2
+
+/-- The participants whose commit acknowledgment was received and satisfies `p`. -/
+def Group.acks (p : List ℕ → Bool) (G : Group) : List ℕ :=
+  participants.filter fun n => G.ackMsgs.any fun m => decide (m.1 = n) && p m.2
+
+/-- The commits `b` and `c` are equal. -/
+def Ballot.same (b c : Ballot) : Bool :=
+  decide (b.1 = c.1) && bytesEqual (ConsensusValSerial.encode b.2) (ConsensusValSerial.encode c.2)
+
+/-- The state `o` is the commit `b`. -/
+def isCommitTo (b : Ballot) : Option Ballot → Bool
+  | none => false
+  | some c => c.same b
+
+/-- The state `o` is a commit of a quorum to the value `v`. -/
+def isCommitVal (v : ConsensusVal) : Option Ballot → Bool
+  | none => false
+  | some c => isQuorumB c.1 && bytesEqual (ConsensusValSerial.encode c.2) (ConsensusValSerial.encode v)
 
 /-- The values of `l` that are in `k` too. -/
 def common (l k : List ConsensusVal) : List ConsensusVal := l.filter fun v => isValid k v
+
+/-- Whether a prefix list `ps` contains the compact prefix of `v`. -/
+def matchesPrefix (ps : List ByteString) (v : ConsensusVal) : Bool :=
+  let p := valPrefix v
+  ps.any fun q => bytesEqual q p
+
+/-- The values of full list `l` whose compact prefix appears in `ps`. -/
+def commonPref (l : List ConsensusVal) (ps : List ByteString) : List ConsensusVal :=
+  l.filter fun v => matchesPrefix ps v
 
 /-- The members of `S` from which a row for `S` has been received. -/
 def Fast.rowSenders (S : List ℕ) (F : Fast) : List ℕ :=
   (F.grp.rowMsgs.filter fun m => inNats m.1 S && decide (m.2.1 = S)).map Prod.fst
 
-/-- The lists of the rows for `S` received from full-row members (`rowKeep S`), as `(sender, list)`. -/
+/-- The full candidate lists of rows for `S` received from `rowFull S` members. -/
 def Fast.lists (S : List ℕ) (F : Fast) : List (ℕ × List ConsensusVal) :=
-  (F.grp.rowMsgs.filter fun m => inNats m.1 (rowKeep S) && decide (m.2.1 = S)).map fun m => (m.1, m.2.2)
+  F.grp.rowMsgs.filterMap fun m =>
+    if inNats m.1 (rowFull S) && decide (m.2.1 = S) then
+      match m.2.2 with
+      | .full l => some (m.1, l)
+      | .pref _ => none
+    else none
+
+/-- The compact prefix lists of rows for `S` received from `rowKeep S \ rowFull S` members. -/
+def Fast.prefLists (S : List ℕ) (F : Fast) : List (ℕ × List ByteString) :=
+  F.grp.rowMsgs.filterMap fun m =>
+    if inNats m.1 (rowKeep S) && !inNats m.1 (rowFull S) && decide (m.2.1 = S) then
+      match m.2.2 with
+      | .pref ps => some (m.1, ps)
+      | .full _ => none
+    else none
 
 /-- The reports of the members of `S` certify `v`: each has voted for `v` or cast a row for `S`,
-every full-row member in `rowKeep S` that cast a row has `v` in its list, and `v` is the smallest
-common value of every two of those full lists. -/
+every `rowFull S` full row contains `v`, every `rowKeep S \ rowFull S` prefix row matches `v`,
+and `v` is the smallest common value of every full-full pair and every full-prefix pair. -/
 def Fast.certifies (S : List ℕ) (v : ConsensusVal) (F : Fast) : Bool :=
   let R := F.rowSenders S
   let L := F.lists S
+  let P := F.prefLists S
   (S.all fun j => inNats j (F.voters (isVoteFor v)) || inNats j R) &&
-    L.all fun a => isValid a.2 v &&
-      L.all fun b => decide (a.1 = b.1) || isVoteFor v (minVal (common a.2 b.2))
+    L.all (fun a => isValid a.2 v &&
+      L.all (fun b => decide (a.1 = b.1) || isVoteFor v (minVal (common a.2 b.2))) &&
+      P.all (fun p => isVoteFor v (minVal (commonPref a.2 p.2)))) &&
+    P.all (fun p => matchesPrefix p.2 v)
 
-/-- The values that the reports of the members of `S` can certify: that of a vote, or the smallest common
-value of two lists. -/
+/-- The values that the reports of the members of `S` can certify: that of a vote, the smallest
+common value of two full lists, or the smallest common value of a full list and a prefix list. -/
 def Fast.targets (S : List ℕ) (F : Fast) : Option ConsensusVal :=
   match (F.voteMsgs.filter fun m => inNats m.1 S).findSome? Prod.snd with
   | some v => some v
   | none =>
     match F.lists S with
     | a :: b :: _ => minVal (common a.2 b.2)
-    | _ => none
+    | [a] =>
+      match F.prefLists S with
+      | p :: _ => minVal (commonPref a.2 p.2)
+      | [] => none
+    | [] => none
 
-/-- The commit value that the node can make: a value voted for by a quorum, or certified by the
-reports of any quorum `S` with a row received. -/
-def Fast.commit (F : Fast) : Option ConsensusVal :=
-  match (F.voteMsgs.filterMap Prod.snd).find? fun v => isQuorumB (F.voters (isVoteFor v)) with
-  | some v => some v
+/-- The commit that the node `nid` can make: either a quorum of positive votes for `v` that includes
+`nid` (Vote-Quorum Commit), or a group `S` with a row received, a quorum with `nid`, whose reports
+certify `v` (Row-Quorum Commit). -/
+def Fast.commit (nid : ℕ) (F : Fast) : Option Ballot :=
+  match (F.voteMsgs.filterMap Prod.snd).find? fun v =>
+      inNats nid (F.voters (isVoteFor v)) && isQuorumB (F.voters (isVoteFor v)) with
+  | some v => some (F.voters (isVoteFor v), v)
   | none =>
     (F.grp.rowMsgs.map fun m => m.2.1).findSome? fun S =>
-      if isQuorumB S then
-        (F.targets S).filter fun v => F.certifies S v
+      if isQuorumB S && inNats nid S then
+        ((F.targets S).filter fun v => F.certifies S v).map fun v => (S, v)
       else none
 
-/-- Fix the state of the node: its commit value, if it can make one (sending a 1-byte ack on the
-fast path, and deferring the full state until TRO fallback). With the TRO output of round `0`, a
-node that has not committed gives up, and a committed node that only sent an ack broadcasts its
-full state. -/
-def Fast.fix (_nid : ℕ) (tro : Bool) (F : Fast) : Fast × List ByteString :=
+/-- Whether a cast vote is a positive vote for `v`. -/
+def hasVotedFor (v : ConsensusVal) : Option (Option ConsensusVal) → Bool
+  | some (some w) => bytesEqual (ConsensusValSerial.encode w) (ConsensusValSerial.encode v)
+  | _ => false
+
+/-- Fix the state of the node: its commit, if it can make one (sending a 0-byte ack on the fast path
+for every committed member with a matching Hop-2 row or positive vote, or a compact 1-byte ack
+otherwise, deferring full `encodeState` until TRO fallback). -/
+def Fast.fix (nid : ℕ) (tro : Bool) (F : Fast) : Fast × List ByteString :=
   match F.grp.state with
-  | some (some v) =>
+  | some (some b) =>
     if tro && !F.grp.stateSent then
-      ({ F with grp := { F.grp with stateSent := true } }, [encodeState (some v)])
+      ({ F with grp := { F.grp with stateSent := true } }, [encodeState (some b)])
     else (F, [])
   | some none => (F, [])
   | none =>
-    match F.commit with
-    | some v =>
+    match F.commit nid with
+    | some b =>
       if !tro && !F.grp.stateSent then
-        ({ F with grp := { F.grp with state := some (some v), stateSent := false } }, [encodeAck])
+        let msg :=
+          match F.grp.row with
+          | some r => if decide (r.1 = b.1) then encodeRowAck else encodeAck b.1
+          | none => if hasVotedFor b.2 F.vote then encodeRowAck else encodeAck b.1
+        ({ F with grp := { F.grp with state := some (some b), stateSent := false } }, [msg])
       else
-        ({ F with grp := { F.grp with state := some (some v), stateSent := true } }, [encodeState (some v)])
+        ({ F with grp := { F.grp with state := some (some b), stateSent := true } }, [encodeState (some b)])
     | none =>
       if tro then
         ({ F with grp := { F.grp with state := some none, stateSent := true } }, [encodeState none])
       else (F, [])
 
-/-- A value decided by the group stage: witnessed either by the node's own commit to `v` or by full
-commits for `v` from a weak quorum, together with full commits for `v` or compact commit acks from a
-quorum. -/
-def Group.decided (G : Group) : Option ConsensusVal :=
-  let cands := match G.state with
-    | some (some v) => v :: G.stateMsgs.filterMap Prod.snd
-    | _ => G.stateMsgs.filterMap Prod.snd
-  cands.find? fun v =>
-    (isVoteFor v G.state.join || isWeakQuorumB (G.states (isVoteFor v))) &&
-    isQuorumB (participants.filter fun j => inNats j (G.states (isVoteFor v)) || inNats j G.ackMsgs)
+/-- Whether member `j` has confirmed commit `b` with value: either via a full `stateMsgs` commit
+for `b.2`, or via a Hop-2 positive vote for `b.2` combined with a Hop-3 compact ack (0-byte
+`rowAckMsgs` or 1-byte `ackMsgs` for `b.1`). -/
+def Fast.confirms (b : Ballot) (j : ℕ) (F : Fast) : Bool :=
+  inNats j (F.grp.states (isCommitVal b.2)) ||
+    (inNats j (F.voters (isVoteFor b.2)) &&
+      (inNats j F.grp.rowAckMsgs || inNats j (F.grp.acks fun S => decide (S = b.1))))
+
+/-- Candidate ballots from acked quorums (voters and row senders combined), own commit state, full
+`stateMsgs` commits, `(Ack(S), Vote(some v))` pairs, or `(Ack(S), targets S)` using received Hop-2
+reports for `S`. -/
+def Fast.ballotCands (F : Fast) : List Ballot :=
+  (F.voteMsgs.filterMap Prod.snd).map (fun v =>
+    (participants.filter (fun j => inNats j F.grp.rowAckMsgs || inNats j (F.grp.states (isCommitVal v))), v)) ++
+  (match F.grp.state with | some (some b) => [b] | _ => []) ++
+  F.grp.stateMsgs.filterMap Prod.snd ++
+    F.grp.ackMsgs.filterMap (fun m =>
+      (F.voteMsgs.find? fun vm => decide (vm.1 = m.1)).bind fun vm =>
+        vm.2.map fun v => (m.2, v)) ++
+    F.grp.ackMsgs.filterMap fun m =>
+      (F.targets m.2).map fun v => (m.2, v)
+
+/-- The commit made by all members of a quorum: either Hop-2 reports certify `(b.1, b.2)`, or
+`stateFull b.1` or any weak quorum sent value-bearing confirmations for `b.2`, and every member of
+`b.1` sent a full state for `b.2`, a compact ack for `b.1`, or a 0-byte `RowAck`. -/
+def Fast.grpDecided (F : Fast) : Option Ballot :=
+  F.ballotCands.find? fun b =>
+    isQuorumB b.1 &&
+    (F.certifies b.1 b.2 || (stateFull b.1).all (fun j => F.confirms b j) ||
+      isWeakQuorumB (participants.filter fun j => F.confirms b j)) &&
+    b.1.all fun j =>
+      inNats j (F.grp.states (isCommitVal b.2)) ||
+      inNats j (F.grp.acks fun S => decide (S = b.1)) ||
+      inNats j F.grp.rowAckMsgs
 
 /-- The participants that have voted for `v` or cast a row. -/
 def Fast.backers (v : ConsensusVal) (F : Fast) : List ℕ :=
   participants.filter fun n =>
     inNats n (F.voters (isVoteFor v)) || inNats n (F.grp.casters fun _ => true)
 
-/-- The committed values received against which no quorum has another state. -/
-def Group.open (G : Group) : List ConsensusVal :=
-  (G.stateMsgs.filterMap Prod.snd).filter fun v =>
-    !isQuorumB (G.states fun o => !isVoteFor v o)
+/-- The commits received for a quorum, except those against whose value a quorum has another
+state. -/
+def Group.open (G : Group) : List Ballot :=
+  (G.stateMsgs.filterMap Prod.snd).filter fun b =>
+    isQuorumB b.1 && !isQuorumB (G.states fun o => !isCommitVal b.2 o)
 
 /-- Handle a message: record the messages `<Activated, r>` and those of the fast choice, ignore the
 others. -/
@@ -2122,7 +2694,7 @@ def Lock.send (o : Option ConsensusVal) (tro : Bool) (L : Lock) : Lock × List B
 
 /-- The value known to be decided from the votes, the group decision, the candidates or the marks. -/
 def Fast.decided (F : Fast) : Option ConsensusVal :=
-  F.unanimous <|> (F.grp.decided <|> (F.lock.unanimous <|> F.lock.decided))
+  F.unanimous <|> (F.grpDecided.map Prod.snd <|> (F.lock.unanimous <|> F.lock.decided))
 
 /-- The message carrying the input of the node, if it has one and has not sent it. -/
 def Fast.sendInput (proposal : Option ConsensusVal) (F : Fast) : Fast × List ByteString :=
@@ -2150,12 +2722,12 @@ theorem Node.advertisement_origin {s : Node} {v : ConsensusVal}
   · simp [hp] at h
   · simp only [hp, Option.bind_some] at h
     by_cases hv : p ∈ s.validVotes
-    · rw [ite_eq_left hv] at h
+    · rw [if_pos hv] at h
       have hvalue := Option.some.inj h
       subst v
       exact ⟨hv, .inl hp⟩
     · by_cases hm : 1 < participants.length
-      · rw [ite_eq_right hv, ite_eq_left hm] at h
+      · rw [if_neg hv, if_pos hm] at h
         exact ⟨List.mem_of_getLast? h, .inr ⟨hm, h⟩⟩
       · simp [hv, hm] at h
 
@@ -2199,31 +2771,58 @@ theorem Node.advertisement_of_ownReference {s : Node} {v : ConsensusVal}
   obtain ⟨hp, ho⟩ := Node.ownReference_spec.1 h
   simp [Node.advertisement, hp, List.mem_of_getLast? ho]
 
-/-- Stream pre-row chunks of valid votes during validation, with chunk 0 doubling as the ping
-(falling back to `encodePing` if the node has already voted or has no advertisement). -/
-def Fast.sendPreRow (_nid : ℕ) (proposal : Option ConsensusVal) (votes : List ConsensusVal)
-    (F : Fast) : Fast × List ByteString :=
-  if !F.pingSent && (decide (preRowStep ≤ votes.length) ||
-      decide (2 ≤ (F.validInputs votes).length) || F.ready votes) then
-    match F.vote, proposal with
-    | none, some v =>
-      if F.grp.sentChunks.isEmpty then
-        let chunk := nextChunkVals v votes []
-        ({ F with pingSent := true, grp := { F.grp with sentChunks := [chunk] } },
-          [encodePreRow 0 chunk])
-      else ({ F with pingSent := true }, [encodePing])
-    | _, _ => ({ F with pingSent := true }, [encodePing])
-  else
-    match F.vote, proposal with
-    | none, some v =>
-      let nc := F.grp.sentChunks.length
-      if decide (1 ≤ nc) && decide (nc < preRowCap) &&
-          decide ((nc + 1) * preRowStep ≤ votes.length) then
-        let chunk := nextChunkVals v votes F.grp.sentChunks
-        ({ F with grp := { F.grp with sentChunks := F.grp.sentChunks ++ [chunk] } },
-          [encodePreRow nc chunk])
-      else (F, [])
-    | _, _ => (F, [])
+/-- The ping of the node, sent only when the node has not yet voted or broadcast two early
+candidate chunks (which provide both self-delivery gates without Ping overhead). -/
+def Fast.sendPing (votes : List ConsensusVal) (F : Fast) : Fast × List ByteString :=
+  if !F.pingSent && F.vote.isNone && decide (F.hintCount < 2) &&
+      (decide (3 * participants.length ≤ votes.length) ||
+        decide (2 ≤ (F.validInputs votes).length) || F.ready votes) then
+    ({ F with pingSent := true }, [encodePing])
+  else (F, [])
+
+/-- Maximum number of fixed-interval early candidate chunks streamed during local validation
+(emitted at multiples of `participants.length` up to `hintChunks * participants.length`). -/
+def hintChunks : ℕ := 4
+
+/-- Maximum number of values emitted in the final early candidate chunk (`vl = hintChunks * n`),
+guaranteeing zero contention with Hop-2 votes at receivers. -/
+def hintFinalCap : ℕ := 4
+
+/-- The valid votes of `l` that are not larger than the advertisement: the candidates for the
+smallest commonly validated value. -/
+def hintCands (proposal : Option ConsensusVal) (l : List ConsensusVal) : List ConsensusVal :=
+  match proposal with
+  | none => []
+  | some pv =>
+    let e := ConsensusValSerial.encode pv
+    l.filter fun w => !lexLt e (ConsensusValSerial.encode w)
+
+/-- Broadcast early candidate values at fixed multiples of `participants.length` up to
+`hintChunks * participants.length`. Returns `(hintOut, hintSeen, hintCount, hintFinalSent)` and
+the payloads to send. Emits unconditionally at `2 * n` (when `hintOut` is non-empty, giving a
+distinct `off > 0` second self-delivery) and at `hintChunks * n` (closing `hintFinalSent` with at
+most `hintFinalCap` smallest new values). -/
+def Fast.hintStep (proposal : Option ConsensusVal) (votes : List ConsensusVal) (F : Fast) :
+    (List ConsensusVal × ℕ × ℕ × Bool) × List ByteString :=
+  let n := participants.length
+  if decide (0 < n) && decide (n ≤ votes.length) && decide (votes.length ≤ hintChunks * n) &&
+      decide (votes.length % n = 0) && decide (F.hintSeen < votes.length) && F.vote.isNone &&
+      !F.hintFinalSent then
+    let fresh := hintCands proposal (votes.take (votes.length - F.hintSeen))
+    if votes.length = hintChunks * n then
+      let emit := (sortByHead16 fresh).take hintFinalCap
+      if !F.hintOut.isEmpty || !emit.isEmpty then
+        ((F.hintOut ++ emit, votes.length, F.hintCount + 1, true),
+          [encodeHint true F.hintOut.length emit])
+      else ((F.hintOut, F.hintSeen, F.hintCount, F.hintFinalSent), [])
+    else if votes.length = 2 * n && !F.hintOut.isEmpty then
+      ((F.hintOut ++ fresh, votes.length, F.hintCount + 1, false),
+        [encodeHint false F.hintOut.length fresh])
+    else if !fresh.isEmpty then
+      ((F.hintOut ++ fresh, votes.length, F.hintCount + 1, false),
+        [encodeHint false F.hintOut.length fresh])
+    else ((F.hintOut, F.hintSeen, F.hintCount, F.hintFinalSent), [])
+  else ((F.hintOut, F.hintSeen, F.hintCount, F.hintFinalSent), [])
 
 /-- The value that the node takes from the TRO output of round `0`: the value it has voted for, if there
 is one. -/
@@ -2237,23 +2836,37 @@ states of a quorum, and until all open commits have the same value. It takes thi
 backs it, and the fallback if no commit is open. -/
 def Node.candInput (s : Node) : Option ConsensusVal :=
   match s.fast.grp.state, s.fast.grp.stateSent with
-  | some (some v), true => some v
+  | some (some b), true => some b.2
   | some none, _ =>
     if isQuorumB (s.fast.grp.states fun _ => true) then
       match s.fast.grp.open with
       | [] => s.fallback
-      | v :: l =>
-        if isValid s.validVotes v && l.all (fun w => isVoteFor v (some w)) &&
-            isWeakQuorumB (s.fast.backers v) then some v
+      | b :: l =>
+        if isValid s.validVotes b.2 && l.all (fun c => isVoteFor b.2 (some c.2)) &&
+            isWeakQuorumB (s.fast.backers b.2) then some b.2
         else none
     else none
   | _, _ => none
 
 /-- A newly broadcast full positive commit already carries its sender's candidate. -/
-def Lock.carriedCandidate (fresh : Bool) (o : Option (Option ConsensusVal)) (q : ByteString) : Bool :=
+def Lock.carriedCandidate (fresh : Bool) (o : Option (Option Ballot)) (q : ByteString) : Bool :=
   match fresh, o with
-  | true, some (some v) => q == encodeCand v
+  | true, some (some b) => q == encodeCand b.2
   | _, _ => false
+
+/-- The row of a node that has cast one, in full. A row that refers to early candidate values is
+resolved only by a receiver that has them all, in order; on the fallback path the node sends the row
+again in this form, which needs nothing else. -/
+def Fast.resend (F : Fast) : List ByteString :=
+  match F.grp.row, F.vote with
+  | some b, some none => [encodeCast b]
+  | _, _ => []
+
+/-- The vote of a node that has voted for a value, in full. -/
+def Fast.revote (F : Fast) : List ByteString :=
+  match F.vote with
+  | some (some v) => [encodeVote (some v)]
+  | _ => []
 
 /-- The step of the fast choice at a send: fix the state of the group decision and send the new
 messages. -/
@@ -2262,14 +2875,21 @@ def Node.fastSend (nid : ℕ) (s : Node) : Node × List ByteString :=
   let p0 := s.fast.fix nid tro
   let p1 := p0.1.sendInput s.advertisement
   let p2 := p1.1.castVote nid s.ownReference s.validVotes tro
-  let p3 := p2.1.sendPreRow nid s.advertisement s.validVotes
+  let p3 := p2.1.sendPing s.validVotes
   let p4 := p3.1.lock.send (Node.candInput { s with fast := p3.1 }) tro
   let lockPackets :=
     p4.2.filter fun q => !Lock.carriedCandidate (!s.fast.grp.stateSent && p0.1.grp.stateSent) p0.1.grp.state q
   let boot := p3.1.vote.isSome && isQuorumB (p3.1.voters fun _ => true)
   let ticks := if boot && decide (p3.1.bootTicks < bootDelay) then p3.1.bootTicks + 1 else p3.1.bootTicks
-  ({ s with fast := { p3.1 with lock := p4.1, bootTicks := ticks } },
-    p0.2 ++ p1.2 ++ p2.2 ++ p3.2 ++ lockPackets)
+  let ph := p3.1.hintStep s.advertisement s.validVotes
+  let pr := if tro && !s.fast.rowResent then p3.1.resend else []
+  let resent := s.fast.rowResent || tro
+  let pv := if (tro && !s.fast.rowResent) ||
+      (s.fast.vote.isSome && decide (s.fast.voteTicks + 1 = voteResendDelay)) then p3.1.revote else []
+  let vt := if s.fast.vote.isSome && decide (s.fast.voteTicks < voteResendDelay) then s.fast.voteTicks + 1
+    else s.fast.voteTicks
+  ({ s with fast := { p3.1 with lock := p4.1, bootTicks := ticks, hintOut := ph.1.1, hintSeen := ph.1.2.1, hintCount := ph.1.2.2.1, hintFinalSent := ph.1.2.2.2, rowResent := resent, voteTicks := vt } },
+    p0.2 ++ p1.2 ++ p2.2 ++ p3.2 ++ (lockPackets ++ (ph.2 ++ (pr ++ pv))))
 
 /-- Service the activated rounds once the node has voted, has the votes of a quorum, and has waited
 `bootDelay` send steps so the fast path can finish without contention. -/

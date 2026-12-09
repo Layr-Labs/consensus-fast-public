@@ -711,7 +711,7 @@ theorem protoPayload_eq_none_of_instPayload {p : ByteString} {i : ℕ} {q : Byte
 theorem instPayload_eq_none_of_protoPayload {p q : ByteString} (h : protoPayload p = some q) :
     instPayload p = none := by
   match p with
-  | [] => rfl
+  | [] => simp [instPayload]
   | b :: r =>
     simp only [protoPayload] at h
     split_ifs at h with hb
