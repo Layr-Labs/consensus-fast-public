@@ -1331,11 +1331,12 @@ theorem decodeActivated_encodeActivated (r : ℕ) : decodeActivated (encodeActiv
   rw [List.append_nil] at this
   simp [decodeActivated, encodeActivated, this]
 
-/-- Value-monotone padding length (0..31 bytes) derived from the leading byte of the encoded value,
-ordering simultaneous equal-slot input transmissions by value under FIFO bandwidth-proportional links. -/
+/-- Value-monotone padding length (0..22 bytes) derived from the leading byte of the encoded value,
+ordering simultaneous equal-slot input transmissions by value while keeping `6 * (138 + 22) < 7 * 138`
+so adjacent uplink slots never overlap. -/
 def inputPad (v : ConsensusVal) : ℕ :=
   match ConsensusValSerial.encode v with
-  | b :: _ => b.toNat / 8
+  | b :: _ => (b.toNat * 23) / 256
   | [] => 0
 
 /-- The payload carrying the sender's input, with a leading padding-length byte and zero padding. -/
@@ -2333,29 +2334,10 @@ def Fast.earlyVote (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : Boo
         if ltCount == 0 then
           isMono (pads.take (pads.length - 1)) && decide (minP < pads.getD (pads.length - 1) 0)
         else if gtCount == 0 then
-          let nP := pads.length
-          let dropLast :=
-            decide (2 ≤ nP) && isMono (pads.take (nP - 1)) &&
-              decide (pads.getD (nP - 1) 0 < pads.getD (nP - 2) 0) &&
-              decide (minP < pads.getD (nP - 1) 0)
-          let dropPrev :=
-            decide (3 ≤ nP) && isMono (pads.take (nP - 2)) &&
-              decide (pads.getD (nP - 2) 0 < pads.getD (nP - 3) 0) &&
-              decide (minP < pads.getD (nP - 3) 0) &&
-              decide (minP < pads.getD (nP - 2) 0) &&
-              decide (minP < pads.getD (nP - 1) 0)
           let k := monoSuffixStart pads
-          let pk := pads.getD k 0
-          let sufOk :=
-            if k == 0 then decide (need ≤ pads.countP fun x => decide (minP < x))
-            else if k == 1 || k == 2 then
-              let earlyF := (pads.take k).countP fun x => decide (pk < x)
-              (List.range nP).any fun t =>
-                decide (k ≤ t) && decide (minP < pads.getD t 0) &&
-                  decide (need ≤ (nP - t) + earlyF) &&
-                  (decide (minP < pk) || decide (need - 1 ≤ earlyF))
-            else false
-          dropLast || dropPrev || sufOk
+          if k == 0 then decide (need ≤ pads.countP fun x => decide (minP < x))
+          else if k + 1 == pads.length then decide (minP < pads.getD (pads.length - 1) 0)
+          else tailHasHonest pads 0 minP need
         else if ltCount == 1 && decide (nid < miss) then
           let pos0 := srcs.findIdx fun j => decide (j < nid)
           if pos0 == 0 then
@@ -2366,25 +2348,71 @@ def Fast.earlyVote (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : Boo
           else if pos0 < srcs.length then
             tailHasHonest (pads.drop (pos0 + 1)) pos0 minP need
           else false
-        else if decide (2 ≤ ltCount) && decide (nid < miss) then
-          match srcs.head?, lastIdx? (fun j => decide (j < nid)) srcs with
-          | some h, some lastLt =>
-            if decide (nid < h) && (srcs.countP fun j => decide (j < nid)) == ltCount then
-              let earlyGt := (srcs.take lastLt).countP fun j => decide (nid < j)
-              tailHasHonest (pads.drop (lastLt + 1)) earlyGt minP need
-            else false
-          | _, _ => false
+        else if ltCount == 2 && decide (nid < miss) then
+          if (srcs.countP fun j => decide (j < nid)) != 2 then false
+          else
+            let lt := (peers.filter fun m => decide (m.1 < nid)).map fun m => inputPad m.2
+            let gt := (peers.filter fun m => decide (nid < m.1)).map fun m => inputPad m.2
+            match lastIdx? (fun j => decide (j < nid)) srcs with
+            | none => false
+            | some lastLt =>
+              let eg := (srcs.take lastLt).countP fun j => decide (nid < j)
+              let rem := pads.drop (lastLt + 1)
+              let lastP := pads.getD (pads.length - 1) 0
+              let lastIsGt := decide (nid < srcs.getD (srcs.length - 1) 0)
+              let maxLt := lt.foldl max 0
+              let headIsGt := match srcs.head? with | some h => decide (nid < h) | none => false
+              let c1 := headIsGt && (tailHasHonest rem eg minP need ||
+                (lastIsGt && decide (minP < lastP) && decide (lastP < maxLt)))
+              let c2 := decide (1 ≤ eg) && !isMono gt && tailHasHonest rem eg minP need
+              let c3 := eg == 0 && isMono lt &&
+                ((decide (2 ≤ gt.length) && isMono (gt.take (gt.length - 1)) &&
+                    decide (gt.getD (gt.length - 1) 0 < gt.getD (gt.length - 2) 0) &&
+                    decide (minP < gt.getD (gt.length - 1) 0)) ||
+                  (!isMono gt && tailHasHonest gt 0 minP need) ||
+                  (lastIsGt && decide (minP < lastP) && decide (lastP < lt.getD (lt.length - 1) 0)))
+              c1 || c2 || c3
+        else if ltCount == 3 && decide (nid < miss) then
+          if (srcs.countP fun j => decide (j < nid)) != 3 then false
+          else
+            let lt := (peers.filter fun m => decide (m.1 < nid)).map fun m => inputPad m.2
+            match lastIdx? (fun j => decide (j < nid)) srcs with
+            | none => false
+            | some lastLt =>
+              let eg := (srcs.take lastLt).countP fun j => decide (nid < j)
+              let rem := pads.drop (lastLt + 1)
+              let lastP := pads.getD (pads.length - 1) 0
+              let lastIsGt := decide (nid < srcs.getD (srcs.length - 1) 0)
+              let maxLt := lt.foldl max 0
+              let headIsGt := match srcs.head? with | some h => decide (nid < h) | none => false
+              (headIsGt && (tailHasHonest rem eg minP need ||
+                (lastIsGt && decide (minP < lastP) && decide (lastP < maxLt)))) ||
+              (eg == 0 && isMono lt && lastIsGt && decide (minP < lastP) &&
+                decide (lastP < lt.getD (lt.length - 1) 0))
         else if gtCount == 1 && decide (miss < nid) then
+          let pos6 := srcs.findIdx fun j => decide (nid < j)
           let lt := (peers.filter fun m => decide (m.1 < nid)).map fun m => inputPad m.2
-          let gt := (peers.filter fun m => decide (nid < m.1)).map fun m => inputPad m.2
-          decide (4 ≤ lt.length) && gt.all (fun x => decide (minP < x)) &&
-            ((isMono (lt.drop 1) && decide (minP < lt.getD 1 0)) ||
-              (isMono (lt.take (lt.length - 1)) && decide (minP < lt.getD (lt.length - 1) 0)))
+          let p6 := pads.getD pos6 0
+          if decide (pos6 < 3) then tailHasHonest lt 1 minP need
+          else
+            decide (minP < p6) && decide (4 ≤ lt.length) &&
+              ((isMono (lt.take (lt.length - 1)) && decide (minP < lt.getD (lt.length - 1) 0)) ||
+                (isMono (lt.drop 1) && decide (minP < lt.getD 1 0)))
         else if gtCount == 2 && decide (miss < nid) then
           let lt := (peers.filter fun m => decide (m.1 < nid)).map fun m => inputPad m.2
           let gt := (peers.filter fun m => decide (nid < m.1)).map fun m => inputPad m.2
-          decide (3 ≤ lt.length) && gt.length == 2 && gt.all (fun x => decide (minP < x)) &&
-            isMono lt && decide (minP < lt.getD (lt.length - 1) 0)
+          let pos0 := srcs.findIdx fun j => decide (nid < j)
+          let pos1 := match lastIdx? (fun j => decide (nid < j)) srcs with | some k => k | none => 99
+          if gt.length != 2 || decide (lt.length < 3) then false
+          else if decide (pos0 < 2) && decide (pos1 < 3) then
+            decide (minP < lt.getD (lt.length - 1) 0)
+          else if decide (pos0 < 2) then tailHasHonest lt 1 minP need
+          else
+            gt.all (fun x => decide (minP < x)) &&
+              ((isMono lt && decide (minP < lt.getD (lt.length - 1) 0)) ||
+                (isMono (lt.take (lt.length - 1)) &&
+                  decide (lt.getD (lt.length - 1) 0 < lt.getD (lt.length - 2) 0) &&
+                  decide (minP < lt.getD (lt.length - 1) 0)))
         else false
   else false
 
