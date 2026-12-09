@@ -522,13 +522,13 @@ candidates and marks of honest nodes are theirs. A marked value is the candidate
 value is marked by the node; or there is a quorum of marks against each other value, and it is the
 candidate of the node or of a weak quorum. -/
 structure LockInv (st : (impl f).State) : Prop where
-  candSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → ∀ q, msg.2 = 6 :: q →
+  candSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → ∀ q, msg.2 = 253 :: 5 :: q →
     ∃ v, ((impl f).node st msg.1).fast.lock.cand = some v ∧ q = ConsensusValSerial.encode v
   candRecv : ∀ n, ∀ e ∈ ((impl f).node st n).fast.lock.candMsgs, nodeIsByz e.1 = false →
     ((impl f).node st e.1).fast.lock.cand = some e.2
-  blankSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → msg.2 = [7] →
+  blankSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → msg.2 = [253, 6] →
     ((impl f).node st msg.1).fast.lock.mark = some none
-  markSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → ∀ q, msg.2 = 8 :: q →
+  markSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → ∀ q, msg.2 = 253 :: 7 :: q →
     ∃ v, ((impl f).node st msg.1).fast.lock.mark = some (some v) ∧ q = ConsensusValSerial.encode v
   markRecv : ∀ n, ∀ e ∈ ((impl f).node st n).fast.lock.markMsgs, nodeIsByz e.1 = false →
     ((impl f).node st e.1).fast.lock.mark = some e.2
@@ -558,44 +558,33 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
       fun msg hm hh q hq => ?_, fun n e h hh => ?_, fun n v h => ?_, fun n v h => ?_,
       fun n v h => ?_⟩
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, -, he⟩ | he |
-          ⟨o, -, he⟩ | ⟨v, hv, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩
+          ⟨o, -, he⟩ | ⟨v, -, -, he⟩ | ⟨v, hv, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩ |
+          ⟨S, v, L, -, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩
       · obtain ⟨v, h1, h2⟩ := ih.candSent msg hm hh q hq
         exact ⟨v, (M _).1 _ h1, h2⟩
-      · rw [hh] at hb
-        cases hb
-      · rw [hq] at he
-        simp [encodeActivated] at he
-      · rw [hq] at he
-        simp [encodeInput] at he
-      · rw [hq] at he
-        simp [encodePing] at he
-      · rw [hq] at he
-        cases o <;> simp [encodeVote] at he
+      · rw [hh] at hb; cases hb
+      · rw [hq] at he; simp [encodeActivated] at he
+      · rw [hq] at he; simp [encodeInput] at he
+      · rw [hq] at he; simp [encodePing] at he
+      · rw [hq] at he; exact absurd he.symm (encodeVote_ne_253 (by decide) (by decide))
+      · rw [hq] at he; simp [encodeVoteOwn] at he
       · rw [hq] at he
         simp only [encodeCand, List.cons.injEq, true_and] at he
         exact ⟨v, hv, he⟩
-      · rw [hq] at he
-        cases o <;> simp [encodeMark] at he
-      · rw [hq] at he
-        simp only [encodeCast, encodeRow] at he
-        split_ifs at he <;> simp at he
+      · rw [hq] at he; cases o <;> simp [encodeMark] at he
+      · rw [hq] at he; exact absurd he.symm (encodeRow_ne_253 (by decide) (by decide) (by decide))
+      · rw [hq] at he; exact absurd he.symm (encodeCastOwn_ne_253 (by decide) (by decide) (by decide))
       · rw [hq] at he
         cases o with
         | none => simp [encodeState] at he
-        | some b =>
-          simp only [encodeState, encodeBallot] at he
-          split_ifs at he <;> simp at he
-      · rw [hq] at he
-        simp only [encodeAck] at he
-        split_ifs at he <;> simp at he
+        | some b => exact absurd he.symm (encodeBallot_ne_253 (by decide) (by decide))
+      · rw [hq] at he; exact absurd he.symm (encodeAck_ne_253 (by decide) (by decide))
     · have hold : e ∈ ((impl f).node st n).fast.lock.candMsgs →
           ((impl f).node st' e.1).fast.lock.cand = some e.2 := fun h =>
         (M _).1 _ (ih.candRecv n e h hh)
       rcases step_lock hstep n with e1 | ⟨-, ⟨-, e1⟩ | ⟨msg, hm, e1⟩⟩
-      · rw [e1] at h
-        exact hold h
-      · rw [e1, (Lock.send_fields _ _ _).1] at h
-        exact hold h
+      · rw [e1] at h; exact hold h
+      · rw [e1, (Lock.send_fields _ _ _).1] at h; exact hold h
       · rw [e1] at h
         rcases Lock.recv_candMsgs h with h | ⟨q, h1, h2, hd⟩ | ⟨b, h1, hd, hb⟩
         · exact hold h
@@ -613,70 +602,52 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
           rw [← h1, ← hb]
           exact (M _).1 _ hCand
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, -, he⟩ | he |
-          ⟨o, -, he⟩ | ⟨v, -, he⟩ | ⟨o, ho, he⟩ | ⟨b, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩
+          ⟨o, -, he⟩ | ⟨v, -, -, he⟩ | ⟨v, -, he⟩ | ⟨o, ho, he⟩ | ⟨b, -, -, he⟩ |
+          ⟨S, v, L, -, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩
       · exact (M _).2.1 _ (ih.blankSent msg hm hh hq)
-      · rw [hh] at hb
-        cases hb
-      · rw [hq] at he
-        simp [encodeActivated] at he
-      · rw [hq] at he
-        simp [encodeInput] at he
-      · rw [hq] at he
-        simp [encodePing] at he
-      · rw [hq] at he
-        cases o <;> simp [encodeVote] at he
-      · rw [hq] at he
-        simp [encodeCand] at he
+      · rw [hh] at hb; cases hb
+      · rw [hq] at he; simp [encodeActivated] at he
+      · rw [hq] at he; simp [encodeInput] at he
+      · rw [hq] at he; simp [encodePing] at he
+      · rw [hq] at he; exact absurd he.symm (encodeVote_ne_253 (by decide) (by decide))
+      · rw [hq] at he; simp [encodeVoteOwn] at he
+      · rw [hq] at he; simp [encodeCand] at he
       · rw [hq] at he
         cases o with
         | none => exact ho
         | some v => simp [encodeMark] at he
-      · rw [hq] at he
-        simp only [encodeCast, encodeRow] at he
-        split_ifs at he <;> simp at he
+      · rw [hq] at he; exact absurd he.symm (encodeRow_ne_253 (by decide) (by decide) (by decide))
+      · rw [hq] at he; exact absurd he.symm (encodeCastOwn_ne_253 (by decide) (by decide) (by decide))
       · rw [hq] at he
         cases o with
         | none => simp [encodeState] at he
-        | some b =>
-          simp only [encodeState, encodeBallot] at he
-          split_ifs at he <;> simp at he
-      · rw [hq] at he
-        simp only [encodeAck] at he
-        split_ifs at he <;> simp at he
+        | some b => exact absurd he.symm (encodeBallot_ne_253 (by decide) (by decide))
+      · rw [hq] at he; exact absurd he.symm (encodeAck_ne_253 (by decide) (by decide))
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, -, he⟩ | he |
-          ⟨o, -, he⟩ | ⟨v, -, he⟩ | ⟨o, ho, he⟩ | ⟨b, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩
+          ⟨o, -, he⟩ | ⟨v, -, -, he⟩ | ⟨v, -, he⟩ | ⟨o, ho, he⟩ | ⟨b, -, -, he⟩ |
+          ⟨S, v, L, -, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩
       · obtain ⟨v, h1, h2⟩ := ih.markSent msg hm hh q hq
         exact ⟨v, (M _).2.1 _ h1, h2⟩
-      · rw [hh] at hb
-        cases hb
-      · rw [hq] at he
-        simp [encodeActivated] at he
-      · rw [hq] at he
-        simp [encodeInput] at he
-      · rw [hq] at he
-        simp [encodePing] at he
-      · rw [hq] at he
-        cases o <;> simp [encodeVote] at he
-      · rw [hq] at he
-        simp [encodeCand] at he
+      · rw [hh] at hb; cases hb
+      · rw [hq] at he; simp [encodeActivated] at he
+      · rw [hq] at he; simp [encodeInput] at he
+      · rw [hq] at he; simp [encodePing] at he
+      · rw [hq] at he; exact absurd he.symm (encodeVote_ne_253 (by decide) (by decide))
+      · rw [hq] at he; simp [encodeVoteOwn] at he
+      · rw [hq] at he; simp [encodeCand] at he
       · rw [hq] at he
         cases o with
         | none => simp [encodeMark] at he
         | some v =>
           simp only [encodeMark, List.cons.injEq, true_and] at he
           exact ⟨v, ho, he⟩
-      · rw [hq] at he
-        simp only [encodeCast, encodeRow] at he
-        split_ifs at he <;> simp at he
+      · rw [hq] at he; exact absurd he.symm (encodeRow_ne_253 (by decide) (by decide) (by decide))
+      · rw [hq] at he; exact absurd he.symm (encodeCastOwn_ne_253 (by decide) (by decide) (by decide))
       · rw [hq] at he
         cases o with
         | none => simp [encodeState] at he
-        | some b =>
-          simp only [encodeState, encodeBallot] at he
-          split_ifs at he <;> simp at he
-      · rw [hq] at he
-        simp only [encodeAck] at he
-        split_ifs at he <;> simp at he
+        | some b => exact absurd he.symm (encodeBallot_ne_253 (by decide) (by decide))
+      · rw [hq] at he; exact absurd he.symm (encodeAck_ne_253 (by decide) (by decide))
     · have hold : e ∈ ((impl f).node st n).fast.lock.markMsgs →
           ((impl f).node st' e.1).fast.lock.mark = some e.2 := fun h =>
         (M _).2.1 _ (ih.markRecv n e h hh)
