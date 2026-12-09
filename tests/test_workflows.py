@@ -114,38 +114,64 @@ def test_benchmark_reads_the_object_store_and_never_writes_it():
     a benchmark job has nothing to save: only bytes with a pinned digest are used."""
     evaluate = steps("benchmark.yml", "evaluate")
     cached = [step for step in evaluate if step.get("uses", "").startswith("actions/cache")]
-    assert [step["uses"].split("@")[0] for step in cached] == ["actions/cache/restore"]
-    restore = cached[0]
-    assert set(restore["with"]) == {"path", "key"}  # no restore-keys: another manifest's store is of no use
+    assert [step["uses"].split("@")[0] for step in cached] == [
+        "actions/cache/restore",
+        "actions/cache/restore",
+    ]
+    packages_restore, objects_restore = cached
+    for restore in cached:
+        assert set(restore["with"]) == {"path", "key"}  # no restore-keys: another manifest's store is of no use
     names = [step.get("name") for step in evaluate]
-    assert names.index("Setup") < names.index(restore["name"]) < names.index("Verify, simulate, and score MVP")
+    assert names.index(packages_restore["name"]) < names.index("Setup")
+    assert names.index("Setup") < names.index(objects_restore["name"]) < names.index("Verify, simulate, and score MVP")
     for job in ("identity", "prepare"):
         assert not any(step.get("uses", "").startswith("actions/cache") for step in steps("benchmark.yml", job))
 
 
 def test_the_object_store_is_saved_under_the_address_the_benchmark_reads():
     """GitHub addresses a cache by its key and by the text of its path."""
-    restore = next(step for step in steps("benchmark.yml", "evaluate")
-                   if step.get("uses", "").startswith("actions/cache/restore@"))
+    restores = [step for step in steps("benchmark.yml", "evaluate")
+                if step.get("uses", "").startswith("actions/cache/restore@")]
     warm = steps("object-store.yml", "warm")
-    lookup, save = (next(step for step in warm if step.get("uses", "").startswith(prefix))
-                    for prefix in ("actions/cache/restore@", "actions/cache/save@"))
-    address = (restore["with"]["path"], restore["with"]["key"])
-    assert address == ("trusted/.cache/sim-objects", "sim-objects-${{ hashFiles('trusted/simulator/OBJECTS.json') }}")
-    assert (lookup["with"]["path"], lookup["with"]["key"]) == address
-    assert (save["with"]["path"], save["with"]["key"]) == address
-    assert lookup["with"]["lookup-only"] == "true" and lookup["id"] == "store"
-    assert {step["uses"].split("@")[1] for step in (restore, lookup, save)} == {restore["uses"].split("@")[1]}
+    lookups = [step for step in warm
+               if step.get("uses", "").startswith("actions/cache/restore@")
+               and step["with"].get("lookup-only") == "true"]
+    saves = [step for step in warm if step.get("uses", "").startswith("actions/cache/save@")]
+
+    expected = [
+        ("trusted/.cache/grader-packages", "grader-packages-${{ hashFiles('trusted/verifier/IMAGE.json') }}"),
+        ("trusted/.cache/sim-objects", "sim-objects-${{ hashFiles('trusted/simulator/OBJECTS.json') }}"),
+    ]
+    assert [(s["with"]["path"], s["with"]["key"]) for s in restores] == expected
+    assert [(s["with"]["path"], s["with"]["key"]) for s in lookups] == expected
+    assert [(s["with"]["path"], s["with"]["key"]) for s in saves] == expected
+    assert [s["id"] for s in lookups] == ["packages", "store"]
     # the store is the one the simulator fills, in the checkout the steps run in
-    assert address[0] == "trusted/" + object_cache.STORE
+    assert expected[1][0] == "trusted/" + object_cache.STORE
+
+    all_cache_steps = restores + [step for step in warm if step.get("uses", "").startswith("actions/cache/")]
+    assert len({step["uses"].split("@")[1] for step in all_cache_steps}) == 1
+
     checkout = warm[0]
     assert checkout["uses"].startswith("actions/checkout@") and checkout["with"]["path"] == "trusted"
     for step in warm:
         if "run" in step and "GITHUB_PATH" not in step["run"]:
             assert step["working-directory"] == "trusted"
-    # every step after the lookup is skipped when the store is already saved
-    after = warm[warm.index(lookup) + 1:]
-    assert after and all(step["if"] == "steps.store.outputs.cache-hit != 'true'" for step in after)
+    # every step after the lookups is pinned to its exact cache-miss condition
+    after = warm[warm.index(lookups[-1]) + 1:]
+    expected_conditions = {
+        "Download and verify the locked grader packages": "steps.packages.outputs.cache-hit != 'true'",
+        "Save the locked grader packages": "steps.packages.outputs.cache-hit != 'true'",
+        "Restore the locked grader packages": (
+            "steps.store.outputs.cache-hit != 'true' && steps.packages.outputs.cache-hit == 'true'"
+        ),
+        "Setup": "steps.store.outputs.cache-hit != 'true'",
+        "Persist pinned Lean PATH": "steps.store.outputs.cache-hit != 'true'",
+        "Build the MVP baseline through the official pipeline": "steps.store.outputs.cache-hit != 'true'",
+        "Report what the build left in the store": "steps.store.outputs.cache-hit != 'true'",
+        "Save the store": "steps.store.outputs.cache-hit != 'true'",
+    }
+    assert [(step.get("name"), step.get("if")) for step in after] == list(expected_conditions.items())
 
 
 def test_only_the_object_store_workflow_may_save_a_cache():
@@ -170,6 +196,7 @@ def test_the_object_store_workflow_needs_no_secret_and_takes_no_outside_input():
     assert set(workflow["on"]) == {"workflow_dispatch", "schedule", "push"}
     assert workflow["on"]["push"]["branches"] == ["main"]
     assert "simulator/OBJECTS.json" in workflow["on"]["push"]["paths"]
+    assert "verifier/IMAGE.json" in workflow["on"]["push"]["paths"]
     assert "secrets." not in text and "CONSENSUS_SEED_KEY" not in text
     assert "github.event" not in text and "inputs." not in text
 
