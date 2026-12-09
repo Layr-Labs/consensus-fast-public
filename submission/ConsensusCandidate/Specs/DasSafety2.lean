@@ -583,8 +583,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
       · rw [hq] at he
         cases o <;> simp [encodeMark] at he
       · rw [hq] at he
-        simp only [encodeCast, encodeRow] at he
-        split_ifs at he <;> simp at he
+        exact absurd he.symm (encodeRow_ne_cons b (by decide))
       · rw [hq] at he
         cases o <;> simp [encodeState] at he
       · rw [hq] at he
@@ -644,8 +643,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
         | none => exact ho
         | some v => simp [encodeMark] at he
       · rw [hq] at he
-        simp only [encodeCast, encodeRow] at he
-        split_ifs at he <;> simp at he
+        exact absurd he.symm (encodeRow_ne_cons b (by decide))
       · rw [hq] at he
         cases o <;> simp [encodeState] at he
       · rw [hq] at he
@@ -684,8 +682,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
           simp only [encodeMark, List.cons.injEq, true_and] at he
           exact ⟨v, ho, he⟩
       · rw [hq] at he
-        simp only [encodeCast, encodeRow] at he
-        split_ifs at he <;> simp at he
+        exact absurd he.symm (encodeRow_ne_cons b (by decide))
       · rw [hq] at he
         cases o <;> simp [encodeState] at he
       · rw [hq] at he

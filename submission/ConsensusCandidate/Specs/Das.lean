@@ -1316,20 +1316,20 @@ def encodeInput (v : ConsensusVal) : ByteString := 231 :: ConsensusValSerial.enc
 /-- The payload of a ping. A node sends one to learn when it has handled what had arrived before. -/
 def encodePing : ByteString := [232]
 
-/-- Tagless encoding of a positive vote `v` when its leading byte is `< 198`, escaped with `234`
+/-- Tagless encoding of a positive vote `v` when its leading byte is `< 156`, escaped with `234`
 otherwise. -/
 def encodeVoteSome (v : ConsensusVal) : ByteString :=
   let e := ConsensusValSerial.encode v
   match e with
-  | b :: _ => if b.toNat < 198 then e else 234 :: e
+  | b :: _ => if b.toNat < 156 then e else 234 :: e
   | [] => [234]
 
-/-- Parse a positive vote payload (`0..197` tagless or `234`-escaped). -/
+/-- Parse a positive vote payload (`0..155` tagless or `234`-escaped). -/
 def decodeVoteSome : ByteString → Option ConsensusVal
   | [] => none
   | b :: r =>
     if b = 234 then ConsensusValSerial.decode r
-    else if b.toNat < 198 then ConsensusValSerial.decode (b :: r)
+    else if b.toNat < 156 then ConsensusValSerial.decode (b :: r)
     else none
 
 /-- The payload carrying the vote `o`. -/
@@ -1450,12 +1450,33 @@ def decodeRowValues (budget : ℕ) (bytes : ByteString) : Option (List Consensus
         else none
     else none
 
-/-- The encoding of a row, using a compact bitmask when `b.1` is canonical and a 2-byte stub tag
-when the value list is empty. -/
+/-- Canonical list of all 21 sorted 5-element subsets of `{0, ..., 6}` for 1-byte row framing. -/
+def quorum5List : List (List ℕ) :=
+  [[2, 3, 4, 5, 6], [1, 3, 4, 5, 6], [1, 2, 4, 5, 6], [1, 2, 3, 5, 6], [1, 2, 3, 4, 6],
+   [1, 2, 3, 4, 5], [0, 3, 4, 5, 6], [0, 2, 4, 5, 6], [0, 2, 3, 5, 6], [0, 2, 3, 4, 6],
+   [0, 2, 3, 4, 5], [0, 1, 4, 5, 6], [0, 1, 3, 5, 6], [0, 1, 3, 4, 6], [0, 1, 3, 4, 5],
+   [0, 1, 2, 5, 6], [0, 1, 2, 4, 6], [0, 1, 2, 4, 5], [0, 1, 2, 3, 6], [0, 1, 2, 3, 5],
+   [0, 1, 2, 3, 4]]
+
+/-- Find the first index of `S` in `l`, offset by `i`. -/
+def findListIdx (S : List ℕ) : ℕ → List (List ℕ) → Option ℕ
+  | _, [] => none
+  | i, q :: rest => if q == S then some i else findListIdx S (i + 1) rest
+
+/-- Compact index `0..20` for a canonical 5-element subset of `{0, ..., 6}`. -/
+def quorum5Index (S : List ℕ) : Option ℕ := findListIdx S 0 quorum5List
+
+/-- The encoding of a row, using a 1-byte tag (`156..176`) for canonical 5-node stub rows, a
+compact bitmask when `b.1` is canonical, and a general framing otherwise. -/
 def encodeRow (b : Row) : ByteString :=
-  if nodesOfMask (maskOfNodes b.1) == b.1 then
-    if b.2.isEmpty then 241 :: encodeNat (maskOfNodes b.1)
-    else 239 :: (encodeNat (maskOfNodes b.1) ++ encodeRowValues b.2)
+  if b.2.isEmpty then
+    match quorum5Index b.1 with
+    | some k => [UInt8.ofNat (156 + k)]
+    | none =>
+      if nodesOfMask (maskOfNodes b.1) == b.1 then 241 :: encodeNat (maskOfNodes b.1)
+      else 240 :: (encodeNat b.1.length ++ (encodeNats b.1 ++ encodeRowValues b.2))
+  else if nodesOfMask (maskOfNodes b.1) == b.1 then
+    239 :: (encodeNat (maskOfNodes b.1) ++ encodeRowValues b.2)
   else 240 :: (encodeNat b.1.length ++ (encodeNats b.1 ++ encodeRowValues b.2))
 
 /-- Parse a row of at most `n` nodes. -/
@@ -1474,7 +1495,12 @@ def decodeRow (n : ℕ) : ByteString → Option Row
         (decodeNats m.1 m.2).bind fun l =>
           (decodeRowValues p.length l.2).map fun v => (l.1, v)
       else none
-  | _ => none
+  | b :: p =>
+    if decide (156 ≤ b.toNat) && decide (b.toNat < 177) && p.isEmpty then
+      (quorum5List[b.toNat - 156]?).bind fun S =>
+        if S.length ≤ n then some (S, []) else none
+    else none
+  | [] => none
 
 /-- The payload casting the row `b`. -/
 def encodeCast (b : Row) : ByteString := encodeRow b
@@ -1484,7 +1510,7 @@ def encodeState : Option ConsensusVal → ByteString
   | none => [242]
   | some v => 243 :: ConsensusValSerial.encode v
 
-/-- The empty payload acknowledging a commit. -/
+/-- The 0-byte payload acknowledging a commit. -/
 def encodeAck : ByteString := []
 
 /-- The payload carrying pre-streamed row chunk `idx` with values `vals`. -/
@@ -1500,9 +1526,16 @@ def decodePreRow : ByteString → Option (ℕ × List ConsensusVal)
     (decodeNat p).bind fun m => (decodeRowValues p.length m.2).map fun v => (m.1, v)
   | _ => none
 
-/-- The payload casting a streamed row referencing `nchunks` pre-streamed chunks plus `tail`. -/
+/-- The payload casting a streamed row referencing `nchunks` pre-streamed chunks plus `tail`,
+using a 1-byte tag (`177..197`) for canonical 5-node 4-chunk empty-tail rows. -/
 def encodeStreamRow (S : List ℕ) (nchunks : ℕ) (tail : List ConsensusVal) : ByteString :=
-  if nodesOfMask (maskOfNodes S) == S then
+  if tail.isEmpty && decide (nchunks = 4) then
+    match quorum5Index S with
+    | some k => [UInt8.ofNat (177 + k)]
+    | none =>
+      if nodesOfMask (maskOfNodes S) == S then 250 :: encodeNat (maskOfNodes S)
+      else 253 :: (encodeNat S.length ++ (encodeNats S ++ (encodeNat nchunks ++ encodeRowValues tail)))
+  else if nodesOfMask (maskOfNodes S) == S then
     if tail.isEmpty && decide (1 ≤ nchunks) && decide (nchunks ≤ 5) then
       UInt8.ofNat (246 + nchunks) :: encodeNat (maskOfNodes S)
     else 252 :: (encodeNat (maskOfNodes S) ++ (encodeNat nchunks ++ encodeRowValues tail))
@@ -1538,7 +1571,12 @@ def decodeStreamRow (n : ℕ) : ByteString → Option (List ℕ × ℕ × List C
           (decodeNat l.2).bind fun nc =>
             (decodeRowValues p.length nc.2).map fun v => (l.1, nc.1, v)
       else none
-  | _ => none
+  | b :: p =>
+    if decide (177 ≤ b.toNat) && decide (b.toNat < 198) && p.isEmpty then
+      (quorum5List[b.toNat - 177]?).bind fun S =>
+        if S.length ≤ n then some (S, 4, []) else none
+    else none
+  | [] => none
 
 /-- Payloads that act as the node's ping: `encodePing` or pre-row chunk 0. -/
 def PingPayload (p : ByteString) : Prop :=
