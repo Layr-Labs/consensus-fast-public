@@ -1304,15 +1304,44 @@ def decodeNats : ℕ → ByteString → Option (List ℕ × ByteString)
   | k + 1, p =>
     (decodeNat p).bind fun m => (decodeNats k m.2).map fun l => (m.1 :: l.1, l.2)
 
+/-- The low trit describes the next member's displacement from its expected successor. -/
+def memberRank (next : ℕ) : List ℕ → Option ℕ
+  | [] => some 0
+  | j :: js =>
+    if next ≤ j ∧ j - next < 3 then
+      (memberRank (j + 1) js).map fun r => j - next + 3 * r
+    else none
+
+def unrankMembers (next : ℕ) : ℕ → ℕ → Option (List ℕ)
+  | 0, r => if r = 0 then some [] else none
+  | k + 1, r =>
+    let j := next + r % 3
+    (unrankMembers (j + 1) k (r / 3)).map (j :: ·)
+
+/-- The member count is written by the enclosing row or ballot. Two bytes
+that cannot begin a canonical natural identify a packed, self-delimiting rank. -/
+def encodeMemberIds (ids : List ℕ) : ByteString :=
+  match memberRank 0 ids with
+  | some r =>
+    let data := encodeNat r
+    if 2 + data.length < ids.length then 128 :: 0 :: data else encodeNats ids
+  | none => encodeNats ids
+
+def decodeMemberIds (k : ℕ) (p : ByteString) : Option (List ℕ × ByteString) :=
+  match k, p with
+  | n + 1, 128 :: 0 :: rest => (decodeNat rest).bind fun m =>
+      (unrankMembers 0 (n + 1) m.1).map fun ids => (ids, m.2)
+  | _, _ => decodeNats k p
+
 /-- The encoding of a commit. -/
 def encodeBallot (b : Ballot) : ByteString :=
-  encodeNat b.1.length ++ (encodeNats b.1 ++ ConsensusValSerial.encode b.2)
+  encodeNat b.1.length ++ (encodeMemberIds b.1 ++ ConsensusValSerial.encode b.2)
 
 /-- Parse a commit of at most `n` nodes. -/
 def decodeBallot (n : ℕ) (p : ByteString) : Option Ballot :=
   (decodeNat p).bind fun m =>
     if m.1 ≤ n then
-      (decodeNats m.1 m.2).bind fun l => (ConsensusValSerial.decode l.2).map fun v => (l.1, v)
+      (decodeMemberIds m.1 m.2).bind fun l => (ConsensusValSerial.decode l.2).map fun v => (l.1, v)
     else none
 
 /-- The values `l`, each after the length of its encoding. -/
@@ -1328,13 +1357,13 @@ def decodeVals : ℕ → ByteString → Option (List ConsensusVal)
 
 /-- The encoding of a row. -/
 def encodeRow (b : Row) : ByteString :=
-  encodeNat b.1.length ++ (encodeNats b.1 ++ (encodeNat b.2.length ++ encodeVals b.2))
+  encodeNat b.1.length ++ (encodeMemberIds b.1 ++ (encodeNat b.2.length ++ encodeVals b.2))
 
 /-- Parse a row of at most `n` nodes. -/
 def decodeRow (n : ℕ) (p : ByteString) : Option Row :=
   (decodeNat p).bind fun m =>
     if m.1 ≤ n then
-      (decodeNats m.1 m.2).bind fun l => (decodeNat l.2).bind fun k =>
+      (decodeMemberIds m.1 m.2).bind fun l => (decodeNat l.2).bind fun k =>
         if k.1 ≤ p.length then (decodeVals k.1 k.2).map fun v => (l.1, v) else none
     else none
 

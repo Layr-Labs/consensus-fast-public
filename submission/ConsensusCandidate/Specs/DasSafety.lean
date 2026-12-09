@@ -1586,13 +1586,105 @@ theorem _root_.Das.decodeNats_encodeNats (l : List ℕ) (p : ByteString) :
     rw [h, List.length_cons, decodeNats, Serialize.decodeNat_encodeNat]
     simp [ih]
 
+omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
+theorem _root_.Das.encodeMemberIds_length_le (ids : List ℕ) :
+    (encodeMemberIds ids).length ≤ (encodeNats ids).length := by
+  have bound : ids.length ≤ (encodeNats ids).length := by
+    induction ids with
+    | nil => exact Nat.le_refl _
+    | cons j js ih =>
+      have hpos : 0 < (Serialize.encodeNat j).length := by
+        rw [List.length_pos_iff]
+        intro he
+        have hd := Serialize.decodeNat_encodeNat j []
+        simp [he, Serialize.decodeNat] at hd
+      simp only [encodeNats, List.flatMap_cons, List.length_cons, List.length_append] at ih ⊢
+      omega
+  unfold encodeMemberIds
+  split
+  · dsimp only
+    split
+    · simp only [List.length_cons]
+      omega
+    · exact Nat.le_refl _
+  · exact Nat.le_refl _
+
+omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
+theorem _root_.Das.unrankMembers_rank (next : ℕ) (ids : List ℕ) {r : ℕ}
+    (h : memberRank next ids = some r) : unrankMembers next ids.length r = some ids := by
+  induction ids generalizing next r with
+  | nil =>
+    cases h
+    rfl
+  | cons j js ih =>
+    simp only [memberRank] at h
+    split at h
+    · rename_i hg
+      cases he : memberRank (j + 1) js with
+      | none => simp [he] at h
+      | some t =>
+        simp [he] at h
+        subst r
+        have hj : next + (j - next + 3 * t) % 3 = j := by omega
+        have ht : (j - next + 3 * t) / 3 = t := by omega
+        simp only [List.length_cons, unrankMembers, hj, ht, ih (j+1) he, Option.map_some]
+    · cases h
+
+omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
+theorem _root_.Das.encodeNat_ne_gapMarker (j : ℕ) (suffix rest : ByteString) :
+    Serialize.encodeNat j ++ suffix ≠ 128 :: 0 :: rest := by
+  intro h
+  have hd := Serialize.decodeNat_encodeNat j suffix
+  rw [h] at hd
+  have he : Serialize.decodeNat (128 :: 0 :: rest) = some (0, rest) := by rfl
+  rw [he] at hd
+  have hj : 0 = j := congrArg Prod.fst (Option.some.inj hd)
+  subst j
+  rw [show Serialize.encodeNat 0 = [0] from by rw [Serialize.encodeNat]; decide] at h
+  change 0 :: suffix = 128 :: 0 :: rest at h
+  cases h
+
+omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
+theorem _root_.Das.decodeMemberIds_literal (ids : List ℕ) (p : ByteString) :
+    decodeMemberIds ids.length (encodeNats ids ++ p) = some (ids, p) := by
+  cases ids with
+  | nil => rfl
+  | cons j js =>
+    have eqn : encodeNats (j :: js) ++ p = Serialize.encodeNat j ++ (encodeNats js ++ p) := by
+      simp [encodeNats]
+    unfold decodeMemberIds
+    split
+    · rename_i n rest hk hp
+      exact False.elim (encodeNat_ne_gapMarker j _ rest (eqn.symm.trans hp))
+    · exact decodeNats_encodeNats _ _
+
+omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
+theorem _root_.Das.decodeMemberIds_encode (ids : List ℕ) (p : ByteString) :
+    decodeMemberIds ids.length (encodeMemberIds ids ++ p) = some (ids, p) := by
+  cases ids with
+  | nil => rfl
+  | cons j js =>
+    unfold encodeMemberIds
+    split
+    · rename_i r hr
+      dsimp only
+      split
+      · simp only [List.cons_append, List.length_cons, decodeMemberIds, Serialize.decodeNat_encodeNat,
+          Option.bind_some]
+        have hu := unrankMembers_rank 0 (j :: js) hr
+        rw [List.length_cons] at hu
+        rw [hu]
+        rfl
+      · exact decodeMemberIds_literal _ _
+    · exact decodeMemberIds_literal _ _
+
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
 theorem _root_.Das.decodeBallot_encodeBallot {n : ℕ} {b : Ballot} (h : b.1.length ≤ n) :
     decodeBallot n (encodeBallot b) = some b := by
   unfold decodeBallot encodeBallot
   rw [Serialize.decodeNat_encodeNat]
-  simp only [Option.bind_some, if_pos h, decodeNats_encodeNats, ConsensusValSerial.decode_encode,
+  simp only [Option.bind_some, if_pos h, decodeMemberIds_encode, ConsensusValSerial.decode_encode,
     Option.map_some]
 
 omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
@@ -1606,6 +1698,28 @@ theorem _root_.Das.decodeNats_length {k : ℕ} {p : ByteString} {l : List ℕ ×
     obtain ⟨m, -, h⟩ := Option.bind_eq_some_iff.1 h
     obtain ⟨l', hl', rfl⟩ := Option.map_eq_some_iff.1 h
     simp [ih hl']
+
+omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
+theorem _root_.Das.unrankMembers_length {k r next : ℕ} {ids : List ℕ}
+    (h : unrankMembers next k r = some ids) : ids.length = k := by
+  induction k generalizing next r ids with
+  | zero =>
+    unfold unrankMembers at h
+    split at h <;> cases h
+    rfl
+  | succ k ih =>
+    obtain ⟨tail, ht, rfl⟩ := Option.map_eq_some_iff.1 h
+    simp [ih ht]
+
+omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
+theorem _root_.Das.decodeMemberIds_length {k : ℕ} {p : ByteString} {l : List ℕ × ByteString}
+    (h : decodeMemberIds k p = some l) : l.1.length = k := by
+  unfold decodeMemberIds at h
+  split at h
+  · obtain ⟨m, _, hm⟩ := Option.bind_eq_some_iff.1 h
+    obtain ⟨ids, hi, rfl⟩ := Option.map_eq_some_iff.1 hm
+    exact unrankMembers_length hi
+  · exact decodeNats_length h
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
@@ -1648,7 +1762,7 @@ theorem _root_.Das.decodeRow_encodeRow {n : ℕ} {b : Row} (h : b.1.length ≤ n
   generalize (encodeRow b).length = L at h1
   unfold encodeRow
   rw [Serialize.decodeNat_encodeNat]
-  simp only [Option.bind_some, if_pos h, decodeNats_encodeNats, Serialize.decodeNat_encodeNat, if_pos h1,
+  simp only [Option.bind_some, if_pos h, decodeMemberIds_encode, Serialize.decodeNat_encodeNat, if_pos h1,
     decodeVals_encodeVals, Option.map_some]
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
@@ -1661,7 +1775,7 @@ theorem _root_.Das.decodeRow_length {n : ℕ} {p : ByteString} {b : Row} (h : de
   obtain ⟨k, -, h⟩ := Option.bind_eq_some_iff.1 h
   split_ifs at h
   obtain ⟨v, -, rfl⟩ := Option.map_eq_some_iff.1 h
-  exact (decodeNats_length hl).le.trans hm
+  exact (decodeMemberIds_length hl).le.trans hm
 
 omit [ConsensusCommittee] in
 theorem _root_.Das.Group.mem_casters {G : Group} {p : Row → Bool} {n : ℕ} :
