@@ -1417,7 +1417,7 @@ theorem dnode_grp_mono (RT : TroRefinement (DasRound.impl f)) {st st' : (Net f).
   | refl => exact ⟨fun _ h => h, List.Subset.refl _, List.Subset.refl _, id, List.Subset.refl _⟩
   | tail hr1 hs ih =>
     obtain ⟨h1, h2, h3, h4, h5⟩ := ih
-    obtain ⟨-, g1, g2, g3, g4, -, g5⟩ := step_grp_mono hs n fun b hb => by
+    obtain ⟨-, g1, g2, g3, g4, -, g5, -, -⟩ := step_grp_mono hs n fun b hb => by
       rw [((das_groupInv (valid_reach_valid hvJ hr1)).row n b hb).1]
       simp
     exact ⟨fun o h => g1 o (h1 o h), fun _ h => g2 (h2 h), fun _ h => g3 (h3 h),
@@ -1562,7 +1562,7 @@ theorem groupNet_of_valid (RT : TroRefinement (DasRound.impl f)) {st : (Net f).S
                       obtain ⟨cx, hcx⟩ := ihx
                       have hmg := step_grp_mono hsx k fun r hr => by
                         rw [((das_groupInv (valid_reach_valid hvJ hrx)).row k r hr).1]; simp
-                      exact ⟨cx, hmg.2.2.2.2.2.2 hcx⟩
+                      exact ⟨cx, hmg.2.2.2.2.2.2.1 hcx⟩
                   obtain ⟨w2, hw2⟩ := hin''
                   rcases step_fast hst1 k with ef | ⟨-, ef | ⟨msg', -, ef⟩⟩
                   · rw [ef] at hw2; exact absurd ⟨w2, hw2⟩ hin1
@@ -1571,7 +1571,7 @@ theorem groupNet_of_valid (RT : TroRefinement (DasRound.impl f)) {st : (Net f).S
                     rcases Node.handleMsg_inMsgs hw2 with hprev | ⟨q, hmeq, hdq⟩
                     · exact absurd ⟨w2, hprev⟩ hin1
                     · rw [hmeq]
-                      have hda : decodeActivated (253 :: 1 :: q) = none := rfl
+                      have hda : decodeActivated (248 :: q) = none := rfl
                       simp only [Node.handleMsg, hda, Fast.recv, ite_true, hdq]
                       change ∃ c, (src, c) ∈ (((impl f).node b1 k).fast.recvInput src w2).grp.rowMsgs
                       unfold Fast.recvInput
@@ -1622,7 +1622,7 @@ theorem groupNet_of_valid (RT : TroRefinement (DasRound.impl f)) {st : (Net f).S
             · refine .inr ⟨h2, fun ⟨w, hw⟩ => ?_⟩
               rcases Node.handleMsg_inMsgs hw with hprev | ⟨q, hmeq, -⟩
               · exact hin ⟨w, hprev⟩
-              · exact encodeCastOwn_ne_253 (sub := 1) (by decide) (by decide) (by decide) (Prod.mk.inj hmeq).2
+              · exact encodeCastOwn_ne_high (.inl rfl) (Prod.mk.inj hmeq).2
         · exact hold hd
       · exact hold hd
     · have hold : (k, (src, dasPayload (encodeState v))) ∈ st.delivered →
@@ -2279,7 +2279,7 @@ theorem bootstrapNet_of_valid {st : (Net f).State} (hv : (Net f).sem.ValidState 
                     rcases Node.handleMsg_inMsgs hw2 with hprev | ⟨q, hmeq, hdq⟩
                     · exact absurd ⟨w2, hprev⟩ hin1
                     · rw [hmeq]
-                      have hda : decodeActivated (253 :: 1 :: q) = none := rfl
+                      have hda : decodeActivated (248 :: q) = none := rfl
                       simp only [Node.handleMsg, hda, Fast.recv, ite_true, hdq]
                       unfold Fast.recvInput
                       dsimp only
@@ -3026,13 +3026,12 @@ theorem phase_lock (hcore : coreSize = 2 * f + 1)
           (dnode_grp_mono RT hv1 hr1T n).2.2.2.1 (hstates n hn1 hn2).2
         obtain ⟨sX, sJ, σ, hch⟩ := exists_chain f RT hvs
         simp only [chain_dnode hch] at hss hvs' hrs hvv' hs hssent' hin ⊢
-        refine das_candInput_ne_none hch.2.2.1 hs hssent' hin hss hvv' fun j b hj hb k hk hk1 hk2 => ?_
-        rcases ((das_groupInv hch.2.2.1).commit j b hb).2.2.2.2.1 k hk hk2 with h | ⟨L, h⟩
-        · obtain ⟨o, ho⟩ := hvs' k hk1 hk2
-          have e : o = some b.2 :=
-            Option.some.inj (((das_fastInv hch.2.2.1).voteRecv n _ ho hk2).symm.trans h)
-          exact .inl ⟨b.2, e ▸ ho⟩
-        · exact .inr (hrs k hk1 hk2 _ h)
+        refine das_candInput_ne_none hch.2.2.1 hs hssent' hin hss hvv' fun k hk1 hk2 =>
+          ⟨fun v hv => ?_, fun c hc => hrs k hk1 hk2 c hc⟩
+        obtain ⟨o, ho⟩ := hvs' k hk1 hk2
+        have e : o = some v :=
+          Option.some.inj (((das_fastInv hch.2.2.1).voteRecv n _ ho hk2).symm.trans hv)
+        exact e ▸ ho
       obtain ⟨o, h1, h2, -⟩ := dnode_doSend_lock n t
       rw [← h2] at key
       have h3 := Lock.send_cand_ne_none (tro := ((dnode f t n).troOutputs.lookup 0).isSome)

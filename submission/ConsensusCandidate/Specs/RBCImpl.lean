@@ -141,20 +141,18 @@ followed by a payload of the protocol. -/
 /-- The payload carrying a message of Bracha's algorithm. -/
 def rbcFrame (m : BrachaMsg) : ByteString := 254 :: m.encode
 
-/-- The payload carrying the protocol payload `q`. Payloads whose leading byte is neither `254` nor
-`255` pass through without an extra framing byte. -/
-def protoFrame (q : ByteString) : ByteString :=
-  match q with
-  | b :: _ => if b = 254 ∨ b = 255 then 255 :: q else q
-  | [] => [255]
+/-- The payload carrying the protocol payload `q`, escaping only leading `0xFE` or `0xFF`. -/
+def protoFrame : ByteString → ByteString
+  | [] => []
+  | b :: r => if b = 254 ∨ b = 255 then 255 :: b :: r else b :: r
 
 def rbcPayload : ByteString → Option BrachaMsg
   | [] => none
   | b :: r => if b = 254 then BrachaMsg.decode r else none
 
 def protoPayload : ByteString → Option ByteString
-  | [] => none
-  | b :: q => if b = 254 then none else if b = 255 then some q else some (b :: q)
+  | [] => some []
+  | b :: r => if b = 254 then none else if b = 255 then some r else some (b :: r)
 
 @[simp] theorem rbcPayload_rbcFrame (m : BrachaMsg) : rbcPayload (rbcFrame m) = some m := by
   simp [rbcPayload, rbcFrame, BrachaMsg.decode_encode]
@@ -164,25 +162,25 @@ def protoPayload : ByteString → Option ByteString
 
 @[simp] theorem rbcPayload_protoFrame (q : ByteString) : rbcPayload (protoFrame q) = none := by
   cases q with
-  | nil => simp [protoFrame, rbcPayload]
+  | nil => rfl
   | cons b r =>
     simp only [protoFrame]
     split_ifs with h
     · simp [rbcPayload]
-    · have hb : b ≠ 254 := fun h0 => h (.inl h0)
-      simp [rbcPayload, hb]
+    · have h0 : b ≠ 254 := fun h0 => h (.inl h0)
+      simp [rbcPayload, h0]
 
 @[simp] theorem protoPayload_protoFrame (q : ByteString) :
     protoPayload (protoFrame q) = some q := by
   cases q with
-  | nil => simp [protoFrame, protoPayload]
+  | nil => rfl
   | cons b r =>
     simp only [protoFrame]
     split_ifs with h
     · simp [protoPayload]
-    · have hb0 : b ≠ 254 := fun h0 => h (.inl h0)
-      have hb1 : b ≠ 255 := fun h1 => h (.inr h1)
-      simp [protoPayload, hb0, hb1]
+    · have h0 : b ≠ 254 := fun h0 => h (.inl h0)
+      have h2 : b ≠ 255 := fun h2 => h (.inr h2)
+      simp [protoPayload, h0, h2]
 
 theorem protoPayload_eq_none_of_rbcPayload {p : ByteString} {m : BrachaMsg}
     (h : rbcPayload p = some m) : protoPayload p = none := by

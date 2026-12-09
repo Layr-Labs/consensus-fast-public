@@ -196,35 +196,28 @@ theorem handleMsg_bootTicks (msg : Message) (s : Node) :
     · exact hv src (some v) _
     · rfl
   unfold Node.handleMsg
-  split
-  · rfl
-  · simp only [Fast.recv]
-    split
-    · rfl
-    · split
-      · split
-        · split
-          · exact hi _ _
-          · rfl
-        · rfl
-        · exact hv _ _ _
-        · rfl
-        · split
-          · exact hv _ _ _
-          · split
-            · rfl
-            · split <;> rfl
-      · split
-        · exact hv _ _ _
-        · split_ifs
-          · exact hvo _
-          · split
-            · exact hv _ _ _
-            · split
-              · exact ho _ _
-              · split
-                · rfl
-                · split <;> rfl
+  cases decodeActivated msg.2 with
+  | some _ => rfl
+  | none =>
+    dsimp only
+    rcases Fast.recv_cases participants.length msg.1 msg.2 s.fast with
+        h | ⟨_, _, -, -, h⟩ | ⟨_, -, h⟩ | ⟨_, _, -, -, h⟩ | ⟨_, -, h⟩ | ⟨_, -, h⟩ |
+        ⟨_, -, h⟩ | ⟨_, -, h⟩ | ⟨_, -, h⟩ | ⟨-, h⟩ | ⟨-, h⟩ | ⟨-, h⟩ | ⟨-, h⟩ | ⟨-, h⟩ | ⟨-, h⟩
+    · rw [h]
+    · rw [h]; exact hi _ _
+    · rw [h]
+    · rw [h]
+    · rw [h]; exact hv _ _ _
+    · rw [h]
+    · rw [h]; exact hv _ _ _
+    · rw [h]; exact ho _ _
+    · rw [h]
+    · rw [h]; exact hvo _
+    · rw [h]
+    · rw [h]
+    · rw [h]; exact hv _ _ _
+    · rw [h]
+    · rw [h]
 
 private abbrev beforeLock (nid : ℕ) (s : Node) : Fast :=
   (Fast.sendPing s.validVotes ((s.preCast nid).castVote nid s.proposal s.validVotes

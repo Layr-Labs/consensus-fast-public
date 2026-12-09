@@ -696,55 +696,34 @@ theorem troInstId_eq_ownId (r : TroId) (x : ℕ × ByteString) : troInstId r x =
   rfl
 
 /-- The owner of a tag, and the tag it frames. -/
-def tagOwner : ByteString → Option (Option TroId × ByteString)
-  | [] => none
-  | b :: t =>
-    if b = 254 then
-      match instPayload (b :: t) with
-      | some (r, t') => if instFrame r t' = b :: t then some (some r, t') else none
-      | none => none
-    else if b = 255 then
-      if protoFrame t = 255 :: t then some (none, t) else none
-    else some (none, b :: t)
+def tagOwner (p : ByteString) : Option (Option TroId × ByteString) :=
+  match protoPayload p with
+  | some t => if protoFrame t = p then some (none, t) else none
+  | none =>
+    match instPayload p with
+    | some (r, t') => if instFrame r t' = p then some (some r, t') else none
+    | none => none
 
 theorem tagOwner_ownerFrame (o : Option TroId) (t : ByteString) :
     tagOwner (ownerFrame o t) = some (o, t) := by
   cases o with
-  | none =>
-    cases t with
-    | nil => simp [ownerFrame, protoFrame, tagOwner]
-    | cons b r =>
-      simp only [ownerFrame, protoFrame]
-      split_ifs with h
-      · simp [tagOwner, protoFrame, h]
-      · have hb0 : b ≠ 254 := fun h0 => h (.inl h0)
-        have hb1 : b ≠ 255 := fun h1 => h (.inr h1)
-        simp [tagOwner, hb0, hb1]
-  | some r =>
-    have h := instPayload_instFrame r t
-    simp only [ownerFrame, instFrame] at h ⊢
-    simp [tagOwner, instFrame, h]
+  | none => simp [ownerFrame, tagOwner, protoPayload_protoFrame]
+  | some r => simp [ownerFrame, tagOwner, protoPayload_instFrame, instPayload_instFrame]
 
 theorem ownerFrame_of_tagOwner {tag : ByteString} {o : Option TroId} {t : ByteString}
     (h : tagOwner tag = some (o, t)) : tag = ownerFrame o t := by
-  match tag with
-  | [] => simp [tagOwner] at h
-  | b :: rest =>
-    simp only [tagOwner] at h
-    split_ifs at h with hb0 hb1 he
-    · split at h
-      · split_ifs at h with he'
-        simp only [Option.some.injEq, Prod.mk.injEq] at h
-        obtain ⟨rfl, rfl⟩ := h
-        exact he'.symm
-      · cases h
-    · simp only [Option.some.injEq, Prod.mk.injEq] at h
+  unfold tagOwner at h
+  split at h
+  · split_ifs at h with he
+    simp only [Option.some.injEq, Prod.mk.injEq] at h
+    obtain ⟨rfl, rfl⟩ := h
+    exact he.symm
+  · split at h
+    · split_ifs at h with he
+      simp only [Option.some.injEq, Prod.mk.injEq] at h
       obtain ⟨rfl, rfl⟩ := h
-      rw [hb1]
       exact he.symm
-    · simp only [Option.some.injEq, Prod.mk.injEq] at h
-      obtain ⟨rfl, rfl⟩ := h
-      simp [ownerFrame, protoFrame, hb0, hb1]
+    · cases h
 
 theorem ownerFrame_inj {o o' : Option TroId} {t t' : ByteString}
     (h : ownerFrame o t = ownerFrame o' t') : o = o' ∧ t = t' := by
