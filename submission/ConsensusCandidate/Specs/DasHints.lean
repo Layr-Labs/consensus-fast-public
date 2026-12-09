@@ -15,6 +15,7 @@ variable [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee]
 
 /-- The fields that handling early candidate values keeps, and the lists that it extends. -/
 structure Fast.HintKeep (F F' : Fast) : Prop where
+  paceTicks : F'.paceTicks = F.paceTicks
   voteTicks : F'.voteTicks = F.voteTicks
   rowResent : F'.rowResent = F.rowResent
   inMsgs : F'.inMsgs = F.inMsgs
@@ -48,7 +49,7 @@ structure Fast.HintKeep (F F' : Fast) : Prop where
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 theorem Fast.HintKeep.refl (F : Fast) : Fast.HintKeep F F :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
     List.Subset.refl _, fun _ h => .inl h, List.Subset.refl _, List.Subset.refl _,
     List.Subset.refl _, List.Subset.refl _, List.Subset.refl _, List.Subset.refl _,
     List.Subset.refl _⟩
@@ -56,7 +57,7 @@ theorem Fast.HintKeep.refl (F : Fast) : Fast.HintKeep F F :=
 omit [ConsensusParticipant] [ConsensusCommittee] in
 theorem Fast.HintKeep.trans {F G H : Fast} (a : Fast.HintKeep F G) (b : Fast.HintKeep G H) :
     Fast.HintKeep F H :=
-  ⟨b.voteTicks.trans a.voteTicks, b.rowResent.trans a.rowResent, b.inMsgs.trans a.inMsgs,
+  ⟨b.paceTicks.trans a.paceTicks, b.voteTicks.trans a.voteTicks, b.rowResent.trans a.rowResent, b.inMsgs.trans a.inMsgs,
     b.inSent.trans a.inSent, b.pingSent.trans a.pingSent, b.pingMsgs.trans a.pingMsgs,
     b.vote.trans a.vote, b.voteOwnMsgs.trans a.voteOwnMsgs, b.lock.trans a.lock,
     b.bootTicks.trans a.bootTicks, b.hintOut.trans a.hintOut, b.hintSeen.trans a.hintSeen,
@@ -113,7 +114,7 @@ theorem Fast.recvVote_keep (src : ℕ) (o : Option ConsensusVal) (F : Fast) :
   unfold Fast.recvVote
   split_ifs
   · exact ⟨.refl _, rfl, rfl, rfl, rfl, fun _ h => .inl h⟩
-  · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+  · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
       rfl, rfl, List.Subset.refl _, fun _ h => .inl h, List.subset_append_left _ _,
       List.Subset.refl _, List.Subset.refl _, List.Subset.refl _, List.Subset.refl _,
       List.Subset.refl _, List.Subset.refl _⟩,
@@ -168,7 +169,7 @@ theorem Fast.resolveHintRow_spec (src : ℕ) (F : Fast) :
                 e ∈ F.grp.rowMsgs ∨ Fast.HintRowOf src F e := by
           intro b hb
           have hR := Group.recvRow_spec src (m.2.1, b) F.grp
-          refine ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+          refine ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
             hR.1, hR.2.1, hR.2.2.1, hR.2.2.2.1, hR.2.2.2.2.1, hR.2.2.2.2.2.1, hR.2.2.2.2.2.2.1,
             hR.2.2.2.2.2.2.2.1, List.Subset.refl _, hR.2.2.2.2.2.2.2.2.1, List.Subset.refl _,
             List.Subset.refl _, List.Subset.refl _, List.Subset.refl _, List.Subset.refl _⟩,
@@ -195,7 +196,7 @@ theorem Fast.resolveHintRow_spec (src : ℕ) (F : Fast) :
                 e ∈ F.grp.rowMsgs ∨ Fast.HintRowOf src F e := by
           intro b hb
           have hR := Group.recvRow_spec src (m.2.1, b) F.grp
-          refine ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+          refine ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
             hR.1, hR.2.1, hR.2.2.1, hR.2.2.2.1, hR.2.2.2.2.1, hR.2.2.2.2.2.1, hR.2.2.2.2.2.2.1,
             hR.2.2.2.2.2.2.2.1, List.Subset.refl _, hR.2.2.2.2.2.2.2.2.1, List.Subset.refl _,
             List.Subset.refl _, List.Subset.refl _, List.Subset.refl _, List.Subset.refl _⟩,
@@ -239,7 +240,7 @@ private theorem Fast.addHintFinal_keep (src : ℕ) (L : List ConsensusVal) (F : 
   unfold Fast.addHintFinal
   split_ifs
   · exact ⟨.refl _, rfl, rfl, rfl, fun _ h => .inl h⟩
-  · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+  · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
       rfl, rfl, List.Subset.refl _, fun _ h => .inl h, List.Subset.refl _, List.Subset.refl _,
       List.Subset.refl _, List.subset_append_left _ _, List.Subset.refl _, List.Subset.refl _,
       List.Subset.refl _⟩,
@@ -271,13 +272,13 @@ theorem Fast.recvHint_spec (src : ℕ) (isFinal : Bool) (off : ℕ) (vals : List
     dsimp only [F0]
     split_ifs with h0 h1 h2
     · exact ⟨.refl _, rfl, rfl, rfl, rfl, rfl, fun _ => (inNats_iff _ _).1 h1, fun h => by omega⟩
-    · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
         rfl, rfl, List.Subset.refl _, fun _ h => .inl h, List.Subset.refl _, List.Subset.refl _,
         List.Subset.refl _, List.Subset.refl _, List.subset_append_left _ _, List.Subset.refl _,
         List.Subset.refl _⟩, rfl, rfl, rfl, rfl, rfl,
         fun _ => List.mem_append_right _ (List.mem_singleton_self _), fun h => by omega⟩
     · exact ⟨.refl _, rfl, rfl, rfl, rfl, rfl, fun h => absurd h h0, fun _ => (inNats_iff _ _).1 h2⟩
-    · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+    · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
         rfl, rfl, List.Subset.refl _, fun _ h => .inl h, List.Subset.refl _, List.Subset.refl _,
         List.Subset.refl _, List.Subset.refl _, List.Subset.refl _, List.subset_append_left _ _,
         List.Subset.refl _⟩, rfl, rfl, rfl, rfl, rfl,
@@ -291,7 +292,7 @@ theorem Fast.recvHint_spec (src : ℕ) (isFinal : Bool) (off : ℕ) (vals : List
   | some L =>
     dsimp only
     have hA : Fast.HintKeep F0 (F0.addHint src (L ++ vals)) :=
-      ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+      ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
         rfl, rfl, List.Subset.refl _, fun _ h => .inl h, List.Subset.refl _, List.Subset.refl _,
         List.subset_append_left _ _, List.Subset.refl _, List.Subset.refl _, List.Subset.refl _,
         List.Subset.refl _⟩
@@ -345,7 +346,7 @@ theorem Fast.noteHintRow_spec (src : ℕ) (b : List ℕ × Option ℕ × RowBody
   unfold Fast.noteHintRow
   split_ifs
   · exact ⟨.refl _, rfl, rfl, rfl, rfl, fun _ h => .inl h⟩
-  · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
+  · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
       rfl, rfl, List.Subset.refl _, fun _ h => .inl h, List.Subset.refl _, List.Subset.refl _,
       List.Subset.refl _, List.Subset.refl _, List.Subset.refl _, List.Subset.refl _,
       List.subset_append_left _ _⟩,
@@ -475,7 +476,7 @@ theorem Fast.castRow_spec (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) :
         (∃ L, F.rowResent = false ∧ r.2 = RowBody.full L ∧ nid ∈ rowFull r.1 ∧
           nodesOfMask (maskOfNodes r.1) = r.1 ∧ F.hintOut ≠ [] ∧
           let late := L.filter fun w => !isValid F.hintOut w
-          let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.head? == some nid)
+          let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.getLast? == some nid)
           (F.castRow nid r dflt).1.grp.row = some (r.1, RowBody.full (F.hintOut ++ late)) ∧
           (F.castRow nid r dflt).2 = [encodeHintRow r.1 F.hintOut.length isFinal (.full late)]) ∨
         (∃ P, F.rowResent = false ∧ r.2 = RowBody.pref P ∧ nid ∈ rowKeep r.1 ∧ nid ∉ rowFull r.1 ∧
@@ -548,7 +549,7 @@ theorem Fast.mem_castRow {nid : ℕ} {r : Row} {dflt : ByteString} {F : Fast} {p
     exact .inl ⟨hr, List.mem_singleton.1 h⟩
   · rw [hm] at h
     refine .inr ⟨.full (L.filter fun w => !isValid F.hintOut w),
-      F.hintFinalSent && (!(L.filter fun w => !isValid F.hintOut w).isEmpty || r.1.head? == some nid),
+      F.hintFinalSent && (!(L.filter fun w => !isValid F.hintOut w).isEmpty || r.1.getLast? == some nid),
       hmk, hne, ?_, hr, List.mem_singleton.1 h⟩
     intro hf
     simp only [Bool.and_eq_true] at hf
@@ -564,7 +565,7 @@ theorem Fast.castRow_new {nid : ℕ} {r : Row} {dflt : ByteString} {F : Fast} {b
     (b = r ∧ (F.castRow nid r dflt).2 = [dflt]) ∨
       (∃ L, F.rowResent = false ∧ r.2 = RowBody.full L ∧ nodesOfMask (maskOfNodes r.1) = r.1 ∧
         let late := L.filter fun w => !isValid F.hintOut w
-        let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.head? == some nid)
+        let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.getLast? == some nid)
         b = (r.1, RowBody.full (F.hintOut ++ late)) ∧
         (F.castRow nid r dflt).2 = [encodeHintRow r.1 F.hintOut.length isFinal (.full late)]) ∨
       (∃ P, F.rowResent = false ∧ r.2 = RowBody.pref P ∧ nodesOfMask (maskOfNodes r.1) = r.1 ∧
@@ -704,8 +705,8 @@ theorem Fast.hintStep_spec (nid : ℕ) (proposal : Option ConsensusVal) (votes :
     refine .inr ⟨true, _, hv, hnf, ?_, ?_, rfl, rfl, rfl, rfl⟩
     · exact fun x hx => List.take_subset _ _ (hintCands_subset _ _ hx)
     · intro hne
-      simp only [hne, List.isEmpty_nil, Bool.not_true, Bool.false_or, Bool.not_eq_true',
-        List.isEmpty_eq_false_iff] at h3
+      simp only [hne, List.isEmpty_nil, Bool.not_true, Bool.and_false, Bool.or_false,
+        Bool.not_eq_true', List.isEmpty_eq_false_iff] at h3
       exact h3
   · exact .inl ⟨rfl, rfl⟩
   · have hv : F.vote = none := by
@@ -742,8 +743,8 @@ theorem Fast.hintStep_spec (nid : ℕ) (proposal : Option ConsensusVal) (votes :
     · intro x hx
       exact List.take_subset _ _ (hintCands_subset _ _ (mem_sortByHead16_hints (List.take_subset _ _ hx)))
     · intro hne
-      simp only [hne, List.isEmpty_nil, Bool.not_true, Bool.false_or, Bool.not_eq_true',
-        List.isEmpty_eq_false_iff] at h3
+      simp only [hne, List.isEmpty_nil, Bool.not_true, Bool.and_false, Bool.or_false,
+        Bool.not_eq_true', List.isEmpty_eq_false_iff] at h3
       exact h3
   · exact .inl ⟨rfl, rfl⟩
   · have hv : F.vote = none := by
