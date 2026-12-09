@@ -2416,6 +2416,15 @@ def Fast.earlyVote (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : Boo
         else false
   else false
 
+/-- A weak quorum has advertised validated inputs and an authenticated advertisement
+already names the least value in the entire local validation set. Any additional
+advertisement drawn from that set leaves the least value unchanged. -/
+def validatedMinimumAdvertised (c : List (ℕ × ConsensusVal)) (votes : List ConsensusVal) : Bool :=
+  isWeakQuorumB (c.map Prod.fst) &&
+    match minVal votes with
+    | some v => isValid (c.map Prod.snd) v
+    | none => false
+
 /-- Cast the vote: for the smallest input once the inputs of all participants are there and valid
 (or an order-certified early-vote set is known); a row if the node has the valid inputs of a quorum
 and either its ping or early-candidate self-delivery has come back, an input of every participant is
@@ -2429,7 +2438,7 @@ def Fast.castVote (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
   | none =>
     let c := F.validInputs votes
     if tro then ({ F with vote := some none }, [encodeVote none])
-    else if decide (c.length = participants.length) || F.earlyVote nid c then
+    else if decide (c.length = participants.length) || F.earlyVote nid c || validatedMinimumAdvertised c votes then
       match minVal (c.map Prod.snd) with
       | some v =>
         let ownMatch :=
