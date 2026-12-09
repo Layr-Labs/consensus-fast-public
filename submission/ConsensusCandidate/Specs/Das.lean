@@ -319,8 +319,10 @@ structure Fast where
   voteMsgs : List (ℕ × Option ConsensusVal)
   grp : Group
   lock : Lock
-  bootReadySent : Bool
-  bootReadyMsgs : List ℕ
+  bootTicks : ℕ
+
+/-- Local-step delay after the report gate before starting the fallback RBC/TRO rounds. -/
+def bootDelay : ℕ := 40
 
 /-- Port of `das_node_state`. -/
 structure Node where
@@ -367,7 +369,7 @@ namespace Node
 
 /-- Port of `das_node_init_state`. -/
 def init : Node := ⟨[], none, ∅, ∅, ∅, ∅, 0, 0, [], false, ⟨[], false, false, [], none, [],
-  ⟨none, [], none, []⟩, ⟨none, [], none, [], none⟩, false, []⟩⟩
+  ⟨none, [], none, []⟩, ⟨none, [], none, [], none⟩, 0⟩⟩
 
 /-- The decision of round `r`. -/
 def decision (s : Node) (r : ℕ) : Decision := (s.decisions.lookup r).getD .undecided
@@ -1264,12 +1266,14 @@ def Node.recvRbcOutput (i : RbcId) (p : ByteString) (s : Node) : Node :=
   | _, _ => s
 
 /-- The payload of the message `<Activated, r>`. -/
-def encodeActivated (r : ℕ) : ByteString := encodeNat r
+def encodeActivated (r : ℕ) : ByteString := 0 :: encodeNat r
 
 /-- Parse the payload of a message `<Activated, r>`. -/
-def decodeActivated (p : ByteString) : Option ℕ :=
-  match decodeNat p with
-  | some (r, []) => some r
+def decodeActivated : ByteString → Option ℕ
+  | 0 :: p =>
+    match decodeNat p with
+    | some (r, []) => some r
+    | _ => none
   | _ => none
 
 omit [ConsensusInputConfig] [ConsensusValSerial] in
@@ -1279,23 +1283,23 @@ theorem decodeActivated_encodeActivated (r : ℕ) : decodeActivated (encodeActiv
   simp [decodeActivated, encodeActivated, this]
 
 /-- The payload carrying the sender's input. -/
-def encodeInput (v : ConsensusVal) : ByteString := 0 :: 1 :: ConsensusValSerial.encode v
+def encodeInput (v : ConsensusVal) : ByteString := 2 :: ConsensusValSerial.encode v
 
 /-- The payload of a ping. A node sends one to learn when it has handled what had arrived before. -/
-def encodePing : ByteString := [0, 2]
+def encodePing : ByteString := [3]
 
 /-- The payload carrying the vote `o`. -/
 def encodeVote : Option ConsensusVal → ByteString
-  | none => [0, 3]
-  | some v => 0 :: 4 :: ConsensusValSerial.encode v
+  | none => [4]
+  | some v => 5 :: ConsensusValSerial.encode v
 
 /-- The payload carrying the candidate `v`. -/
-def encodeCand (v : ConsensusVal) : ByteString := 0 :: 5 :: ConsensusValSerial.encode v
+def encodeCand (v : ConsensusVal) : ByteString := 6 :: ConsensusValSerial.encode v
 
 /-- The payload carrying the mark `o`. -/
 def encodeMark : Option ConsensusVal → ByteString
-  | none => [0, 6]
-  | some v => 0 :: 7 :: ConsensusValSerial.encode v
+  | none => [7]
+  | some v => 8 :: ConsensusValSerial.encode v
 
 /-- The numbers `l`, one after the other. -/
 def encodeNats (l : List ℕ) : ByteString := l.flatMap encodeNat
@@ -1306,16 +1310,41 @@ def decodeNats : ℕ → ByteString → Option (List ℕ × ByteString)
   | k + 1, p =>
     (decodeNat p).bind fun m => (decodeNats k m.2).map fun l => (m.1 :: l.1, l.2)
 
-/-- The encoding of a commit. -/
+/-- Bitmask representation of a list of node identifiers. -/
+def maskOfNodes : List ℕ → ℕ
+  | [] => 0
+  | j :: js => (1 <<< j) ||| maskOfNodes js
+
+/-- Decode the node identifiers set in bitmask `m`, starting from index `i`. -/
+def nodesOfMaskAux (i : ℕ) : ℕ → List ℕ
+  | 0 => []
+  | m + 1 =>
+    let rest := nodesOfMaskAux (i + 1) ((m + 1) / 2)
+    if (m + 1) % 2 = 1 then i :: rest else rest
+  termination_by m => m
+
+/-- Decode a bitmask into a strictly increasing list of node identifiers. -/
+def nodesOfMask (m : ℕ) : List ℕ := nodesOfMaskAux 0 m
+
+/-- The encoding of a commit, using a compact bitmask when `b.1` is canonical. -/
 def encodeBallot (b : Ballot) : ByteString :=
-  encodeNat b.1.length ++ (encodeNats b.1 ++ ConsensusValSerial.encode b.2)
+  if nodesOfMask (maskOfNodes b.1) == b.1 then
+    11 :: (encodeNat (maskOfNodes b.1) ++ ConsensusValSerial.encode b.2)
+  else 13 :: (encodeNat b.1.length ++ (encodeNats b.1 ++ ConsensusValSerial.encode b.2))
 
 /-- Parse a commit of at most `n` nodes. -/
-def decodeBallot (n : ℕ) (p : ByteString) : Option Ballot :=
-  (decodeNat p).bind fun m =>
-    if m.1 ≤ n then
-      (decodeNats m.1 m.2).bind fun l => (ConsensusValSerial.decode l.2).map fun v => (l.1, v)
-    else none
+def decodeBallot (n : ℕ) : ByteString → Option Ballot
+  | 11 :: p =>
+    (decodeNat p).bind fun m =>
+      if (nodesOfMask m.1).length ≤ n then
+        (ConsensusValSerial.decode m.2).map fun v => (nodesOfMask m.1, v)
+      else none
+  | 13 :: p =>
+    (decodeNat p).bind fun m =>
+      if m.1 ≤ n then
+        (decodeNats m.1 m.2).bind fun l => (ConsensusValSerial.decode l.2).map fun v => (l.1, v)
+      else none
+  | _ => none
 
 /-- The values `l`, each after the length of its encoding. -/
 def encodeVals (l : List ConsensusVal) : ByteString :=
@@ -1359,25 +1388,34 @@ def decodeRowValues (budget : ℕ) (bytes : ByteString) : Option (List Consensus
         else none
     else none
 
-/-- The encoding of a row. -/
+/-- The encoding of a row, using a compact bitmask when `b.1` is canonical. -/
 def encodeRow (b : Row) : ByteString :=
-  encodeNat b.1.length ++ (encodeNats b.1 ++ encodeRowValues b.2)
+  if nodesOfMask (maskOfNodes b.1) == b.1 then
+    9 :: (encodeNat (maskOfNodes b.1) ++ encodeRowValues b.2)
+  else 12 :: (encodeNat b.1.length ++ (encodeNats b.1 ++ encodeRowValues b.2))
 
 /-- Parse a row of at most `n` nodes. -/
-def decodeRow (n : ℕ) (p : ByteString) : Option Row :=
-  (decodeNat p).bind fun m =>
-    if m.1 ≤ n then
-      (decodeNats m.1 m.2).bind fun l =>
-        (decodeRowValues p.length l.2).map fun v => (l.1, v)
-    else none
+def decodeRow (n : ℕ) : ByteString → Option Row
+  | 9 :: p =>
+    (decodeNat p).bind fun m =>
+      if (nodesOfMask m.1).length ≤ n then
+        (decodeRowValues p.length m.2).map fun v => (nodesOfMask m.1, v)
+      else none
+  | 12 :: p =>
+    (decodeNat p).bind fun m =>
+      if m.1 ≤ n then
+        (decodeNats m.1 m.2).bind fun l =>
+          (decodeRowValues p.length l.2).map fun v => (l.1, v)
+      else none
+  | _ => none
 
 /-- The payload casting the row `b`. -/
-def encodeCast (b : Row) : ByteString := 0 :: 8 :: encodeRow b
+def encodeCast (b : Row) : ByteString := encodeRow b
 
 /-- The payload carrying the state `o`. -/
 def encodeState : Option Ballot → ByteString
-  | none => [0, 9]
-  | some b => 0 :: 10 :: encodeBallot b
+  | none => [10]
+  | some b => encodeBallot b
 
 /-- Record the row of `src`, unless one is recorded already. -/
 def Group.recvRow (src : ℕ) (b : Row) (G : Group) : Group :=
@@ -1398,20 +1436,19 @@ def Lock.recvMark (src : ℕ) (o : Option ConsensusVal) (L : Lock) : Lock :=
 /-- Handle the messages of the lock. -/
 def Lock.recv (n src : ℕ) (p : ByteString) (L : Lock) : Lock :=
   match p with
-  | 0 :: 5 :: q =>
+  | 6 :: q =>
     match ConsensusValSerial.decode q with
     | some v => L.recvCand src v
     | none => L
-  | [0, 6] => L.recvMark src none
-  | 0 :: 7 :: q =>
+  | [7] => L.recvMark src none
+  | 8 :: q =>
     match ConsensusValSerial.decode q with
     | some v => L.recvMark src (some v)
     | none => L
-  | 0 :: 10 :: q =>
-    match decodeBallot n q with
+  | _ =>
+    match decodeBallot n p with
     | some b => L.recvCand src b.2
     | none => L
-  | _ => L
 
 /-- Record the input of `src`, unless one is recorded already. -/
 def Fast.recvInput (src : ℕ) (v : ConsensusVal) (F : Fast) : Fast :=
@@ -1424,28 +1461,24 @@ def Fast.recvVote (src : ℕ) (o : Option ConsensusVal) (F : Fast) : Fast :=
 /-- Handle the messages of the fast choice, among `n` nodes. -/
 def Fast.recv (n src : ℕ) (p : ByteString) (F : Fast) : Fast :=
   match p with
-  | 0 :: 1 :: q =>
+  | 2 :: q =>
     match ConsensusValSerial.decode q with
     | some v => F.recvInput src v
     | none => F
-  | [0, 2] => { F with pingMsgs := src :: F.pingMsgs }
-  | [0, 11] =>
-    if inNats src F.bootReadyMsgs then F else { F with bootReadyMsgs := src :: F.bootReadyMsgs }
-  | [0, 3] => F.recvVote src none
-  | 0 :: 4 :: q =>
+  | [3] => { F with pingMsgs := src :: F.pingMsgs }
+  | [4] => F.recvVote src none
+  | 5 :: q =>
     match ConsensusValSerial.decode q with
     | some v => F.recvVote src (some v)
     | none => F
-  | 0 :: 8 :: q =>
-    match decodeRow n q with
+  | [10] => { F with grp := F.grp.recvState src none }
+  | _ =>
+    match decodeRow n p with
     | some b => { F.recvVote src none with grp := F.grp.recvRow src b }
-    | none => F
-  | [0, 9] => { F with grp := F.grp.recvState src none }
-  | 0 :: 10 :: q =>
-    match decodeBallot n q with
-    | some b => { F with grp := F.grp.recvState src (some b), lock := F.lock.recvCand src b.2 }
-    | none => F
-  | _ => { F with lock := F.lock.recv n src p }
+    | none =>
+      match decodeBallot n p with
+      | some b => { F with grp := F.grp.recvState src (some b), lock := F.lock.recvCand src b.2 }
+      | none => { F with lock := F.lock.recv n src p }
 
 /-- `a` is before `b` in the order of the encodings. -/
 def lexLt : ByteString → ByteString → Bool
@@ -1674,9 +1707,11 @@ def Fast.sendInput (proposal : Option ConsensusVal) (F : Fast) : Fast × List By
   | false, some v => ({ F with inSent := true }, [encodeInput v])
   | _, _ => (F, [])
 
-/-- The ping of the node, sent once it has two valid inputs or those of a quorum. -/
+/-- The ping of the node, sent early once enough valid votes have been processed, or once it has two
+valid inputs or those of a quorum. -/
 def Fast.sendPing (votes : List ConsensusVal) (F : Fast) : Fast × List ByteString :=
-  if !F.pingSent && (decide (2 ≤ (F.validInputs votes).length) || F.ready votes) then
+  if !F.pingSent && (decide (2 * participants.length ≤ votes.length) ||
+      decide (2 ≤ (F.validInputs votes).length) || F.ready votes) then
     ({ F with pingSent := true }, [encodePing])
   else (F, [])
 
@@ -1720,17 +1755,15 @@ def Node.fastSend (nid : ℕ) (s : Node) : Node × List ByteString :=
   let p4 := p3.1.lock.send (Node.candInput { s with fast := p3.1 }) tro
   let lockPackets := p4.2.filter fun q => !Lock.carriedCandidate s.fast.grp.state.isNone p0.1.grp.state q
   let boot := p3.1.vote.isSome && isQuorumB (p3.1.voters fun _ => true)
-  let notice :=
-    if boot && !p3.1.bootReadySent && !p0.1.grp.state.isSome then [[0, 11]] else []
-  ({ s with fast := { p3.1 with lock := p4.1, bootReadySent := p3.1.bootReadySent || boot } },
-    p0.2 ++ p1.2 ++ p2.2 ++ p3.2 ++ lockPackets ++ notice)
+  let ticks := if boot && decide (p3.1.bootTicks < bootDelay) then p3.1.bootTicks + 1 else p3.1.bootTicks
+  ({ s with fast := { p3.1 with lock := p4.1, bootTicks := ticks } },
+    p0.2 ++ p1.2 ++ p2.2 ++ p3.2 ++ lockPackets)
 
-/-- Service the activated rounds once the node has voted and has the votes of a quorum. Both need only the
-fast choice, independently of RBC and TRO. -/
+/-- Service the activated rounds once the node has voted, has the votes of a quorum, and has waited
+`bootDelay` send steps so the fast path can finish without contention. -/
 def Node.rounds (s : Node) : List ℕ :=
-  let ready := participants.filter fun n =>
-    inNats n s.fast.bootReadyMsgs || s.fast.grp.stateMsgs.any fun m => decide (m.1 = n)
-  if s.fast.vote.isSome && isQuorumB (s.fast.voters fun _ => true) && isQuorumB ready then
+  if s.fast.vote.isSome && isQuorumB (s.fast.voters fun _ => true) &&
+      decide (bootDelay ≤ s.fast.bootTicks) then
     List.range (s.actRound + 1)
   else []
 
