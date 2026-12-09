@@ -1804,6 +1804,40 @@ def Fast.sendInput (proposal : Option ConsensusVal) (F : Fast) : Fast × List By
   | false, some v => ({ F with inSent := true }, [encodeInput v])
   | _, _ => (F, [])
 
+/-- Advertise the application proposal once locally validated. A multi-member committee may begin
+with the oldest locally validated value while the application proposal is awaiting validation. -/
+def Node.advertisement (s : Node) : Option ConsensusVal :=
+  s.proposal.bind fun v =>
+    if v ∈ s.validVotes then some v
+    else if 1 < participants.length then s.validVotes.getLast? else none
+
+/-- A wire input was locally validated, and only a multi-member committee permits an advertisement
+different from the application proposal. -/
+def Node.AdvertisementOrigin (s : Node) (v : ConsensusVal) : Prop :=
+  v ∈ s.validVotes ∧ (s.proposal = some v ∨ 1 < participants.length)
+
+omit [ConsensusValSerial] [Byzantine.ConsensusCommittee] in
+theorem Node.advertisement_origin {s : Node} {v : ConsensusVal}
+    (h : s.advertisement = some v) : s.AdvertisementOrigin v := by
+  unfold Node.advertisement at h
+  rcases hp : s.proposal with _ | p
+  · simp [hp] at h
+  · simp only [hp, Option.bind_some] at h
+    by_cases hv : p ∈ s.validVotes
+    · rw [if_pos hv] at h
+      have hvalue := Option.some.inj h
+      subst v
+      exact ⟨hv, .inl hp⟩
+    · by_cases hm : 1 < participants.length
+      · rw [if_neg hv, if_pos hm] at h
+        exact ⟨List.mem_of_getLast? h, .inr hm⟩
+      · simp [hv, hm] at h
+
+omit [ConsensusValSerial] [Byzantine.ConsensusCommittee] in
+theorem Node.advertisement_exists {s : Node} {p : ConsensusVal}
+    (hp : s.proposal = some p) (hv : p ∈ s.validVotes) : s.advertisement ≠ none := by
+  simp [Node.advertisement, hp, hv]
+
 /-- The ping of the node, sent early once enough valid votes have been processed, or once it has two
 valid inputs or those of a quorum. -/
 def Fast.sendPing (votes : List ConsensusVal) (F : Fast) : Fast × List ByteString :=
@@ -1847,7 +1881,7 @@ messages. -/
 def Node.fastSend (nid : ℕ) (s : Node) : Node × List ByteString :=
   let tro := (s.troOutputs.lookup 0).isSome
   let p0 := s.fast.fix nid tro
-  let p1 := p0.1.sendInput s.proposal
+  let p1 := p0.1.sendInput s.advertisement
   let p2 := p1.1.castVote nid s.validVotes tro
   let p3 := p2.1.sendPing s.validVotes
   let p4 := p3.1.lock.send (Node.candInput { s with fast := p3.1 }) tro

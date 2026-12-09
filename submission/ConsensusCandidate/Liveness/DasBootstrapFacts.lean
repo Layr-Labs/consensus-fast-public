@@ -83,29 +83,29 @@ theorem handleMsg_votePayload (s : Node) (src : ℕ) {p : ByteString} (hp : Vote
   · exact (handleMsg_vote_rec src s).1 o
   · exact (handleMsg_vote_rec src s).2 b hb
 
-/-- A node with a proposal sends its input on its next fast send. -/
-theorem fastSend_inSent (nid : ℕ) (s : Node) (hp : s.proposal ≠ none) :
+/-- A node with a validated advertisement sends it on its next fast send. -/
+theorem fastSend_inSent (nid : ℕ) (s : Node) (hp : s.advertisement ≠ none) :
     (s.fastSend nid).1.fast.inSent = true := by
   obtain ⟨v, hv⟩ := Option.ne_none_iff_exists'.1 hp
   rw [(fastSend_sent nid s).1]
   cases h : (s.fixed nid).inSent <;> simp [Fast.sendInput, preCast, h, hv]
 
-/-- An input flag that becomes true is justified by an emitted proposal input. -/
+/-- An input flag that becomes true is justified by an emitted advertisement. -/
 theorem fastSend_input_new (nid : ℕ) (s : Node)
     (hnew : (s.fastSend nid).1.fast.inSent = true) (hold : s.fast.inSent = false) :
-    ∃ v, s.proposal = some v ∧ encodeInput v ∈ (s.fastSend nid).2 := by
+    ∃ v, encodeInput v ∈ (s.fastSend nid).2 := by
   have h' : (s.fixed nid).inSent = false := by
     unfold fixed
     rw [Fast.fix_fields]
     exact hold
-  cases hp : s.proposal with
+  cases hp : s.advertisement with
   | none =>
     rw [(fastSend_sent nid s).1] at hnew
     simp [Fast.sendInput, preCast, h', hp] at hnew
   | some v =>
-    refine ⟨v, rfl, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+    refine ⟨v, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
       (List.mem_append_right _ ?_)))⟩
-    change _ ∈ ((s.fixed nid).sendInput s.proposal).2
+    change _ ∈ ((s.fixed nid).sendInput s.advertisement).2
     simp [Fast.sendInput, h', hp]
 
 /-- A cast vote remains present after a fast send. -/
