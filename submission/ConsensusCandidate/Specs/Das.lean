@@ -1363,7 +1363,7 @@ def Lock.recvMark (src : ℕ) (o : Option ConsensusVal) (L : Lock) : Lock :=
   if inNats src (L.markMsgs.map Prod.fst) then L else { L with markMsgs := L.markMsgs ++ [(src, o)] }
 
 /-- Handle the messages of the lock. -/
-def Lock.recv (src : ℕ) (p : ByteString) (L : Lock) : Lock :=
+def Lock.recv (n src : ℕ) (p : ByteString) (L : Lock) : Lock :=
   match p with
   | 0 :: 5 :: q =>
     match ConsensusValSerial.decode q with
@@ -1373,6 +1373,10 @@ def Lock.recv (src : ℕ) (p : ByteString) (L : Lock) : Lock :=
   | 0 :: 7 :: q =>
     match ConsensusValSerial.decode q with
     | some v => L.recvMark src (some v)
+    | none => L
+  | 0 :: 10 :: q =>
+    match decodeBallot n q with
+    | some b => L.recvCand src b.2
     | none => L
   | _ => L
 
@@ -1404,9 +1408,9 @@ def Fast.recv (n src : ℕ) (p : ByteString) (F : Fast) : Fast :=
   | [0, 9] => { F with grp := F.grp.recvState src none }
   | 0 :: 10 :: q =>
     match decodeBallot n q with
-    | some b => { F with grp := F.grp.recvState src (some b) }
+    | some b => { F with grp := F.grp.recvState src (some b), lock := F.lock.recvCand src b.2 }
     | none => F
-  | _ => { F with lock := F.lock.recv src p }
+  | _ => { F with lock := F.lock.recv n src p }
 
 /-- `a` is before `b` in the order of the encodings. -/
 def lexLt : ByteString → ByteString → Bool
@@ -1664,6 +1668,12 @@ def Node.candInput (s : Node) : Option ConsensusVal :=
         else none
     else none
 
+/-- A new positive commit already carries its sender's candidate. -/
+def Lock.carriedCandidate (fresh : Bool) (o : Option (Option Ballot)) (q : ByteString) : Bool :=
+  match fresh, o with
+  | true, some (some b) => q == encodeCand b.2
+  | _, _ => false
+
 /-- The step of the fast choice at a send: fix the state of the group decision and send the new
 messages. -/
 def Node.fastSend (nid : ℕ) (s : Node) : Node × List ByteString :=
@@ -1673,7 +1683,8 @@ def Node.fastSend (nid : ℕ) (s : Node) : Node × List ByteString :=
   let p2 := p1.1.castVote nid s.validVotes tro
   let p3 := p2.1.sendPing s.validVotes
   let p4 := p3.1.lock.send (Node.candInput { s with fast := p3.1 }) tro
-  ({ s with fast := { p3.1 with lock := p4.1 } }, p0.2 ++ p1.2 ++ p2.2 ++ p3.2 ++ p4.2)
+  let lockPackets := p4.2.filter fun q => !Lock.carriedCandidate s.fast.grp.state.isNone p0.1.grp.state q
+  ({ s with fast := { p3.1 with lock := p4.1 } }, p0.2 ++ p1.2 ++ p2.2 ++ p3.2 ++ lockPackets)
 
 /-- Service the activated rounds once the node has voted and has the votes of a quorum. Both need only the
 fast choice, independently of RBC and TRO. -/

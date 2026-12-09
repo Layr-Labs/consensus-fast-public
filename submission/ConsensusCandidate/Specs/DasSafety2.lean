@@ -446,6 +446,61 @@ def Node.CandFrom (v : ConsensusVal) (s : Node) : Prop :=
     ((∀ c : Ballot, IsQuorum c.1 → s.fast.grp.Dead c) ∧
       (s.fast.vote = some (some v) ∨ (s.fast.vote = some none ∧ s.troInput 0 = some v)))
 
+/-- A candidate is still unset before the group state is fixed, and a committed node's candidate
+is the committed value. -/
+def Fast.CommitCandidate (F : Fast) : Prop :=
+  match F.grp.state with
+  | none => F.lock.cand = none
+  | some none => True
+  | some (some b) => F.lock.cand = some b.2
+
+omit [ConsensusAssump] in
+theorem commitCandidate_of_valid {st : (impl f).State} (hv : (impl f).sem.ValidState st) (n : ℕ) :
+    ((impl f).node st n).fast.CommitCandidate := by
+  induction hv with
+  | init => rfl
+  | @step st st' hv0 hstep ih =>
+    rcases step_fast hstep n with e | ⟨-, e | ⟨msg, -, e⟩⟩
+    · rwa [e]
+    · rw [e]
+      let s := (impl f).node st n
+      change (s.fastSend n).1.fast.CommitCandidate
+      change s.fast.CommitCandidate at ih
+      have hm (o : Option Ballot) (h : s.fast.grp.state = some o) :
+          (s.fastSend n).1.fast.grp.state = some o := by
+        rw [(Node.fastSend_fast n s).2.2.2.2]
+        exact Fast.fix_mono h
+      unfold Fast.CommitCandidate
+      cases hs : s.fast.grp.state with
+      | some o =>
+        rw [hm o hs]
+        cases o with
+        | none => trivial
+        | some b =>
+          unfold Fast.CommitCandidate at ih
+          rw [hs] at ih
+          exact ((Node.fastSend_lock n s).1 ▸ Lock.send_cand_mono ih)
+      | none =>
+        unfold Fast.CommitCandidate at ih
+        rw [hs] at ih
+        cases hg : (s.fastSend n).1.fast.grp.state with
+        | none =>
+          rw [(Node.fastSend_lock n s).1, (Lock.send_fields _ _ _).2.2.1]
+          simp [Node.candInput, hg, Lock.sendCand, ih]
+        | some o =>
+          cases o with
+          | none => trivial
+          | some b =>
+            rw [(Node.fastSend_lock n s).1, (Lock.send_fields _ _ _).2.2.1]
+            simp [Node.candInput, hg, Lock.sendCand, ih]
+    · rw [e]
+      unfold Fast.CommitCandidate
+      rw [(handleMsg_grp_own msg _).2]
+      rcases Node.handleMsg_lock msg ((impl f).node st n) with hl | hl
+      · rwa [hl]
+      · rw [hl, (Lock.recv_fields _ _ _ _).1]
+        exact ih
+
 /-- Invariants of the lock. Honest nodes send their candidate and their mark, and the recorded
 candidates and marks of honest nodes are theirs. A marked value is the candidate of a quorum. A locked
 value is marked by the node; or there is a quorum of marks against each other value, and it is the
@@ -519,12 +574,21 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
       · rw [e1, (Lock.send_fields _ _ _).1] at h
         exact hold h
       · rw [e1] at h
-        rcases Lock.recv_candMsgs h with h | ⟨q, h1, h2, hd⟩
+        rcases Lock.recv_candMsgs h with h | ⟨q, h1, h2, hd⟩ | ⟨q, b, h1, h2, hd, hb⟩
         · exact hold h
         · obtain ⟨v, h3, rfl⟩ := ih.candSent msg hm (h1 ▸ hh) q h2
           rw [ConsensusValSerial.decode_encode] at hd
           rw [← hd, ← h1]
           exact (M _).1 _ h3
+        · have G := das_groupInv hv0
+          obtain ⟨c, hc, rfl⟩ := G.stateSent msg hm (h1 ▸ hh) q h2
+          rw [decodeBallot_encodeBallot (G.commit _ _ hc).2.1] at hd
+          cases hd
+          have hCand := commitCandidate_of_valid hv0 msg.1
+          unfold Fast.CommitCandidate at hCand
+          rw [hc] at hCand
+          rw [← h1, ← hb]
+          exact (M _).1 _ hCand
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, -, he⟩ | he |
           ⟨o, -, he⟩ | ⟨v, -, he⟩ | ⟨o, ho, he⟩ | ⟨b, -, -, he⟩ | ⟨o, -, he⟩
       · exact (M _).2.1 _ (ih.blankSent msg hm hh hq)
@@ -636,7 +700,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
             cases o with
             | none => exact ho
             | some w => exact absurd ho (h1 w)
-      · rw [e1, (Lock.recv_fields _ _ _).1] at h
+      · rw [e1, (Lock.recv_fields _ _ _ _).1] at h
         exact hold h
     · have hold : IsQuorum (((impl f).node st n).fast.lock.For v) →
           IsQuorum (((impl f).node st' n).fast.lock.For v) := fun h =>
@@ -648,7 +712,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
         rcases Lock.send_mark h with h | h
         · exact hold (ih.mark n v h)
         · exact hold h
-      · rw [e1, (Lock.recv_fields _ _ _).2.1] at h
+      · rw [e1, (Lock.recv_fields _ _ _ _).2.1] at h
         exact hold (ih.mark n v h)
     · have hold : ((impl f).node st n).fast.lock.value = some v →
           ((impl f).node st' n).fast.lock.mark = some (some v) ∨
@@ -666,7 +730,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
         · exact hold h
         · rw [e1]
           exact Lock.choice_spec h
-      · rw [e1, (Lock.recv_fields _ _ _).2.2.1] at h
+      · rw [e1, (Lock.recv_fields _ _ _ _).2.2.1] at h
         exact hold h
 
 /-- The honest nodes that have marked a value have marked the same one. -/
