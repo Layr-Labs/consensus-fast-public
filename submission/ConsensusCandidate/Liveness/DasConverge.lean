@@ -1138,7 +1138,8 @@ theorem das_netInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : N
     have htm := fun n => step_troMaxRound_mono hstep n
     refine ⟨fun msg hm hh ρ hρ => ?_, fun n ρ src h => ?_, fun n hn => ?_, fun n => ?_⟩
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, hr, he, hn'⟩ | ⟨v, -, he⟩ | he |
-          ⟨o, -, he⟩ | ⟨v, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩
+          ⟨o, -, he⟩ | ⟨v, -, -, he⟩ | ⟨v, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩ |
+          ⟨S, v, L, -, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩
       · exact le_trans (ih.sent msg hm hh ρ hρ) (hact _)
       · rw [hh] at hb
         cases hb
@@ -1153,10 +1154,14 @@ theorem das_netInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : N
       · rw [he, decodeActivated_encodeVote] at hρ
         cases hρ
       · rw [he] at hρ
+        simp [encodeVoteOwn, decodeActivated] at hρ
+      · rw [he] at hρ
         simp [encodeCand, decodeActivated] at hρ
       · rw [he] at hρ
         cases o <;> simp [encodeMark, decodeActivated] at hρ
       · rw [he, encodeCast, decodeActivated_encodeRow] at hρ
+        cases hρ
+      · rw [he, decodeActivated_encodeCastOwn] at hρ
         cases hρ
       · rw [he] at hρ
         cases o with
