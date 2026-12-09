@@ -141,8 +141,8 @@ followed by a payload of the protocol. -/
 /-- The payload carrying a message of Bracha's algorithm. -/
 def rbcFrame (m : BrachaMsg) : ByteString := 254 :: m.encode
 
-/-- The payload carrying the protocol payload `q`. Payloads whose leading byte is neither `254` nor
-`255` pass through without an extra framing byte. -/
+/-- The payload carrying the protocol payload `q`. Payloads whose leading byte is neither `254` nor `255`
+pass through without an extra framing byte. -/
 def protoFrame (q : ByteString) : ByteString :=
   match q with
   | b :: _ => if b = 254 ∨ b = 255 then 255 :: q else q

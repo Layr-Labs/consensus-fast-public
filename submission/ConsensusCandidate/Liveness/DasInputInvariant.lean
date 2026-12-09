@@ -56,4 +56,17 @@ theorem das_ready_mono {st st' : (impl f).State} (hr : (impl f).sem.Reachable st
   obtain ⟨w, hw, he⟩ := hval
   exact ⟨w, das_valid_vote_mono hr n hw, he⟩
 
+/-- Recorded self-proposal votes persist along a reachable execution. -/
+theorem das_ownVote_mono {st st' : (impl f).State} (hr : (impl f).sem.Reachable st st') (n : ℕ) :
+    ((impl f).node st n).fast.ownVoteMsgs ⊆ ((impl f).node st' n).fast.ownVoteMsgs := by
+  induction hr with
+  | refl => exact List.Subset.refl _
+  | @tail mid st' _ hstep ih =>
+    refine List.Subset.trans ih ?_
+    rcases step_fast hstep n with e | ⟨-, e | ⟨msg, -, e⟩⟩
+    · rw [e]
+    · rw [e, Node.fastSend_ownVoteMsgs]
+    · rw [e]
+      exact Node.handleMsg_ownVote_mono msg _
+
 end Das

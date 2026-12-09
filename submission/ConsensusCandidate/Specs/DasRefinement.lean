@@ -75,12 +75,15 @@ theorem das_refine_mva_init [ConsensusAssump] : DasRefineMva f (Das.impl f).init
     simp [TroState.init, TroState.inst, TroInst.init]
   value r nid v _ := by
     change Node.init.Final r v → MvaState.init.value = some v
-    rintro (h | h | ⟨b, -, h⟩ | h | h)
+    rintro (h | h | h | h | h)
     · simp [Node.init, Node.decision] at h
     · obtain ⟨n, hn, -⟩ := quorum_exists_honest honest_set_quorum
       exact absurd (h n ((honest_set_correct n).1 hn).1) (by simp [Node.init])
-    · obtain ⟨n, hn, -⟩ := quorum_exists_honest h.1
-      rcases h.2.2 n hn with h0 | h0 <;> simp [Node.init] at h0
+    · rcases h.1 with hs | hw
+      · simp [Node.init] at hs
+      · obtain ⟨n, hn, -⟩ := weak_quorum_exists_honest hw
+        obtain ⟨-, o, ho, -⟩ := Group.mem_states.1 hn
+        simp [Node.init] at ho
     · obtain ⟨n, hn, -⟩ := quorum_exists_honest honest_set_quorum
       exact absurd (h n ((honest_set_correct n).1 hn).1) (by simp [Node.init])
     · obtain ⟨n, hn, -⟩ := quorum_exists_honest h
@@ -450,10 +453,15 @@ theorem das_sure_mono {st st' : (Das.impl f).State} (hval : (Das.impl f).sem.Val
       rw [((das_groupInv (valid_reach_valid hval hr)).row nid b hb).1]
       simp
     exact ih.imp (fun h n hn => step_voteMsgs_mono hs nid (h n hn))
-      (Or.imp (fun ⟨b, h1, h2⟩ => ⟨b, h1, h2.1,
-        fun j hj => (h2.2.1 j hj).imp (fun h0 => M.2.2.2.1 h0)
-          (fun ⟨hv, ha⟩ => ⟨step_voteMsgs_mono hs nid hv, M.2.2.2.2.2.1 ha⟩),
-        fun j hj => (h2.2.2 j hj).imp (fun h0 => M.2.2.2.1 h0) (fun h0 => M.2.2.2.2.2.1 h0)⟩)
+      (Or.imp (fun h => ⟨h.1.imp (M.2.1 _) (fun hw => is_weak_quorum_superset hw (Group.states_mono M.2.2.2.1 _)),
+        is_quorum_superset h.2 fun j hj => by
+          obtain ⟨hjp, hjb⟩ := List.mem_filter.1 hj
+          rw [Bool.or_eq_true] at hjb
+          refine List.mem_filter.2 ⟨hjp, ?_⟩
+          rw [Bool.or_eq_true]
+          rcases hjb with hs' | ha'
+          · exact .inl ((inNats_iff _ _).2 (Group.states_mono M.2.2.2.1 _ ((inNats_iff _ _).1 hs')))
+          · exact .inr ((inNats_iff _ _).2 (M.2.2.2.2.2.1 ((inNats_iff _ _).1 ha')))⟩)
       (Or.imp (fun h n hn => (step_lock_mono hs nid).2.2.2.1 (h n hn)) fun h =>
         is_quorum_superset h (Lock.marks_mono (step_lock_mono hs nid).2.2.2.2 _)))
 
@@ -467,14 +475,14 @@ theorem das_final_mono {st st' : (Das.impl f).State} (hval : (Das.impl f).sem.Va
 theorem das_final_proposed {st : (Das.impl f).State} (hval : (Das.impl f).sem.ValidState st)
     (r nid : ℕ) (v : ConsensusVal) (h : ((Das.impl f).node st nid).Final r v) :
     das_val_proposed f st v := by
-  rcases h with h | h | ⟨b, rfl, h⟩ | h
+  rcases h with h | h | h | h
   · exact das_committed_proposed hval r nid v h
   · obtain ⟨n, hn, hh⟩ := quorum_exists_honest honest_set_quorum
     rw [honest_set_correct] at hn
     have h1 := (das_fastInv hval).voteRecv nid _ (h n hn.1) ((node_is_byz_false n).2 hh)
     exact das_fast_proposed ((das_fastInv hval).vote n v h1).2.2
-  · obtain ⟨j, hj, hjh⟩ := quorum_exists_honest h.1
-    obtain ⟨k, -, -, h1⟩ := das_commit_report hval (das_decided_commit hval h hj hjh)
+  · obtain ⟨j, hj⟩ := das_decided_honest hval h
+    obtain ⟨k, -, -, h1⟩ := das_commit_report hval hj
     exact das_fast_proposed (das_report_origin hval h1).2.2
   · obtain ⟨k', hk', hc⟩ := das_sure_cand hval h
     obtain ⟨k, -, ho | ⟨-, -, hp⟩⟩ := das_cand_origin hval hk' hc
