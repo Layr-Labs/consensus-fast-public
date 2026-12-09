@@ -467,7 +467,14 @@ def instPayload : ByteString → Option (ℕ × ByteString)
   simp [protoPayload, instFrame]
 
 @[simp] theorem instPayload_protoFrame (q : ByteString) : instPayload (protoFrame q) = none := by
-  simp [instPayload, protoFrame]
+  cases q with
+  | nil => simp [protoFrame, instPayload]
+  | cons b r =>
+    simp only [protoFrame]
+    split_ifs with h
+    · simp [instPayload]
+    · have hb : b ≠ 0 := fun h0 => h (.inl h0)
+      simp [instPayload, hb]
 
 /-- The local states of a node in the instances of a functionality implemented by the node (ICG
 instances in `withIcg`, TRO instances in `MvaImplWithRbcTro.withTro`), together with the instances
@@ -708,7 +715,8 @@ theorem instPayload_eq_none_of_protoPayload {p q : ByteString} (h : protoPayload
   | b :: r =>
     simp only [protoPayload] at h
     split_ifs at h with hb
-    simp [instPayload, hb]
+    · simp [instPayload, hb]
+    · simp [instPayload, hb]
 
 namespace MvaImplWithRbcIcg
 

@@ -241,7 +241,7 @@ theorem stage_round (hcore : coreSize = 2 * f + 1)
           nodeIsByz j = false → (dnode f s1 n).rbc2Outputs.lookup (ρ, j) ≠ none)
       (fun s s1 hv hr hA ⟨_, hpre⟩ => hA ρ fun n hn1 hn2 =>
         ⟨le_trans (Nat.le_succ ρ) (hpre n hn1 hn2).1, (hpre n hn1 hn2).2.1 ρ rfl⟩)
-      (phase_rbc2_all RT hcore hfair hsim)
+      (phase_rbc2_all RT hcore hfair hsim hmva)
     have c2 := bounded_eventual_bounded_eventual hfair.sgt
       (C := fun s s2 => Pre s → (∀ n, n ∈ participants → nodeIsByz n = false →
         (dnode f s2 n).decision ρ ≠ .undecided) ∧ Done f ρ s2)
@@ -302,7 +302,7 @@ theorem stage_round (hcore : coreSize = 2 * f + 1)
           · obtain rfl : ρ' = ρ := by omega
             exact hdone.reach RT hv3 hr2)
       c3 (phase_advance RT hfair)
-    have e : lockDelay bigStep smallStep + (smallStep + 3 * (bigStep + smallStep)) +
+    have e : lockDelay bigStep smallStep voteDelay + (smallStep + 3 * (bigStep + smallStep)) +
         (smallStep + 3 * (bigStep + smallStep) + smallStep) + poDelay bigStep smallStep voteDelay +
         smallStep = rsDelay bigStep smallStep voteDelay := rfl
     rw [e] at c4

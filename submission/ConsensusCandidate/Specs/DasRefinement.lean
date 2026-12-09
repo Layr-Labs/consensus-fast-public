@@ -80,7 +80,7 @@ theorem das_refine_mva_init [ConsensusAssump] : DasRefineMva f (Das.impl f).init
     · obtain ⟨n, hn, -⟩ := quorum_exists_honest honest_set_quorum
       exact absurd (h n ((honest_set_correct n).1 hn).1) (by simp [Node.init])
     · obtain ⟨n, hn, -⟩ := quorum_exists_honest h.1
-      exact absurd (h.2 n hn) (by simp [Node.init])
+      rcases h.2.2 n hn with h0 | h0 <;> simp [Node.init] at h0
     · obtain ⟨n, hn, -⟩ := quorum_exists_honest honest_set_quorum
       exact absurd (h n ((honest_set_correct n).1 hn).1) (by simp [Node.init])
     · obtain ⟨n, hn, -⟩ := quorum_exists_honest h
@@ -242,7 +242,6 @@ theorem mem_rbcActivate_round {nid : ℕ} {s : Node} {i : RbcId} {b : UInt8} {r 
   all_goals
     have hrange : r' < s.actRound + 1 := by
       unfold Node.rounds at hr'
-      dsimp only at hr'
       split at hr'
       · exact List.mem_range.1 hr'
       · simp at hr'
@@ -451,7 +450,8 @@ theorem das_sure_mono {st st' : (Das.impl f).State} (hval : (Das.impl f).sem.Val
       rw [((das_groupInv (valid_reach_valid hval hr)).row nid b hb).1]
       simp
     exact ih.imp (fun h n hn => step_voteMsgs_mono hs nid (h n hn))
-      (Or.imp (fun ⟨b, h1, h2⟩ => ⟨b, h1, h2.1, fun j hj => M.2.2.2 (h2.2 j hj)⟩)
+      (Or.imp (fun ⟨b, h1, h2⟩ => ⟨b, h1, h2.1, fun j hj => M.2.2.2.1 (h2.2.1 j hj),
+        fun j hj => (h2.2.2 j hj).imp (fun h0 => M.2.2.2.1 h0) (fun h0 => M.2.2.2.2.2 h0)⟩)
       (Or.imp (fun h n hn => (step_lock_mono hs nid).2.2.2.1 (h n hn)) fun h =>
         is_quorum_superset h (Lock.marks_mono (step_lock_mono hs nid).2.2.2.2 _)))
 
