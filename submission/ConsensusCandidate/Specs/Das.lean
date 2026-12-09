@@ -1310,8 +1310,28 @@ theorem decodeActivated_encodeActivated (r : ℕ) : decodeActivated (encodeActiv
   rw [List.append_nil] at this
   simp [decodeActivated, encodeActivated, this]
 
-/-- The payload carrying the sender's input. -/
-def encodeInput (v : ConsensusVal) : ByteString := 231 :: ConsensusValSerial.encode v
+/-- The number of padding bytes in the payload carrying the input `v`: the larger the leading byte of
+`v`, the longer the padding. The links serve the datagrams in order and by size, so that, of the inputs
+that the participants send at the same time, a node handles the larger ones later. -/
+def inputPad (v : ConsensusVal) : ℕ :=
+  match ConsensusValSerial.encode v with
+  | b :: _ => b.toNat / 8
+  | [] => 0
+
+/-- The payload carrying the sender's input, behind its padding. -/
+def encodeInput (v : ConsensusVal) : ByteString :=
+  231 :: (encodeNat (inputPad v) ++ (List.replicate (inputPad v) 0 ++ ConsensusValSerial.encode v))
+
+/-- Parse the input behind its padding. -/
+def decodeInput (q : ByteString) : Option ConsensusVal :=
+  (decodeNat q).bind fun m => ConsensusValSerial.decode (m.2.drop m.1)
+
+/-- Parsing recovers a padded input. -/
+theorem decodeInput_encodeInput (v : ConsensusVal) :
+    decodeInput (encodeNat (inputPad v) ++
+      (List.replicate (inputPad v) 0 ++ ConsensusValSerial.encode v)) = some v := by
+  rw [decodeInput, decodeNat_encodeNat]
+  simp [ConsensusValSerial.decode_encode]
 
 /-- The payload of a ping. A node sends one to learn when it has handled what had arrived before. -/
 def encodePing : ByteString := [232]
@@ -1710,7 +1730,7 @@ def Fast.recvPreRowChunk (src idx : ℕ) (vals : List ConsensusVal) (F : Fast) :
 def Fast.recv (n src : ℕ) (p : ByteString) (F : Fast) : Fast :=
   match p with
   | 231 :: q =>
-    match ConsensusValSerial.decode q with
+    match decodeInput q with
     | some v => F.recvInput src v
     | none => F
   | [232] => { F with pingMsgs := src :: F.pingMsgs }
@@ -1827,7 +1847,26 @@ def nextChunkVals (v : ConsensusVal) (votes : List ConsensusVal)
   votes.filter fun w => !lexLt e (ConsensusValSerial.encode w) &&
     !(sentChunks.any fun c => isValid c w)
 
-/-- Cast the vote: for the smallest input once the inputs of all participants are there and valid
+/-- The inputs `l`, as `(sender, padding)` in the order in which the node `nid` has recorded them, are
+in order: an input of a participant after `nid` is followed only by inputs of participants after `nid`
+that have at least its padding. -/
+def orderly (nid : ℕ) : List (ℕ × ℕ) → Bool
+  | [] => true
+  | e :: l =>
+    (decide (e.1 ≤ nid) || l.all fun k => decide (nid < k.1) && decide (e.2 ≤ k.2)) && orderly nid l
+
+/-- The node can vote without the last input: it has the valid inputs `c` of all participants but one,
+this one and at least three others come after `nid`, and the inputs have come in order. The inputs that
+the participants after `nid` send at the same time reach it by increasing padding, those with the
+largest leading byte last, so that the smallest input is not the one that is missing. -/
+def Fast.early (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : Bool :=
+  decide (c.length + 1 = participants.length) && decide (F.inMsgs.length = c.length) &&
+    decide (4 ≤ (participants.filter fun j => decide (nid < j)).length) &&
+    (participants.all fun j => inNats j (c.map Prod.fst) || decide (nid < j)) &&
+    orderly nid (F.inMsgs.map fun m => (m.1, inputPad m.2))
+
+/-- Cast the vote: for the smallest input once the inputs of all participants are there and valid, or
+those of all but the last one when the node can vote without it (`Fast.early`)
 (using the 1-byte self-vote when that minimum equals the node's own already-broadcast input); a row
 if the node has the valid inputs of a quorum and either its ping has come back to it, an input of
 every participant is recorded, or an unvalidated input has arrived; a blank vote if it has the TRO
@@ -1839,7 +1878,7 @@ def Fast.castVote (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
   | none =>
     let c := F.validInputs votes
     if tro then ({ F with vote := some none }, [encodeVote none])
-    else if decide (c.length = participants.length) then
+    else if decide (c.length = participants.length) || F.early nid c then
       let mv := minVal (c.map Prod.snd)
       let pkt :=
         match mv with

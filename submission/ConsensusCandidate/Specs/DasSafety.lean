@@ -1010,7 +1010,7 @@ message. -/
 theorem handleMsg_inMsgs {msg : Message} {s : Node} {e : ℕ × ConsensusVal}
     (h : e ∈ (s.handleMsg msg).fast.inMsgs) :
     e ∈ s.fast.inMsgs ∨
-      ∃ q, msg = (e.1, 231 :: q) ∧ ConsensusValSerial.decode q = some e.2 := by
+      ∃ q, msg = (e.1, 231 :: q) ∧ decodeInput q = some e.2 := by
   obtain ⟨src, p⟩ := msg
   unfold Node.handleMsg at h
   split at h
@@ -1175,7 +1175,7 @@ theorem handleMsg_voteMsgs {msg : Message} {s : Node} {e : ℕ × Option Consens
       (∃ b, msg.1 = e.1 ∧ decodeRow participants.length msg.2 = some b ∧ e.2 = none) ∨
       (∃ S nc tail, msg.1 = e.1 ∧ decodeStreamRow participants.length msg.2 = some (S, nc, tail) ∧
         e.2 = none) ∨
-      (∃ q v, msg = (e.1, 231 :: q) ∧ ConsensusValSerial.decode q = some v ∧
+      (∃ q v, msg = (e.1, 231 :: q) ∧ decodeInput q = some v ∧
         e.1 ∈ s.fast.ownVoteMsgs ∧ e.2 = some v) ∨
       (∃ v, msg = (e.1, [235]) ∧ (e.1, v) ∈ s.fast.inMsgs ∧ e.2 = some v) ∨
       (∃ idx pos c v, msg.1 = e.1 ∧ decodeChunkVote msg.2 = some (idx, pos) ∧
@@ -1685,7 +1685,8 @@ theorem _root_.Das.Fast.castVote_row {nid : ℕ} {proposal : Option ConsensusVal
     · rw [if_pos h1] at h
       exact .inl h
     · rw [if_neg h1] at h ⊢
-      by_cases h2 : decide ((F.validInputs votes).length = participants.length) = true
+      by_cases h2 : (decide ((F.validInputs votes).length = participants.length) ||
+          F.early nid (F.validInputs votes)) = true
       · rw [if_pos h2] at h
         exact .inl h
       · rw [if_neg h2] at h ⊢
@@ -1702,17 +1703,17 @@ theorem _root_.Das.Fast.castVote_row {nid : ℕ} {proposal : Option ConsensusVal
             simp only [hm] at h ⊢
             split_ifs at h ⊢ with hk hnc
             · cases h
-              refine .inr ⟨rfl, trivial, rfl, ?_, h3.1, by simpa using h2⟩
+              refine .inr ⟨rfl, trivial, rfl, ?_, h3.1, fun he => h2 (by simp [he])⟩
               refine List.Subset.trans ?_ (List.subset_append_right _ _)
               unfold rowValues
               rw [if_pos hk]
               exact List.filter_subset_self _
             · cases h
-              refine .inr ⟨rfl, trivial, rfl, ?_, h3.1, by simpa using h2⟩
+              refine .inr ⟨rfl, trivial, rfl, ?_, h3.1, fun he => h2 (by simp [he])⟩
               exact List.append_subset.2 ⟨List.subset_append_left _ _,
                 List.Subset.trans (List.filter_subset_self _) (List.subset_append_right _ _)⟩
             · cases h
-              exact .inr ⟨rfl, trivial, rfl, List.nil_subset _, h3.1, by simpa using h2⟩
+              exact .inr ⟨rfl, trivial, rfl, List.nil_subset _, h3.1, fun he => h2 (by simp [he])⟩
         · rw [if_neg h3] at h
           exact .inl h
 
@@ -1744,7 +1745,8 @@ theorem _root_.Das.Fast.castVote_vote {nid : ℕ} {proposal : Option ConsensusVa
     by_cases h1 : tro = true
     · rw [if_pos h1] at h; cases h
     · rw [if_neg h1] at h
-      by_cases h2 : decide ((F.validInputs votes).length = participants.length) = true
+      by_cases h2 : (decide ((F.validInputs votes).length = participants.length) ||
+          F.early nid (F.validInputs votes)) = true
       · rw [if_pos h2] at h
         refine .inr ⟨rfl, by simpa using h1, ?_⟩
         obtain ⟨⟨j, w⟩, he, hw⟩ := List.mem_map.1 (minVal_mem (Option.some.inj h))
@@ -1839,7 +1841,8 @@ theorem _root_.Das.Fast.mem_castVote {nid : ℕ} {proposal : Option ConsensusVal
     · simp only [if_pos h1] at h ⊢
       exact .inl ⟨none, rfl, .inl (List.mem_singleton.1 h)⟩
     · simp only [if_neg h1] at h ⊢
-      by_cases h2 : decide ((F.validInputs votes).length = participants.length) = true
+      by_cases h2 : (decide ((F.validInputs votes).length = participants.length) ||
+          F.early nid (F.validInputs votes)) = true
       · simp only [if_pos h2] at h ⊢
         cases hm : minVal ((F.validInputs votes).map Prod.snd) with
         | none =>
@@ -1902,7 +1905,8 @@ theorem _root_.Das.Fast.castVote_new {nid : ℕ} {proposal : Option ConsensusVal
     by_cases h1 : tro = true
     · simp only [if_pos h1] at h ⊢; exact .inl h
     · simp only [if_neg h1] at h ⊢
-      by_cases h2 : decide ((F.validInputs votes).length = participants.length) = true
+      by_cases h2 : (decide ((F.validInputs votes).length = participants.length) ||
+          F.early nid (F.validInputs votes)) = true
       · simp only [if_pos h2] at h ⊢; exact .inl h
       · simp only [if_neg h2] at h ⊢
         cases hm : minVal ((F.validInputs votes).map Prod.snd) <;> simp only [hm] at h ⊢
@@ -1939,7 +1943,8 @@ theorem _root_.Das.Fast.castVote_vote_new {nid : ℕ} {proposal : Option Consens
     · simp only [if_pos h1] at h ⊢
       cases h; exact .inr (.inl (List.mem_singleton_self _))
     · simp only [if_neg h1] at h ⊢
-      by_cases h2 : decide ((F.validInputs votes).length = participants.length) = true
+      by_cases h2 : (decide ((F.validInputs votes).length = participants.length) ||
+          F.early nid (F.validInputs votes)) = true
       · simp only [if_pos h2] at h ⊢
         cases h
         cases hm : minVal ((F.validInputs votes).map Prod.snd) with
@@ -1998,7 +2003,8 @@ theorem _root_.Das.Fast.castVote_ready {nid : ℕ} {proposal : Option ConsensusV
     by_cases h1 : tro = true
     · simp [if_pos h1]
     · simp only [if_neg h1]
-      by_cases h2 : decide ((F.validInputs votes).length = participants.length) = true
+      by_cases h2 : (decide ((F.validInputs votes).length = participants.length) ||
+          F.early nid (F.validInputs votes)) = true
       · simp only [if_pos h2]; simp
       · simp only [if_neg h2]
         cases hm : minVal ((F.validInputs votes).map Prod.snd) <;> simp only [hm]
@@ -6613,7 +6619,7 @@ recorded for each sender, and buffered self-votes and chunk-referenced votes mat
 input or chunk arrives. -/
 structure FastInv (st : (impl f).State) : Prop where
   sent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → ∀ q, msg.2 = 231 :: q →
-    ∃ v, ((impl f).node st msg.1).AdvertisementOrigin v ∧ q = ConsensusValSerial.encode v
+    ∃ v, ((impl f).node st msg.1).AdvertisementOrigin v ∧ decodeInput q = some v
   recv : ∀ n, ∀ e ∈ ((impl f).node st n).fast.inMsgs, nodeIsByz e.1 = false →
     ((impl f).node st e.1).AdvertisementOrigin e.2
   blankSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → msg.2 = [233] →
@@ -6705,7 +6711,7 @@ theorem das_fastInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
         simp [encodeActivated] at he
       · rw [hq] at he
         simp only [encodeInput, List.cons.injEq, true_and] at he
-        exact ⟨v, had _ _ (Node.advertisement_origin hv), he⟩
+        exact ⟨v, had _ _ (Node.advertisement_origin hv), he ▸ decodeInput_encodeInput v⟩
       · rw [hq] at he
         simp [encodePing] at he
       · rw [hq] at he
@@ -6741,8 +6747,8 @@ theorem das_fastInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
       · rw [e1] at h
         rcases Node.handleMsg_inMsgs h with h | ⟨q, rfl, hd⟩
         · exact hold h
-        · obtain ⟨v, h1, rfl⟩ := ih.sent _ hm hh q rfl
-          rw [ConsensusValSerial.decode_encode] at hd
+        · obtain ⟨v, h1, h2⟩ := ih.sent _ hm hh q rfl
+          rw [h2] at hd
           exact (Option.some.inj hd) ▸ had _ _ h1
     -- 3. blankSent
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, hv, he⟩ | he |
@@ -7079,8 +7085,8 @@ theorem das_fastInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
           exact step_vote_mono hstep (ih.castSent msg hm (hsrc ▸ hh) b hdec)
         · rw [hd, ← hsrc]
           exact step_vote_mono hstep (ih.streamCastSent msg hm (hsrc ▸ hh) S nc tail hdec)
-        · obtain ⟨w, h1, rfl⟩ := ih.sent _ hm hh q rfl
-          rw [ConsensusValSerial.decode_encode] at hd
+        · obtain ⟨w, h1, h2⟩ := ih.sent _ hm hh q rfl
+          rw [h2] at hd
           cases hd
           obtain ⟨u, h2, h3⟩ := ih.ownVoteRecv n _ hown hh
           cases Node.ownReference_agrees h2 h1

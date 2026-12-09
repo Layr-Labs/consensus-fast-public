@@ -60,7 +60,8 @@ theorem Fast.castVote_report {F : Fast} {nid : ℕ} {proposal : Option Consensus
   · simp only [if_pos h1]
     exact .inl ⟨_, List.mem_singleton_self _, .inl ⟨_, rfl⟩⟩
   · simp only [if_neg h1] at hnew ⊢
-    by_cases h2 : decide ((F.validInputs votes).length = participants.length) = true
+    by_cases h2 : (decide ((F.validInputs votes).length = participants.length) ||
+        F.early nid (F.validInputs votes)) = true
     · simp only [if_pos h2]
       cases hm : minVal ((F.validInputs votes).map Prod.snd) with
       | none =>
@@ -116,7 +117,7 @@ theorem handleMsg_input (s : Node) (src : ℕ) (v : ConsensusVal) :
     ∃ w, (src, w) ∈ (s.handleMsg (src, encodeInput v)).fast.inMsgs := by
   have h : decodeActivated (encodeInput v) = none := decodeActivated_input _
   rw [handleMsg, h]
-  simp only [Fast.recv, encodeInput, ConsensusValSerial.decode_encode]
+  simp only [Fast.recv, encodeInput, decodeInput_encodeInput]
   rw [Fast.recvInput_inMsgs]
   split_ifs with h
   · obtain ⟨⟨j, w⟩, he, hes⟩ := List.mem_map.1 ((inNats_iff _ _).1 h)
