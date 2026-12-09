@@ -2482,7 +2482,7 @@ def hintBatch : ℕ := 7
 
 /-- Number of valid votes at which the remaining early candidates are flushed, and beyond which none
 are sent. -/
-def hintGate : ℕ := 26
+def hintGate : ℕ := 24
 
 /-- The valid votes of `l` that are not larger than the proposal: the candidates for the smallest
 commonly validated value. -/
