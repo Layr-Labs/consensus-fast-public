@@ -172,15 +172,17 @@ theorem rbcBroadcast_J (n : ℕ) (y : ((impl f).troX f).NodeState) {b : ByteStri
   change _ ∈ ((impl f).rbcBroadcast n y.1).2.map (fun b => (protoFrame b.1, b.2)) ++ _
   exact List.mem_append_left _ (List.mem_map.2 ⟨b, h, rfl⟩)
 
-theorem mem_rbcActivate_das {n r k : ℕ} {s : Node} (hgate : s.fast.Gate)
+theorem mem_rbcActivate_das {n r k : ℕ} {s : Node} (hgate : s.RoundsGate)
     (hr : r ≤ s.actRound) (hk : k ∈ participants) :
     rbc1Id k r ∈ ((impl f).rbcActivate n s).2 ∧ rbc2Id k r ∈ ((impl f).rbcActivate n s).2 := by
-  simp only [impl, List.mem_flatMap, List.mem_cons, List.not_mem_nil, or_false, Node.mem_rounds]
-  exact ⟨⟨r, ⟨hgate, hr⟩, k, hk, .inl rfl⟩, ⟨r, ⟨hgate, hr⟩, k, hk, .inr rfl⟩⟩
+  simp only [impl, Node.rounds, Node.roundsReady_iff.mpr hgate, ↓reduceIte,
+    List.mem_flatMap, List.mem_range, List.mem_cons,
+    List.not_mem_nil, or_false]
+  exact ⟨⟨r, by omega, k, hk, .inl rfl⟩, ⟨r, by omega, k, hk, .inr rfl⟩⟩
 
 /-- A send activates the reliable broadcast instances of the activated rounds. -/
 theorem bnode_doSend_activated {n r k : ℕ} (st : (Net f).State)
-    (hgate : (dnode f st n).fast.Gate) (hr : r ≤ (dnode f st n).actRound)
+    (hgate : (dnode f st n).RoundsGate) (hr : r ≤ (dnode f st n).actRound)
     (hk : k ∈ participants) :
     protoId (rbc1Id k r) ∈ (bn (J := impl f) f ((Net f).doSend n st) n).activated ∧
       protoId (rbc2Id k r) ∈ (bn (J := impl f) f ((Net f).doSend n st) n).activated := by
@@ -194,20 +196,21 @@ theorem bnode_doSend_activated {n r k : ℕ} (st : (Net f).State)
   simp only [bn, MvaImplWithRBC.bnode_doSend_self, BrachaNode.collectOutputs_activated']
   exact ⟨key _ h1, key _ h2⟩
 
-theorem mem_rbcBroadcast_das {n r : ℕ} {s : Node} (hgate : s.fast.Gate)
+theorem mem_rbcBroadcast_das {n r : ℕ} {s : Node} (hgate : s.RoundsGate)
     (hr : r ≤ s.actRound) :
     (∀ v, s.rbc1Input r = some v →
       ((rbc1Id n r).2, ConsensusValSerial.encode v) ∈ ((impl f).rbcBroadcast n s).2) ∧
     (∀ v, s.rbc2Input r = some v →
       ((rbc2Id n r).2, ConsensusValSerial.encode v) ∈ ((impl f).rbcBroadcast n s).2) := by
-  have hround : r ∈ s.rounds :=
-    Node.mem_rounds.2 ⟨hgate, hr⟩
+  have hround : r ∈ s.rounds := by
+    simp only [Node.rounds, Node.roundsReady_iff.mpr hgate, ↓reduceIte, List.mem_range]
+    omega
   refine ⟨fun v hv => ?_, fun v hv => ?_⟩ <;>
     refine List.mem_flatMap.2 ⟨r, hround, ?_⟩ <;> simp [hv]
 
 /-- A send broadcasts the RBC1 and RBC2 inputs of the activated rounds. -/
 theorem bnode_doSend_inputs {n r : ℕ} (st : (Net f).State) (hn : n ∈ participants)
-    (hgate : (dnode f st n).fast.Gate) (hr : r ≤ (dnode f st n).actRound) :
+    (hgate : (dnode f st n).RoundsGate) (hr : r ≤ (dnode f st n).actRound) :
     (∀ v, (dnode f st n).rbc1Input r = some v →
       ((bn (J := impl f) f ((Net f).doSend n st) n).inputs.lookup
         (protoId (rbc1Id n r))).isSome) ∧
@@ -361,7 +364,7 @@ theorem proposeAll_mem_das (n r : ℕ) (v : ConsensusVal) :
 
 /-- The TRO requests of a send, after the reliable broadcast stage (`y`). -/
 theorem tro_after_send (n r : ℕ) (y : ((impl f).troX f).NodeState)
-    (hgate : (y.1 : Node).fast.Gate) (hr : r ≤ (y.1 :
+    (hgate : (y.1 : Node).RoundsGate) (hr : r ≤ (y.1 :
     Node).actRound) :
     let z := (((impl f).troX f).send n (((impl f).troX f).icgAddValidVote n
       (((impl f).troX f).icgActivate n y).1).1).1
@@ -383,8 +386,9 @@ theorem tro_after_send (n r : ℕ) (y : ((impl f).troX f).NodeState)
     n (fun _ => rfl) w
   obtain ⟨vA, vG, -⟩ := voteAll_tro f n r ((impl f).troAddValidVote n a.1.1).2 w0
   obtain ⟨pA, pG, -⟩ := proposeAll_tro f n r ((impl f).troPropose n a.1.1).2 w1
-  have hround : r ∈ (y.1 : Node).rounds :=
-    Node.mem_rounds.2 ⟨hgate, hr⟩
+  have hround : r ∈ (y.1 : Node).rounds := by
+    simp only [Node.rounds, Node.roundsReady_iff.mpr hgate, ↓reduceIte, List.mem_range]
+    omega
   have hr0 : r ∈ w0.activated := by
     rw [ha2, Instances.mem_activateAll]
     exact .inl hround
@@ -415,7 +419,7 @@ theorem Node.activate_core (y : Node) :
 /-- The TRO requests of a send: the activated rounds are activated in TRO, and the node votes and
 proposes in them. -/
 theorem tro_doSend {n r : ℕ} (st : (Net f).State)
-    (hgate : (dnode f st n).fast.Gate) (hr : r ≤ (dnode f st n).actRound) :
+    (hgate : (dnode f st n).RoundsGate) (hr : r ≤ (dnode f st n).actRound) :
     r ∈ (xnode (J := impl f) f ((Net f).doSend n st) n).2.activated ∧
       (∀ v ∈ (dnode f ((Net f).doSend n st) n).troVotes r,
         v ∈ (tnode (J := impl f) f ((Net f).doSend n st) n r).validVotes) ∧
@@ -428,12 +432,15 @@ theorem tro_doSend {n r : ℕ} (st : (Net f).State)
   rw [hd]
   simp only [tnode, hxn]
   rw [hc.actRound] at hr
-  rw [hc.fast] at hgate
+  have hgate' : (sendMid f n st).RoundsGate := by
+    unfold Node.RoundsGate at hgate ⊢
+    rw [← hc.fast]
+    exact hgate
   rw [hc.findCommitted]
-  simp only [sendMid] at hgate hr ⊢
+  simp only [sendMid] at hgate' hr ⊢
   generalize sendRbcX (J := impl f) f n ((Net f).node st n) = y at *
   obtain ⟨e1, e2, -⟩ := Node.activate_core (y.1 : Node)
-  have key := tro_after_send f n r y hgate hr
+  have key := tro_after_send f n r y hgate' hr
   refine ⟨key.1, fun v hv => key.2.1 v (by rw [← e1 r]; exact hv),
     fun hcom v hv => key.2.2 hcom v (by rw [← e2]; exact hv)⟩
 
@@ -564,8 +571,8 @@ omit [ConsensusValSerial] [ConsensusNodeAssump] [AsksConfig] [StandardConfig f]
   [ConsensusParticipant] [ConsensusCommittee] in
 /-- The part of the state of a node that only its sends change. -/
 def Node.out (s : Node) : ℕ × Option ConsensusVal × Option (Option ConsensusVal) ×
-    Option Row × Option (Option Ballot) :=
-  (s.actRound, s.fast.lock.cand, s.fast.lock.mark, s.fast.grp.row, s.fast.grp.state)
+    Option Ballot × Option (Option Ballot) :=
+  (s.actRound, s.fast.lock.cand, s.fast.lock.mark, s.fast.grp.ballot, s.fast.grp.state)
 
 /-- Delivering `<Activated, r>` from `src` records it. -/
 theorem dnode_doDeliver_act (n src r : ℕ) (st : (Net f).State) :
@@ -609,7 +616,7 @@ theorem act_handleMsg (msg : Message) :
         rcases Node.handleMsg_lock (msg.1, q) a with h | h <;> rw [h]
         · exact ⟨rfl, rfl⟩
         · exact ⟨(Lock.recv_fields _ _ _).1, (Lock.recv_fields _ _ _).2.1⟩
-      have h3 : (a.handleMsg (msg.1, q)).fast.grp.row = a.fast.grp.row ∧
+      have h3 : (a.handleMsg (msg.1, q)).fast.grp.ballot = a.fast.grp.ballot ∧
           (a.handleMsg (msg.1, q)).fast.grp.state = a.fast.grp.state := by
         rcases Node.handleMsg_grp (msg.1, q) a with e | ⟨_, b, -, -, e⟩ | ⟨-, e⟩ | ⟨_, b, -, -, e⟩ <;>
           rw [e]
@@ -647,7 +654,7 @@ theorem act_asksDelivEval (e : EvalId) (v : ℕ) :
 
 end Abstract
 
-/-- Only a send by a node changes its activated rounds, its candidate, its mark, its row and its
+/-- Only a send by a node changes its activated rounds, its candidate, its mark, its ballot and its
 state. -/
 theorem step_out {st st' : (Net f).State} (hstep : (Net f).sem.step st st') (k : ℕ) :
     (dnode f st' k).out = (dnode f st k).out ∨ st' = (Net f).doSend k st := by
@@ -789,9 +796,9 @@ section BootstrapTransport
 variable [ConsensusInputConfig] [ConsensusValSerial] [ConsensusParticipant] [ConsensusNodeAssump]
   [ConsensusCommittee] [AsksConfig] (f : ℕ) [StandardConfig f]
 
-/-- The flags of the input and of the ping, and the vote, change only when the node sends. -/
-def Node.bootstrapOut (s : Node) : Bool × Bool × Option (Option ConsensusVal) :=
-  (s.fast.inSent, s.fast.pingSent, s.fast.vote)
+/-- The sent-input flag, support set, and vote change only when the node sends. -/
+def Node.bootstrapOut (s : Node) : Bool × List ℕ × Option (Option ConsensusVal) :=
+  (s.fast.inSent, s.fast.supSent, s.fast.vote)
 
 variable (n : ℕ) (s : (Net f).NodeState) in
 theorem act_bootstrap_handleMsg (msg : Message) :
@@ -807,9 +814,8 @@ theorem act_bootstrap_handleMsg (msg : Message) :
     · next q _ _ =>
       change ((s.1.1.1 : Node).handleMsg (msg.1, q)).bootstrapOut = _
       generalize (s.1.1.1 : Node) = a
-      obtain ⟨⟨h1, h2⟩, h3, -⟩ := Node.handleMsg_fast (msg.1, q) a
-      unfold Node.bootstrapOut
-      rw [h1, h2, h3]
+      exact Prod.ext (Node.handleMsg_bootstrap _ _).1
+        (Prod.ext (Node.handleMsg_bootstrap _ _).2.1 (Node.handleMsg_fast _ _).2.1)
     · rfl
   · rfl
 
@@ -1194,53 +1200,78 @@ variable [ConsensusInputConfig] [ConsensusValSerial] [ConsensusParticipant] [Con
   (RT : TroRefinement (DasRound.impl f))
 
 include RT in
-/-- An open gate stays open along an execution. -/
-theorem dnode_gate_mono {st st' : (Net f).State} (hv : (Net f).sem.ValidState st)
-    (hr : (Net f).sem.Reachable st st') {n : ℕ} (h : (dnode f st n).fast.Gate) :
-    (dnode f st' n).fast.Gate := by
+/-- The round-zero vote persists along the implemented network execution. -/
+theorem dnode_vote_mono {st st' : (Net f).State} (hv : (Net f).sem.ValidState st)
+    (hr : (Net f).sem.Reachable st st') {n : ℕ} (h : (dnode f st n).fast.vote ≠ none) :
+    (dnode f st' n).fast.vote ≠ none := by
   obtain ⟨sJ, sJ', -, hrJ, e, e'⟩ := dnode_reach RT hv hr
   rw [e] at h
   rw [e']
   clear e e'
   induction hrJ with
   | refl => exact h
-  | tail _ hs ih => exact step_gate hs ih
+  | tail _ hs ih => exact step_vote_ne_none hs ih
+
+include RT in
+/-- Passing `RoundsGate` persists along network executions. -/
+theorem dnode_gate_mono {st st' : (Net f).State} (hv : (Net f).sem.ValidState st)
+    (hr : (Net f).sem.Reachable st st') {n : ℕ} (h : (dnode f st n).RoundsGate) :
+    (dnode f st' n).RoundsGate := by
+  obtain ⟨sJ, sJ', -, hrJ, e, e'⟩ := dnode_reach RT hv hr
+  rw [e] at h
+  rw [e']
+  clear e e'
+  induction hrJ with
+  | refl => exact h
+  | tail _ hs ih => exact step_roundsGate hs ih
+
+include RT in
+/-- Received vote messages grow monotonically along network executions. -/
+theorem dnode_voteMsgs_mono {st st' : (Net f).State} (hv : (Net f).sem.ValidState st)
+    (hr : (Net f).sem.Reachable st st') (n : ℕ) :
+    (dnode f st n).fast.voteMsgs ⊆ (dnode f st' n).fast.voteMsgs := by
+  obtain ⟨sJ, sJ', -, hrJ, e, e'⟩ := dnode_reach RT hv hr
+  simp only [e, e']
+  clear e e'
+  induction hrJ with
+  | refl => exact List.Subset.refl _
+  | tail _ hs ih => exact fun _ hx => step_voteMsgs_mono hs n (ih hx)
 
 include RT in
 /-- Activating TRO witnesses that every honest node has passed its service gate. -/
-theorem tact_gate {st : (Net f).State} (hv : (Net f).sem.ValidState st) {r : ℕ}
+theorem tact_voted {st : (Net f).State} (hv : (Net f).sem.ValidState st) {r : ℕ}
     (h : TAct (J := impl f) f r st) : ∀ n, n ∈ participants → nodeIsByz n = false →
-      (dnode f st n).fast.Gate := by
+      (dnode f st n).RoundsGate := by
   intro n hn1 hn2
   obtain ⟨sX, sJ, σ, hc⟩ := exists_chain f RT hv
   have ha := h n hn1 hn2
   rw [hc.xnode_eq n] at ha
   rw [chain_dnode hc]
-  exact das_tro_activation_gate hc.2.2.1 ((hc.2.2.2.actT n r).1 ha)
+  exact das_tro_activation_vote hc.2.2.1 ((hc.2.2.2.actT n r).1 ha)
 
 include RT in
-/-- An RBC1 output can only have arrived once the gate of its receiver was open. -/
-theorem dnode_rbc1_gate {st : (Net f).State} (hv : (Net f).sem.ValidState st) {n r k : ℕ}
-    (h : (dnode f st n).rbc1Outputs.lookup (r, k) ≠ none) : (dnode f st n).fast.Gate := by
+/-- An RBC1 output can only have arrived after its receiver passed `RoundsGate`. -/
+theorem dnode_rbc1_vote {st : (Net f).State} (hv : (Net f).sem.ValidState st) {n r k : ℕ}
+    (h : (dnode f st n).rbc1Outputs.lookup (r, k) ≠ none) : (dnode f st n).RoundsGate := by
   obtain ⟨sX, sJ, σ, hc⟩ := exists_chain f RT hv
   rw [chain_dnode hc] at h ⊢
-  exact das_rbc1_output_gate hc.2.2.1 h
+  exact das_rbc1_output_vote hc.2.2.1 h
 
 include RT in
-/-- An RBC2 output can only have arrived once the gate of its receiver was open. -/
-theorem dnode_rbc2_gate {st : (Net f).State} (hv : (Net f).sem.ValidState st) {n r k : ℕ}
-    (h : (dnode f st n).rbc2Outputs.lookup (r, k) ≠ none) : (dnode f st n).fast.Gate := by
+/-- An RBC2 output can only have arrived after its receiver passed `RoundsGate`. -/
+theorem dnode_rbc2_vote {st : (Net f).State} (hv : (Net f).sem.ValidState st) {n r k : ℕ}
+    (h : (dnode f st n).rbc2Outputs.lookup (r, k) ≠ none) : (dnode f st n).RoundsGate := by
   obtain ⟨sX, sJ, σ, hc⟩ := exists_chain f RT hv
   rw [chain_dnode hc] at h ⊢
-  exact das_rbc2_output_gate hc.2.2.1 h
+  exact das_rbc2_output_vote hc.2.2.1 h
 
 include RT in
-/-- A TRO output can only have arrived once the gate of its receiver was open. -/
-theorem dnode_tro_output_gate {st : (Net f).State} (hv : (Net f).sem.ValidState st) {n r : ℕ}
-    (h : (dnode f st n).troOutputs.lookup r ≠ none) : (dnode f st n).fast.Gate := by
+/-- A TRO output can only have arrived after its receiver passed `RoundsGate`. -/
+theorem dnode_tro_output_vote {st : (Net f).State} (hv : (Net f).sem.ValidState st) {n r : ℕ}
+    (h : (dnode f st n).troOutputs.lookup r ≠ none) : (dnode f st n).RoundsGate := by
   obtain ⟨sX, sJ, σ, hc⟩ := exists_chain f RT hv
   rw [chain_dnode hc] at h ⊢
-  exact das_tro_output_gate hc.2.2.1 h
+  exact das_tro_output_vote hc.2.2.1 h
 
 end VoteGate
 
@@ -1327,7 +1358,7 @@ theorem fastSend_troOutputs (n : ℕ) (s : Node) : (s.fastSend n).1.troOutputs =
 theorem dnode_doSend_lock (n : ℕ) (st : (Net f).State) :
     ∃ o, (dnode f ((Net f).doSend n st) n).fast.lock = ((dnode f st n).fast.lock.send o
         ((dnode f st n).troOutputs.lookup 0).isSome).1 ∧
-      o = (dnode f ((Net f).doSend n st) n).candInput ∧
+      o = (dnode f ((Net f).doSend n st) n).candOut n ∧
       ∀ q ∈ ((dnode f st n).fast.lock.send o ((dnode f st n).troOutputs.lookup 0).isSome).2,
         (n, dasPayload q) ∈ ((Net f).doSend n st).sent := by
   have hsc := sameCore_sendMid f n st
@@ -1340,16 +1371,16 @@ theorem dnode_doSend_lock (n : ℕ) (st : (Net f).State) :
     exact hsc.troOutputs.symm
   obtain ⟨h1, h2⟩ := Node.fastSend_lock n (sendMid f n st).activate.1
   rw [hF, hT] at h1 h2
-  refine ⟨((sendMid f n st).activate.1.fastSend n).1.candInput, ?_, by rw [dnode_doSend], fun q hq =>
+  refine ⟨((sendMid f n st).activate.1.fastSend n).1.candOut n, ?_, by rw [dnode_doSend], fun q hq =>
     MvaImpl.mem_sent_doSend (send_dasPayload f n _ (h2 hq))⟩
   rw [dnode_doSend]
   exact h1
 
-/-- The row and the state of a node after a send: new ones are sent, and the state is fixed once the
+/-- The ballot and the state of a node after a send: new ones are sent, and the state is fixed once the
 node has the TRO output of round `0`. -/
 theorem dnode_doSend_grp (n : ℕ) (st : (Net f).State) :
-    (∀ b, (dnode f ((Net f).doSend n st) n).fast.grp.row = some b →
-      (dnode f st n).fast.grp.row = some b ∨
+    (∀ b, (dnode f ((Net f).doSend n st) n).fast.grp.ballot = some b →
+      (dnode f st n).fast.grp.ballot = some b ∨
         (n, dasPayload (encodeCast b)) ∈ ((Net f).doSend n st).sent) ∧
     (∀ o, (dnode f ((Net f).doSend n st) n).fast.grp.state = some o →
       (dnode f st n).fast.grp.state = some o ∨
@@ -1373,11 +1404,11 @@ theorem dnode_doSend_grp (n : ℕ) (st : (Net f).State) :
   rw [hT]
   exact Option.isSome_iff_ne_none.2 h
 
-/-- The row, the state and the recorded ones of a node are kept. -/
+/-- The ballot, the state and the recorded ones of a node are kept. -/
 theorem dnode_grp_mono (RT : TroRefinement (DasRound.impl f)) {st st' : (Net f).State}
     (hv : (Net f).sem.ValidState st) (hr : (Net f).sem.Reachable st st') (n : ℕ) :
     (∀ o, (dnode f st n).fast.grp.state = some o → (dnode f st' n).fast.grp.state = some o) ∧
-    (dnode f st n).fast.grp.rowMsgs ⊆ (dnode f st' n).fast.grp.rowMsgs ∧
+    (dnode f st n).fast.grp.ballotMsgs ⊆ (dnode f st' n).fast.grp.ballotMsgs ∧
     (dnode f st n).fast.grp.stateMsgs ⊆ (dnode f st' n).fast.grp.stateMsgs := by
   obtain ⟨sJ, sJ', hvJ, hrJ, e, e'⟩ := dnode_reach RT hv hr
   simp only [e, e']
@@ -1387,20 +1418,20 @@ theorem dnode_grp_mono (RT : TroRefinement (DasRound.impl f)) {st st' : (Net f).
   | tail hr1 hs ih =>
     obtain ⟨h1, h2, h3⟩ := ih
     obtain ⟨-, g1, g2, g3⟩ := step_grp_mono hs n fun b hb => by
-      rw [((das_groupInv (valid_reach_valid hvJ hr1)).row n b hb).1]
+      rw [((das_groupInv (valid_reach_valid hvJ hr1)).ballot n b hb).1]
       simp
     exact ⟨fun o h => g1 o (h1 o h), fun _ h => g2 (h2 h), fun _ h => g3 (h3 h)⟩
 
-/-- Invariants of the messages of the group decision: honest nodes have broadcast their row and their
+/-- Invariants of the messages of the group decision: honest nodes have broadcast their ballot and their
 state, and one is recorded for each sender of a delivered one. -/
 structure GroupNet (st : (Net f).State) : Prop where
-  castSent : ∀ k b, (dnode f st k).fast.grp.row = some b →
+  castSent : ∀ k b, (dnode f st k).fast.grp.ballot = some b →
     (k, dasPayload (encodeCast b)) ∈ st.sent
   stateSent : ∀ k o, (dnode f st k).fast.grp.state = some o →
     (k, dasPayload (encodeState o)) ∈ st.sent
   castRecv : ∀ k src b, b.1.length ≤ participants.length →
     (k, (src, dasPayload (encodeCast b))) ∈ st.delivered →
-    ∃ c, (src, c) ∈ (dnode f st k).fast.grp.rowMsgs
+    ∃ c, (src, c) ∈ (dnode f st k).fast.grp.ballotMsgs
   stateRecv : ∀ k src o, (∀ b : Ballot, o = some b → b.1.length ≤ participants.length) →
     (k, (src, dasPayload (encodeState o))) ∈ st.delivered →
     ∃ c, (src, c) ∈ (dnode f st k).fast.grp.stateMsgs
@@ -1410,7 +1441,7 @@ theorem groupNet_of_valid (RT : TroRefinement (DasRound.impl f)) {st : (Net f).S
   induction hv with
   | init =>
     refine ⟨fun k v h => ?_, fun k v h => ?_, fun k src v _ hd => ?_, fun k src v _ hd => ?_⟩
-    · have : (dnode f (Net f).sem.init k).fast.grp.row = none := rfl
+    · have : (dnode f (Net f).sem.init k).fast.grp.ballot = none := rfl
       rw [this] at h
       cases h
     · have : (dnode f (Net f).sem.init k).fast.grp.state = none := rfl
@@ -1427,7 +1458,7 @@ theorem groupNet_of_valid (RT : TroRefinement (DasRound.impl f)) {st : (Net f).S
     have M := dnode_grp_mono RT hv0 hr1
     refine ⟨fun k v h => ?_, fun k v h => ?_, fun k src v hl hd => ?_, fun k src v hl hd => ?_⟩
     · rcases step_out f hstep k with e | e
-      · have e1 : (dnode f st' k).fast.grp.row = (dnode f st k).fast.grp.row :=
+      · have e1 : (dnode f st' k).fast.grp.ballot = (dnode f st k).fast.grp.ballot :=
           congrArg (fun x => x.2.2.2.1) e
         rw [e1] at h
         exact hsent (ih.castSent k v h)
@@ -1445,7 +1476,7 @@ theorem groupNet_of_valid (RT : TroRefinement (DasRound.impl f)) {st : (Net f).S
         · exact hsent (ih.stateSent k v h)
         · exact h
     · have hold : (k, (src, dasPayload (encodeCast v))) ∈ st.delivered →
-          ∃ w, (src, w) ∈ (dnode f st' k).fast.grp.rowMsgs := fun hd =>
+          ∃ w, (src, w) ∈ (dnode f st' k).fast.grp.ballotMsgs := fun hd =>
         (ih.castRecv k src v hl hd).imp fun _ h => (M k).2.1 h
       rcases MvaImplWithRBC.step_cases hstep with ⟨-, -, hdl⟩ | ⟨nid, msg, rfl⟩ | ⟨nid, -, rfl⟩
       · rw [hdl] at hd
@@ -1608,10 +1639,10 @@ variable [ConsensusInputConfig] [ConsensusValSerial] [ConsensusParticipant] [Con
   {bigStep smallStep : ℕ}
 
 include RT in
-/-- Once its gate is open, a send of an honest node activates its reliable broadcast rounds. -/
+/-- After passing `RoundsGate`, a send of an honest node activates its reliable broadcast rounds. -/
 theorem phase_bact (hfair : FairNetworkTrace (Net f) m bigStep smallStep) :
     BoundedEventual m (fun s s' => ∀ R, (∀ n, n ∈ participants → nodeIsByz n = false →
-      (dnode f s n).fast.Gate) → (∀ n, n ∈ participants → nodeIsByz n = false →
+      (dnode f s n).RoundsGate) → (∀ n, n ∈ participants → nodeIsByz n = false →
       R ≤ (dnode f s n).actRound) → ∀ n, n ∈ participants → nodeIsByz n = false →
       ∀ k ∈ participants, ∀ r ≤ R, protoId (rbc1Id k r) ∈ (bn (J := impl f) f s' n).activated ∧
         protoId (rbc2Id k r) ∈ (bn (J := impl f) f s' n).activated) smallStep := by
@@ -1652,10 +1683,10 @@ theorem phase_act (hfair : FairNetworkTrace (Net f) m bigStep smallStep) :
   exact le_trans htgt (Node.activate_actRound _).2
 
 include RT in
-/-- Once its gate is open, a send of an honest node activates its TRO rounds. -/
+/-- After passing `RoundsGate`, a send of an honest node activates its TRO rounds. -/
 theorem phase_tact (hfair : FairNetworkTrace (Net f) m bigStep smallStep) (r : ℕ) :
     BoundedEventual m (fun s s' => (∀ n, n ∈ participants → nodeIsByz n = false →
-      (dnode f s n).fast.Gate) → (∀ n, n ∈ participants → nodeIsByz n = false →
+      (dnode f s n).RoundsGate) → (∀ n, n ∈ participants → nodeIsByz n = false →
       r ≤ (dnode f s n).actRound) → TAct (J := impl f) f r s') smallStep := by
   refine bounded_eventual_imp hfair.sgt ?_ (eventually_send hfair)
   intro s s' hv _ h hgate hR n hn1 hn2
@@ -1673,7 +1704,7 @@ theorem phase_views (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
     (hsim : Always m (MvaImplWithRBC.SimOK (J :=
         ((impl f).troX f).withIcg IndexCoverGather.impl))) :
     BoundedEventual m (fun s s' => ∀ R, (∀ n, n ∈ participants → nodeIsByz n = false →
-      (dnode f s n).fast.Gate) → (∀ n, n ∈ participants → nodeIsByz n = false →
+      (dnode f s n).RoundsGate) → (∀ n, n ∈ participants → nodeIsByz n = false →
       R ≤ (dnode f s n).actRound) → ∀ h n, h ∈ participants → nodeIsByz h = false →
       n ∈ participants → nodeIsByz n = false → ∀ r ≤ R,
         Node.ViewIncl r (dnode f s h) (dnode f s' n)) (smallStep + 3 * (bigStep + smallStep)) := by
@@ -1697,7 +1728,7 @@ theorem phase_follows (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
     (hsim : Always m (MvaImplWithRBC.SimOK (J :=
         ((impl f).troX f).withIcg IndexCoverGather.impl))) :
     BoundedEventual m (fun s s' => ∀ R, (∀ n, n ∈ participants → nodeIsByz n = false →
-      (dnode f s n).fast.Gate) → (∀ n, n ∈ participants → nodeIsByz n = false →
+      (dnode f s n).RoundsGate) → (∀ n, n ∈ participants → nodeIsByz n = false →
       R ≤ (dnode f s n).actRound) → ∀ h n, h ∈ participants → nodeIsByz h = false →
       n ∈ participants → nodeIsByz n = false → ∀ r ≤ R,
         Node.Follows ((dnode f s h).decision r) ((dnode f s' n).decision r))
@@ -1875,29 +1906,27 @@ theorem AllProp.reach {s s' : (Net f).State} (hv : (Net f).sem.ValidState s)
   simp
 
 variable (f) in
-/-- The gates of all honest nodes are open: they have voted, and have the votes of a quorum. -/
-def AllGate (s : (Net f).State) : Prop :=
-  ∀ n, n ∈ participants → nodeIsByz n = false → (dnode f s n).fast.Gate
+/-- Every honest node has passed `RoundsGate`. -/
+def AllVoted (s : (Net f).State) : Prop :=
+  ∀ n, n ∈ participants → nodeIsByz n = false → (dnode f s n).RoundsGate
 
 include RT in
-/-- Once the gates of all honest nodes are open, they remain open. -/
-theorem AllGate.reach {s s' : (Net f).State} (hv : (Net f).sem.ValidState s)
-    (hr : (Net f).sem.Reachable s s') (h : AllGate f s) : AllGate f s' :=
+/-- Once every honest node has passed `RoundsGate`, their round-service gates remain open. -/
+theorem AllVoted.reach {s s' : (Net f).State} (hv : (Net f).sem.ValidState s)
+    (hr : (Net f).sem.Reachable s s') (h : AllVoted f s) : AllVoted f s' :=
   fun n hn1 hn2 => dnode_gate_mono RT hv hr (h n hn1 hn2)
 
 include RT in
-/-- What a node has sent and received in the bootstrap persists along network executions. -/
+/-- Input, support and sent flags grow monotonically along network executions. -/
 theorem dnode_bootstrap_mono {st st' : (Net f).State} (hv : (Net f).sem.ValidState st)
     (hr : (Net f).sem.Reachable st st') (n : ℕ) :
     ((dnode f st n).fast.inSent = true → (dnode f st' n).fast.inSent = true) ∧
-    ((dnode f st n).fast.pingSent = true → (dnode f st' n).fast.pingSent = true) ∧
-    ((dnode f st n).fast.vote ≠ none → (dnode f st' n).fast.vote ≠ none) ∧
     (dnode f st n).fast.inMsgs ⊆ (dnode f st' n).fast.inMsgs ∧
-    (dnode f st n).fast.pingMsgs ⊆ (dnode f st' n).fast.pingMsgs ∧
-    (dnode f st n).fast.voteMsgs ⊆ (dnode f st' n).fast.voteMsgs := by
-  obtain ⟨sJ, sJ', -, hrJ, e, e'⟩ := dnode_reach RT hv hr
+    (dnode f st n).fast.supMsgs ⊆ (dnode f st' n).fast.supMsgs ∧
+    (dnode f st n).fast.supSent ⊆ (dnode f st' n).fast.supSent := by
+  obtain ⟨sJ, sJ', hvJ, hrJ, e, e'⟩ := dnode_reach RT hv hr
   simp only [e, e']
-  exact das_bootstrap_mono hrJ n
+  exact das_bootstrap_mono hvJ hrJ n
 
 include RT in
 /-- Once a node has the valid inputs of a quorum, it keeps them. -/
@@ -1905,18 +1934,20 @@ theorem dnode_ready_mono {st st' : (Net f).State} (hv : (Net f).sem.ValidState s
     (hr : (Net f).sem.Reachable st st') (n : ℕ)
     (h : (dnode f st n).fast.ready (dnode f st n).validVotes = true) :
     (dnode f st' n).fast.ready (dnode f st' n).validVotes = true := by
-  obtain ⟨sJ, sJ', -, hrJ, e, e'⟩ := dnode_reach RT hv hr
+  obtain ⟨sJ, sJ', hvJ, hrJ, e, e'⟩ := dnode_reach RT hv hr
   simp only [e, e'] at h ⊢
-  exact das_ready_mono hrJ n h
+  exact das_ready_mono hvJ hrJ n h
 
 include RT in
-/-- The row of a node that has voted, or its absence, does not change. -/
-theorem dnode_row_voted {st st' : (Net f).State} (hv : (Net f).sem.ValidState st)
-    (hr : (Net f).sem.Reachable st st') (n : ℕ) (h : (dnode f st n).fast.vote ≠ none) :
-    (dnode f st' n).fast.grp.row = (dnode f st n).fast.grp.row := by
-  obtain ⟨sJ, sJ', -, hrJ, e, e'⟩ := dnode_reach RT hv hr
-  simp only [e, e'] at h ⊢
-  exact das_row_voted hrJ n h
+/-- With the valid inputs of a quorum, the support cannot expand while its sender waits to vote. -/
+theorem dnode_supSent_stable {st st' : (Net f).State} (hv : (Net f).sem.ValidState st)
+    (hr : (Net f).sem.Reachable st st') (n : ℕ)
+    (hq : (dnode f st n).fast.ready (dnode f st n).validVotes = true)
+    (hs : (dnode f st n).fast.supSent ≠ []) (hn : (dnode f st' n).fast.vote = none) :
+    (dnode f st' n).fast.supSent = (dnode f st n).fast.supSent := by
+  obtain ⟨sJ, sJ', hvJ, hrJ, e, e'⟩ := dnode_reach RT hv hr
+  simp only [e, e'] at hq hs hn ⊢
+  exact das_supSent_stable hvJ hrJ n hq hs hn
 
 /-- A network send is a fast send of a node with the same bootstrap fields and proposal. -/
 theorem sendMid_bootstrap (n : ℕ) (st : (Net f).State) :
@@ -1927,36 +1958,45 @@ theorem sendMid_bootstrap (n : ℕ) (st : (Net f).State) :
   have h := sameCore_sendMid f n st
   exact ⟨h.fast.symm, h.proposal.symm, h.validVotes.symm⟩
 
-/-- The input, the ping and the vote of a node have been sent, and delivered ones are recorded. -/
+/-- Sent bootstrap state has corresponding wire messages, and delivered bootstrap messages are
+recorded. Support messages fit the public decoder bound because input senders are unique. -/
 structure BootstrapNet (st : (Net f).State) : Prop where
   inputSent : ∀ n, (dnode f st n).fast.inSent = true → ∃ v,
     (dnode f st n).proposal = some v ∧ (n, dasPayload (encodeInput v)) ∈ st.sent
-  pingSent : ∀ n, (dnode f st n).fast.pingSent = true → (n, dasPayload encodePing) ∈ st.sent
-  voteSent : ∀ n, (dnode f st n).fast.vote ≠ none → ∃ p, VotePayload p ∧ (n, dasPayload p) ∈ st.sent
+  supportSent : ∀ n j, j ∈ (dnode f st n).fast.supSent → ∃ l p,
+    SupportPayload l p ∧ l.length ≤ participants.length ∧ (n, dasPayload p) ∈ st.sent ∧
+      ∃ v, (j, v) ∈ l
   inputRecv : ∀ n src v, (n, (src, dasPayload (encodeInput v))) ∈ st.delivered →
     ∃ w, (src, w) ∈ (dnode f st n).fast.inMsgs
-  pingRecv : ∀ n src, (n, (src, dasPayload encodePing)) ∈ st.delivered →
-    src ∈ (dnode f st n).fast.pingMsgs
-  voteRecv : ∀ n src p, VotePayload p → (n, (src, dasPayload p)) ∈ st.delivered →
+  supportRecv : ∀ n src l p, SupportPayload l p → l.length ≤ participants.length →
+    (n, (src, dasPayload p)) ∈ st.delivered →
+      ∀ e ∈ l, (src, supEntry e) ∈ (dnode f st n).fast.supMsgs
+  voteSent : ∀ n, (dnode f st n).fast.vote ≠ none →
+    (∃ o, (n, dasPayload (encodeVote o)) ∈ st.sent) ∨
+      (∃ b, b.1.length ≤ participants.length ∧ (n, dasPayload (encodeCast b)) ∈ st.sent)
+  voteRecv : ∀ n src p,
+    ((∃ o, p = encodeVote o) ∨ (∃ b, b.1.length ≤ participants.length ∧ p = encodeCast b)) →
+    (n, (src, dasPayload p)) ∈ st.delivered →
     ∃ o, (src, o) ∈ (dnode f st n).fast.voteMsgs
 
 include RT in
-/-- Network delivery and the fast send maintain the bootstrap invariants. -/
+/-- Authenticated network delivery and the fast send handler maintain the bootstrap ledger. -/
 theorem bootstrapNet_of_valid {st : (Net f).State} (hv : (Net f).sem.ValidState st) :
     BootstrapNet st := by
   induction hv with
   | init =>
-    refine ⟨fun n h => ?_, fun n h => ?_, fun n h => ?_, fun n src v h => ?_, fun n src h => ?_,
-      fun n src p hp h => ?_⟩
+    refine ⟨fun n h => ?_, fun n j h => ?_, fun n src v h => ?_, fun n src l p hp hl h => ?_,
+      fun n h => ?_, fun n src p _ h => ?_⟩
     · change false = true at h
       cases h
-    · change false = true at h
+    · change j ∈ ([] : List ℕ) at h
       cases h
-    · exact absurd rfl h
     · change _ ∈ ([] : List _) at h
       cases h
     · change _ ∈ ([] : List _) at h
       cases h
+    · change (none : Option _) ≠ none at h
+      exact absurd rfl h
     · change _ ∈ ([] : List _) at h
       cases h
   | @step st st' hv0 hs ih =>
@@ -1964,75 +2004,244 @@ theorem bootstrapNet_of_valid {st : (Net f).State} (hv : (Net f).sem.ValidState 
     have hsent : st.sent ⊆ st'.sent :=
       (MvaImplWithRbcIcg.reach_grows (J := (impl f).troX f) hv0 hr).2.2
     have M := dnode_bootstrap_mono RT hv0 hr
-    -- what is delivered in the step is handled by the receiver
-    have hdeliv : ∀ n src q, (n, (src, dasPayload q)) ∈ st'.delivered →
-        (n, (src, dasPayload q)) ∈ st.delivered ∨
-          dnode f st' n = (dnode f st n).handleMsg (src, q) := fun n src q hd => by
-      rcases MvaImplWithRBC.step_cases hs with ⟨-, -, hdl⟩ | ⟨nid, msg, rfl⟩ | ⟨nid, -, rfl⟩
-      · rw [hdl] at hd
-        exact .inl hd
-      · change (n, (src, dasPayload q)) ∈ (nid, msg) :: st.delivered at hd
-        rcases List.mem_cons.1 hd with he | hd
-        · obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
-          exact .inr (dnode_doDeliver_das f _ _ _ _)
-        · exact .inl hd
-      · exact .inl hd
-    refine ⟨fun n h => ?_, fun n h => ?_, fun n h => ?_, fun n src v hd => ?_, fun n src hd => ?_,
-      fun n src p hp hd => ?_⟩
-    · by_cases hb : (dnode f st n).fast.inSent = true
-      · obtain ⟨v, hp, hm⟩ := ih.inputSent n hb
+    have Mv := dnode_voteMsgs_mono RT hv0 hr
+    refine ⟨fun n h => ?_, fun n j h => ?_, fun n src v hd => ?_, fun n src l p hp hl hd e he => ?_,
+      fun n h => ?_, fun n src p hp hd => ?_⟩
+    · rcases step_bootstrapOut f hs n with hsame | rfl
+      · have hi : (dnode f st' n).fast.inSent = (dnode f st n).fast.inSent :=
+          congrArg Prod.fst hsame
+        rw [hi] at h
+        obtain ⟨v, hp, hm⟩ := ih.inputSent n h
         exact ⟨v, (dnode_mono RT hv0 hr n).2.2.2.2.2.2.2 v hp, hsent hm⟩
-      · rcases step_bootstrapOut f hs n with hsame | rfl
-        · exact absurd ((congrArg Prod.fst hsame).symm.trans h) hb
-        · rw [dnode_doSend] at h
+      · cases hb : (dnode f st n).fast.inSent with
+        | true =>
+          obtain ⟨v, hp, hm⟩ := ih.inputSent n hb
+          exact ⟨v, (dnode_mono RT hv0 hr n).2.2.2.2.2.2.2 v hp, hsent hm⟩
+        | false =>
+          rw [dnode_doSend] at h
           have hB := sendMid_bootstrap n st
           obtain ⟨v, hp, hm⟩ := Node.fastSend_input_new n (sendMid f n st).activate.1 h
-            (by rw [hB.1]; exact Bool.eq_false_iff.2 hb)
+            (by rw [hB.1]; exact hb)
           rw [hB.2.1] at hp
           exact ⟨v, (dnode_mono RT hv0 hr n).2.2.2.2.2.2.2 v hp,
             MvaImpl.mem_sent_doSend (send_dasPayload f n _ hm)⟩
-    · by_cases hb : (dnode f st n).fast.pingSent = true
-      · exact hsent (ih.pingSent n hb)
+    · by_cases hold : j ∈ (dnode f st n).fast.supSent
+      · obtain ⟨l, p, hp, hl, hm, hv⟩ := ih.supportSent n j hold
+        exact ⟨l, p, hp, hl, hsent hm, hv⟩
       · rcases step_bootstrapOut f hs n with hsame | rfl
-        · exact absurd ((congrArg (fun x => x.2.1) hsame).symm.trans h) hb
+        · have he : (dnode f st' n).fast.supSent = (dnode f st n).fast.supSent :=
+            congrArg (fun x => x.2.1) hsame
+          exact (hold (he ▸ h)).elim
         · rw [dnode_doSend] at h
-          have h' := Node.fastSend_ping_new h
-          rw [(sendMid_bootstrap n st).1] at h'
-          exact MvaImpl.mem_sent_doSend (send_dasPayload f n _ (h'.resolve_left hb))
-    · by_cases hb : (dnode f st n).fast.vote = none
+          have hB := sendMid_bootstrap n st
+          obtain ⟨l, p, hp, hm, hj, -, hlen⟩ := Node.fastSend_support_new n
+            (sendMid f n st).activate.1 j h (by rw [hB.1]; exact hold)
+          have hbound : (dnode f st n).fast.inMsgs.length ≤ participants.length := by
+            obtain ⟨sX, sJ, σ, hc⟩ := exists_chain f RT hv0
+            rw [chain_dnode hc]
+            exact das_input_length_le hc.2.2.1 n
+          exact ⟨l, p, hp, le_trans (by simpa only [hB.1] using hlen) hbound,
+            MvaImpl.mem_sent_doSend (send_dasPayload f n _ hm), hj⟩
+    · have hold : (n, (src, dasPayload (encodeInput v))) ∈ st.delivered →
+          ∃ w, (src, w) ∈ (dnode f st' n).fast.inMsgs := fun h =>
+        (ih.inputRecv n src v h).imp fun _ h => (M n).2.1 h
+      rcases MvaImplWithRBC.step_cases hs with ⟨-, -, hdl⟩ | ⟨nid, msg, rfl⟩ | ⟨nid, -, rfl⟩
+      · rw [hdl] at hd
+        exact hold hd
+      · change (n, (src, dasPayload (encodeInput v))) ∈ (nid, msg) :: st.delivered at hd
+        rcases List.mem_cons.1 hd with he | hd
+        · obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
+          rw [dnode_doDeliver_das]
+          exact Node.handleMsg_input _ _ _
+        · exact hold hd
+      · exact hold hd
+    · have hold : (n, (src, dasPayload p)) ∈ st.delivered →
+          (src, supEntry e) ∈ (dnode f st' n).fast.supMsgs := fun h =>
+        (M n).2.2.1 (ih.supportRecv n src l p hp hl h e he)
+      rcases MvaImplWithRBC.step_cases hs with ⟨-, -, hdl⟩ | ⟨nid, msg, rfl⟩ | ⟨nid, -, rfl⟩
+      · rw [hdl] at hd
+        exact hold hd
+      · change (n, (src, dasPayload p)) ∈ (nid, msg) :: st.delivered at hd
+        rcases List.mem_cons.1 hd with hx | hd
+        · obtain ⟨rfl, rfl⟩ := Prod.mk.inj hx
+          rw [dnode_doDeliver_das]
+          exact Node.handleMsg_supportPayload _ _ _ _ hp hl e he
+        · exact hold hd
+      · exact hold hd
+    · by_cases hold : (dnode f st n).fast.vote ≠ none
+      · exact (ih.voteSent n hold).imp
+          (fun ⟨o, hm⟩ => ⟨o, hsent hm⟩)
+          (fun ⟨b, hb, hm⟩ => ⟨b, hb, hsent hm⟩)
       · rcases step_bootstrapOut f hs n with hsame | rfl
-        · exact absurd ((congrArg (fun x => x.2.2) hsame).trans hb) h
+        · have hv' : (dnode f st' n).fast.vote = (dnode f st n).fast.vote :=
+            congrArg (fun x => x.2.2) hsame
+          exact absurd (hv' ▸ h) hold
         · rw [dnode_doSend] at h
-          obtain ⟨p, hm, hp⟩ := Node.fastSend_vote_report n (sendMid f n st).activate.1 h
-            (by rw [(sendMid_bootstrap n st).1]; exact hb)
-          exact ⟨p, hp, MvaImpl.mem_sent_doSend (send_dasPayload f n _ hm)⟩
-      · obtain ⟨p, hp, hm⟩ := ih.voteSent n hb
-        exact ⟨p, hp, hsent hm⟩
-    · rcases hdeliv n src _ hd with hd | e
-      · exact (ih.inputRecv n src v hd).imp fun _ h => (M n).2.2.2.1 h
-      · rw [e]
-        exact Node.handleMsg_input _ _ _
-    · rcases hdeliv n src _ hd with hd | e
-      · exact (M n).2.2.2.2.1 (ih.pingRecv n src hd)
-      · rw [e]
-        exact Node.handleMsg_ping _ _
-    · rcases hdeliv n src _ hd with hd | e
-      · exact (ih.voteRecv n src p hp hd).imp fun _ h => (M n).2.2.2.2.2 h
-      · rw [e]
-        exact Node.handleMsg_votePayload _ _ hp
+          have hB := sendMid_bootstrap n st
+          rcases Node.fastSend_vote_new n (sendMid f n st).activate.1 h
+              (by rw [hB.1]; exact not_not.1 hold) with ⟨o, hm⟩ | ⟨b, hb, hm⟩
+          · exact .inl ⟨o, MvaImpl.mem_sent_doSend (send_dasPayload f n _ hm)⟩
+          · exact .inr ⟨b, hb, MvaImpl.mem_sent_doSend (send_dasPayload f n _ hm)⟩
+    · have hold : (n, (src, dasPayload p)) ∈ st.delivered →
+          ∃ o, (src, o) ∈ (dnode f st' n).fast.voteMsgs := fun h =>
+        (ih.voteRecv n src p hp h).imp fun _ h => Mv n h
+      rcases MvaImplWithRBC.step_cases hs with ⟨-, -, hdl⟩ | ⟨nid, msg, rfl⟩ | ⟨nid, -, rfl⟩
+      · rw [hdl] at hd
+        exact hold hd
+      · change (n, (src, dasPayload p)) ∈ (nid, msg) :: st.delivered at hd
+        rcases List.mem_cons.1 hd with hx | hd
+        · obtain ⟨rfl, rfl⟩ := Prod.mk.inj hx
+          rw [dnode_doDeliver_das]
+          rcases hp with ⟨o, rfl⟩ | ⟨b, hb, rfl⟩
+          · exact Node.handleMsg_vote _ _ _
+          · exact Node.handleMsg_cast_vote _ _ _ hb
+        · exact hold hd
+      · exact hold hd
 
-/-- A validation period, an input send and three delivery/send periods suffice to vote and to receive
-the votes of all honest nodes. -/
-def bootstrapDelay (bigStep smallStep voteDelay : ℕ) : ℕ :=
-  voteDelay + smallStep + (bigStep + smallStep) + (bigStep + smallStep) + (bigStep + smallStep)
+omit [ConsensusNodeAssump] [ConsensusAssump] [AsksConfig] [TroConfig] [StandardConfig f] in
+theorem Node.fastSend_wait_step (nid : ℕ) (s : Node)
+    (hv : s.fast.vote ≠ none) (hq : IsQuorum (s.fast.voters fun _ => true)) :
+    min (s.fast.wait + 1) fallbackTicks ≤ (s.fastSend nid).1.fast.wait := by
+  have hp3_wait : ((((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput s.proposal).1.castVote
+      nid s.validVotes (s.troOutputs.lookup 0).isSome).1.sendSupport nid s.validVotes |>.1.wait = s.fast.wait :=
+    Node.fastSend_preWait nid s
+  have hp3_vote : ((((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput s.proposal).1.castVote
+      nid s.validVotes (s.troOutputs.lookup 0).isSome).1.sendSupport nid s.validVotes |>.1.vote.isSome = true := by
+    rw [Fast.sendSupport_fields]
+    obtain ⟨o, ho⟩ := Option.ne_none_iff_exists'.1 hv
+    have hpre : (((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput s.proposal).1.vote = some o := by
+      rw [Fast.sendInput_fields]; dsimp only; rw [Fast.choose_fields]; exact ho
+    simp [Fast.castVote, hpre]
+  have hp3_vm : ((((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput s.proposal).1.castVote
+      nid s.validVotes (s.troOutputs.lookup 0).isSome).1.sendSupport nid s.validVotes |>.1.voteMsgs = s.fast.voteMsgs := by
+    rw [Fast.sendSupport_fields, Fast.castVote_fields, Fast.sendInput_fields]
+    dsimp only
+    rw [Fast.choose_fields]
+    rfl
+  have hqb : isQuorumB (s.fast.voters fun _ => true) = true := by
+    simpa only [isQuorumB_eq, decide_eq_true_eq] using hq
+  unfold Node.fastSend
+  dsimp only
+  change min (s.fast.wait + 1) fallbackTicks ≤
+    if (((((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput s.proposal).1.castVote
+        nid s.validVotes (s.troOutputs.lookup 0).isSome).1.sendSupport nid s.validVotes).1.vote.isSome &&
+      isQuorumB ((((((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput s.proposal).1.castVote
+        nid s.validVotes (s.troOutputs.lookup 0).isSome).1.sendSupport nid s.validVotes).1.voters fun _ => true) &&
+      (((((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput s.proposal).1.castVote
+        nid s.validVotes (s.troOutputs.lookup 0).isSome).1.sendSupport nid s.validVotes).1.wait < fallbackTicks
+    then (((((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput s.proposal).1.castVote
+        nid s.validVotes (s.troOutputs.lookup 0).isSome).1.sendSupport nid s.validVotes).1.wait + 1
+    else (((((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput s.proposal).1.castVote
+        nid s.validVotes (s.troOutputs.lookup 0).isSome).1.sendSupport nid s.validVotes).1.wait
+  have hqv : isQuorumB ((((((s.fast.fix (s.troOutputs.lookup 0).isSome).choose nid s.validVotes).sendInput s.proposal).1.castVote
+      nid s.validVotes (s.troOutputs.lookup 0).isSome).1.sendSupport nid s.validVotes).1.voters fun _ => true) = true := by
+    unfold Fast.voters
+    rw [hp3_vm]
+    exact hqb
+  rw [hp3_vote, hqv, hp3_wait]
+  simp only [Bool.true_and, decide_eq_true_eq]
+  split_ifs <;> omega
 
 include RT in
-/-- Honest proposals and their validation open the gates of all honest nodes without RBC or TRO. With the
-valid inputs of a quorum, a node sends its ping. Once the ping is back, the node votes at its next send.
-Then the votes of all honest nodes, a quorum, are delivered. -/
+theorem dnode_wait_mono {st st' : (Net f).State} (hv : (Net f).sem.ValidState st)
+    (hr : (Net f).sem.Reachable st st') (n : ℕ) :
+    (dnode f st n).fast.wait ≤ (dnode f st' n).fast.wait := by
+  obtain ⟨sJ, sJ', -, hrJ, e, e'⟩ := dnode_reach RT hv hr
+  rw [e, e']
+  clear e e'
+  induction hrJ with
+  | refl => exact le_rfl
+  | tail _ hs ih => exact le_trans ih (step_wait_mono hs n)
+
+include RT in
+theorem phase_wait (hfair : FairNetworkTrace (Net f) m bigStep smallStep) :
+    ∀ k : ℕ, BoundedEventual m (fun s s' =>
+      (∀ n, n ∈ participants → nodeIsByz n = false →
+        (dnode f s n).fast.vote ≠ none ∧ IsQuorum ((dnode f s n).fast.voters fun _ => true)) →
+      ∀ n, n ∈ participants → nodeIsByz n = false →
+        (dnode f s' n).fast.vote ≠ none ∧ IsQuorum ((dnode f s' n).fast.voters fun _ => true) ∧
+        min (k + 1) fallbackTicks ≤ (dnode f s' n).fast.wait) ((k + 1) * smallStep)
+  | 0 => by
+    have h1 := bounded_eventual_imp hfair.sgt
+      (B := fun s s' =>
+        (∀ n, n ∈ participants → nodeIsByz n = false →
+          (dnode f s n).fast.vote ≠ none ∧ IsQuorum ((dnode f s n).fast.voters fun _ => true)) →
+        ∀ n, n ∈ participants → nodeIsByz n = false →
+          (dnode f s' n).fast.vote ≠ none ∧ IsQuorum ((dnode f s' n).fast.voters fun _ => true) ∧
+          min 1 fallbackTicks ≤ (dnode f s' n).fast.wait)
+      (fun s s' hv hr hB hpre n hn1 hn2 => by
+        obtain ⟨t, hst, hts⟩ := hB n hn1 hn2
+        have hvt := valid_reach_valid hv hst
+        have hvs := MvaImplWithRbcIcg.valid_doSend (J := (impl f).troX f) hvt hn1 hn2
+        have h1 := hpre n hn1 hn2
+        have hvt_v : (dnode f t n).fast.vote ≠ none := dnode_vote_mono RT hv hst h1.1
+        have hvt_q : IsQuorum ((dnode f t n).fast.voters fun _ => true) :=
+          is_quorum_superset h1.2 fun j hj => by
+            obtain ⟨hj1, o, ho, -⟩ := Fast.mem_voters.1 hj
+            exact Fast.mem_voters.2 ⟨hj1, o, dnode_voteMsgs_mono RT hv hst n ho, rfl⟩
+        have hstep_w : min ((dnode f t n).fast.wait + 1) fallbackTicks ≤
+            (dnode f ((Net f).doSend n t) n).fast.wait := by
+          rw [dnode_doSend]
+          have hB' := sendMid_bootstrap n t
+          have hst' := Node.fastSend_wait_step n (sendMid f n t).activate.1
+            (by rw [hB'.1]; exact hvt_v) (by rw [hB'.1]; exact hvt_q)
+          simpa only [hB'.1] using hst'
+        refine ⟨dnode_vote_mono RT hv hr h1.1,
+          is_quorum_superset h1.2 fun j hj => ?_,
+          le_trans (by omega) (le_trans hstep_w (dnode_wait_mono RT hvs hts n))⟩
+        obtain ⟨hj1, o, ho, -⟩ := Fast.mem_voters.1 hj
+        exact Fast.mem_voters.2 ⟨hj1, o, dnode_voteMsgs_mono RT hv hr n ho, rfl⟩)
+      (eventually_send hfair)
+    simpa only [Nat.zero_add, Nat.one_mul] using h1
+  | k + 1 => by
+    have hstep := bounded_eventual_bounded_eventual hfair.sgt
+      (C := fun s s' =>
+        (∀ n, n ∈ participants → nodeIsByz n = false →
+          (dnode f s n).fast.vote ≠ none ∧ IsQuorum ((dnode f s n).fast.voters fun _ => true)) →
+        ∀ n, n ∈ participants → nodeIsByz n = false →
+          (dnode f s' n).fast.vote ≠ none ∧ IsQuorum ((dnode f s' n).fast.voters fun _ => true) ∧
+          min (k + 2) fallbackTicks ≤ (dnode f s' n).fast.wait)
+      (fun s s1 s2 hv hr1 hr2 hA hB hpre n hn1 hn2 => by
+        have hv1 := valid_reach_valid hv hr1
+        obtain ⟨t, hst, hts⟩ := hB n hn1 hn2
+        have hvt := valid_reach_valid hv1 hst
+        have hvs := MvaImplWithRbcIcg.valid_doSend (J := (impl f).troX f) hvt hn1 hn2
+        have h1 := hA hpre n hn1 hn2
+        have hvt_v : (dnode f t n).fast.vote ≠ none := dnode_vote_mono RT hv1 hst h1.1
+        have hvt_q : IsQuorum ((dnode f t n).fast.voters fun _ => true) :=
+          is_quorum_superset h1.2.1 fun j hj => by
+            obtain ⟨hj1, o, ho, -⟩ := Fast.mem_voters.1 hj
+            exact Fast.mem_voters.2 ⟨hj1, o, dnode_voteMsgs_mono RT hv1 hst n ho, rfl⟩
+        have hvt_w : min (k + 1) fallbackTicks ≤ (dnode f t n).fast.wait :=
+          le_trans h1.2.2 (dnode_wait_mono RT hv1 hst n)
+        have hstep_w : min ((dnode f t n).fast.wait + 1) fallbackTicks ≤
+            (dnode f ((Net f).doSend n t) n).fast.wait := by
+          rw [dnode_doSend]
+          have hB' := sendMid_bootstrap n t
+          have hst' := Node.fastSend_wait_step n (sendMid f n t).activate.1
+            (by rw [hB'.1]; exact hvt_v) (by rw [hB'.1]; exact hvt_q)
+          simpa only [hB'.1] using hst'
+        refine ⟨dnode_vote_mono RT hv1 hr2 h1.1,
+          is_quorum_superset h1.2.1 fun j hj => ?_,
+          le_trans (by omega) (le_trans hstep_w (dnode_wait_mono RT hvs hts n))⟩
+        obtain ⟨hj1, o, ho, -⟩ := Fast.mem_voters.1 hj
+        exact Fast.mem_voters.2 ⟨hj1, o, dnode_voteMsgs_mono RT hv1 hr2 n ho, rfl⟩)
+      (phase_wait hfair k) (eventually_send hfair)
+    have heq : (k + 1) * smallStep + smallStep = (k + 1 + 1) * smallStep := by ring
+    rwa [heq] at hstep
+
+/-- A validation period, an input send, three delivery/send periods, and the optimistic fast-path
+window suffice to pass `RoundsGate`. -/
+def bootstrapDelay (bigStep smallStep voteDelay : ℕ) : ℕ :=
+  voteDelay + smallStep + (bigStep + smallStep) + smallStep + (bigStep + smallStep) +
+    (bigStep + smallStep) + fallbackTicks * smallStep
+
+include RT in
+/-- Honest proposals and their validation bootstrap all local votes, a quorum of received votes,
+and the optimistic fast-path window without RBC or TRO. -/
 theorem phase_bootstrap (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
     {voteDelay : ℕ} (hmva : BoundedEventual m (MvaSpread f) voteDelay) :
-    BoundedEventual m (fun s s' => AllProp f s → AllGate f s')
+    BoundedEventual m (fun s s' => AllProp f s → AllVoted f s')
       (bootstrapDelay bigStep smallStep voteDelay) := by
   have cI := bounded_eventual_bounded_eventual hfair.sgt
     (C := fun s s2 => AllProp f s → ∀ n, n ∈ participants → nodeIsByz n = false →
@@ -2056,8 +2265,7 @@ theorem phase_bootstrap (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
     hmva (eventually_send hfair)
   have cQ := bounded_eventual_bounded_eventual hfair.sgt
     (C := fun s s3 => AllProp f s → ∀ n, n ∈ participants → nodeIsByz n = false →
-      (dnode f s3 n).fast.ready (dnode f s3 n).validVotes = true ∧
-        (dnode f s3 n).fast.pingSent = true)
+      (dnode f s3 n).fast.ready (dnode f s3 n).validVotes = true ∧ (dnode f s3 n).fast.supSent ≠ [])
     (fun s s2 s3 hv hr1 hr2 hA hB hp n hn1 hn2 => by
       have hv2 := valid_reach_valid hv hr1
       obtain ⟨t, hst, hts, hdel⟩ := hB n hn1 hn2
@@ -2086,12 +2294,13 @@ theorem phase_bootstrap (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
       have hm := sendMid_bootstrap n t
       have hrt : (dnode f t n).fast.ready (dnode f t n).validVotes = true := by
         simpa only [Fast.ready, isQuorumB_eq, decide_eq_true_eq] using hin
-      have hq := Node.fastSend_ping_ready (nid := n) (s := (sendMid f n t).activate.1)
+      have hq := Node.fastSend_support_ready n (sendMid f n t).activate.1
+        (fun h => by obtain ⟨k, hk, -⟩ := quorum_exists_honest h; cases hk)
         (by simpa only [hm.1, hm.2.2] using hrt)
       rw [← dnode_doSend] at hq
-      exact ⟨dnode_ready_mono RT hvt (hts.head
-        (.ofLocal (MvaImpl.LocalProbStep.send hn1 hn2) List.mem_cons_self)) n hrt,
-        (dnode_bootstrap_mono RT hvs hts n).2.1 hq⟩)
+      refine ⟨dnode_ready_mono RT hvt (hts.head
+        (.ofLocal (MvaImpl.LocalProbStep.send hn1 hn2) List.mem_cons_self)) n hrt, fun h => hq ?_⟩
+      exact List.subset_nil.1 (h ▸ (dnode_bootstrap_mono RT hvs hts n).2.2.2))
     cI (round_send hfair)
   have cV := bounded_eventual_bounded_eventual hfair.sgt
     (C := fun s s4 => AllProp f s → ∀ n, n ∈ participants → nodeIsByz n = false →
@@ -2101,30 +2310,62 @@ theorem phase_bootstrap (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
       obtain ⟨t, hst, hts, hdel⟩ := hB n hn1 hn2
       have hvt := valid_reach_valid hv3 hst
       have hvs := MvaImplWithRbcIcg.valid_doSend (J := (impl f).troX f) hvt hn1 hn2
-      obtain ⟨hrd, hps⟩ := hA hp n hn1 hn2
-      have hback := (bootstrapNet_of_valid RT hvt).pingRecv n n
-        (hdel _ ((bootstrapNet_of_valid RT hv3).pingSent n hps) hn1 hn2)
+      obtain ⟨hrd, hne⟩ := hA hp n hn1 hn2
+      by_cases hnv : (dnode f t n).fast.vote ≠ none
+      · exact dnode_vote_mono RT hvt
+          (hts.head (.ofLocal (MvaImpl.LocalProbStep.send hn1 hn2) List.mem_cons_self)) hnv
+      have heq := dnode_supSent_stable RT hv3 hst n hrd hne (not_not.1 hnv)
+      have hf : (dnode f t n).fast.flushed n = true := by
+        simp only [Fast.flushed, List.all_eq_true]
+        intro j hj
+        rw [heq] at hj
+        obtain ⟨l, p, hp, hl, hs, v, hv⟩ := (bootstrapNet_of_valid RT hv3).supportSent n j hj
+        have hm := (bootstrapNet_of_valid RT hvt).supportRecv n n l p hp hl
+          (hdel _ hs hn1 hn2) (j, v) hv
+        exact List.any_eq_true.2 ⟨(n, supEntry (j, v)), hm, by simp [supEntry]⟩
       have hs : (dnode f ((Net f).doSend n t) n).fast.vote ≠ none := by
         rw [dnode_doSend]
         apply Node.fastSend_vote_ready
         · simpa only [(sendMid_bootstrap n t).1, (sendMid_bootstrap n t).2.2] using
             dnode_ready_mono RT hv3 hst n hrd
-        · simpa only [(sendMid_bootstrap n t).1] using hback
-      exact (dnode_bootstrap_mono RT hvs hts n).2.2.1 hs)
+        · simpa only [(sendMid_bootstrap n t).1, heq] using hne
+        · simpa only [Fast.flushed, (sendMid_bootstrap n t).1] using hf
+      exact dnode_vote_mono RT hvs hts hs)
     cQ (round_send hfair)
-  refine bounded_eventual_bounded_eventual hfair.sgt ?_ cV (round_send hfair)
-  intro s s4 s5 hv hr1 hr2 hA hB hp n hn1 hn2
-  have hv4 := valid_reach_valid hv hr1
-  obtain ⟨t, hst, hts, hdel⟩ := hB n hn1 hn2
-  have hvt := valid_reach_valid hv4 hst
-  refine dnode_gate_mono RT hvt
-    (hts.head (.ofLocal (MvaImpl.LocalProbStep.send hn1 hn2) List.mem_cons_self))
-    ⟨(dnode_bootstrap_mono RT hv4 hst n).2.2.1 (hA hp n hn1 hn2),
-      is_quorum_superset honest_set_quorum fun k hk => ?_⟩
-  obtain ⟨hk1, hk2⟩ := MvaImplWithRbcIcg.mem_honestSet hk
-  obtain ⟨p, hpp, hm⟩ := (bootstrapNet_of_valid RT hv4).voteSent k (hA hp k hk1 hk2)
-  exact Fast.mem_voters.2 ⟨hk1, ((bootstrapNet_of_valid RT hvt).voteRecv n k p hpp
-    (hdel _ hm hk1 hk2)).imp fun _ h => ⟨h, rfl⟩⟩
+  have cG := bounded_eventual_bounded_eventual hfair.sgt
+    (C := fun s s5 => AllProp f s → ∀ n, n ∈ participants → nodeIsByz n = false →
+      (dnode f s5 n).fast.vote ≠ none ∧ IsQuorum ((dnode f s5 n).fast.voters fun _ => true))
+    (fun s s4 s5 hv hr1 hr2 hA hB hp n hn1 hn2 => by
+      have hv4 := valid_reach_valid hv hr1
+      obtain ⟨t, hst, hts, hdel⟩ := hB n hn1 hn2
+      have hvt := valid_reach_valid hv4 hst
+      have hq_t : IsQuorum ((dnode f t n).fast.voters fun _ => true) := by
+        refine is_quorum_superset honest_set_quorum fun k hk => ?_
+        obtain ⟨hk1, hk2⟩ := MvaImplWithRbcIcg.mem_honestSet hk
+        have hbn4 := bootstrapNet_of_valid RT hv4
+        have hbnt := bootstrapNet_of_valid RT hvt
+        rcases hbn4.voteSent k (hA hp k hk1 hk2) with ⟨o, hs⟩ | ⟨b, hb, hs⟩
+        · obtain ⟨w, hw⟩ := hbnt.voteRecv n k (encodeVote o) (.inl ⟨o, rfl⟩) (hdel _ hs hk1 hk2)
+          exact Fast.mem_voters.2 ⟨hk1, w, hw, rfl⟩
+        · obtain ⟨w, hw⟩ := hbnt.voteRecv n k (encodeCast b) (.inr ⟨b, hb, rfl⟩) (hdel _ hs hk1 hk2)
+          exact Fast.mem_voters.2 ⟨hk1, w, hw, rfl⟩
+      have hrs : (Net f).sem.Reachable t s5 :=
+        hts.head (.ofLocal (MvaImpl.LocalProbStep.send hn1 hn2) List.mem_cons_self)
+      refine ⟨dnode_vote_mono RT hv4 hr2 (hA hp n hn1 hn2),
+        is_quorum_superset hq_t fun j hj => ?_⟩
+      obtain ⟨hj1, o, ho, -⟩ := Fast.mem_voters.1 hj
+      exact Fast.mem_voters.2 ⟨hj1, o, dnode_voteMsgs_mono RT hvt hrs n ho, rfl⟩)
+    cV (round_send hfair)
+  have cW := bounded_eventual_bounded_eventual hfair.sgt
+    (C := fun s s6 => AllProp f s → AllVoted f s6)
+    (fun s s5 s6 _ _ _ hA hB hp n hn1 hn2 => by
+      have h := hB (hA hp) n hn1 hn2
+      exact ⟨h.1, h.2.1, by simpa [fallbackTicks] using h.2.2⟩)
+    cG (phase_wait RT hfair (fallbackTicks - 1))
+  refine bounded_eventual_extension hfair.sgt
+    (fun s s' s'' hv hr1 hr2 h hp => (h hp).reach RT (valid_reach_valid hv hr1) hr2) cW ?_
+  unfold bootstrapDelay fallbackTicks
+  omega
 
 
 end Bootstrap
@@ -2156,7 +2397,7 @@ theorem phase_rbc1 (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
     (hsim : Always m (MvaImplWithRBC.SimOK (J :=
         ((impl f).troX f).withIcg IndexCoverGather.impl))) :
     BoundedEventual m (fun s s' => ∀ R, (∀ n, n ∈ participants → nodeIsByz n = false →
-      (dnode f s n).fast.Gate) → (∀ n, n ∈ participants → nodeIsByz n = false →
+      (dnode f s n).RoundsGate) → (∀ n, n ∈ participants → nodeIsByz n = false →
       R ≤ (dnode f s n).actRound) → ∀ r ≤ R, ∀ k v,
       ((∃ h, h ∈ participants ∧ nodeIsByz h = false ∧
           (dnode f s h).rbc1Outputs.lookup (r, k) = some v) ∨
@@ -2219,11 +2460,11 @@ theorem das_tvote (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
       · obtain ⟨-, ⟨k, hk, hl⟩, -⟩ := tro_vote_facts RT hRT hv hh2 hvt
         refine ⟨k, hk, fun n hn1 hn2 => ⟨(dnode_mono RT hv1 hr2 n).1
           (hA hact h v ⟨hh1, hh2, .inl hvt⟩ n hn1 hn2), ?_⟩⟩
-        exact hB r (tact_gate RT hv1 (hact.reach f RT hv hr1)) hR r le_rfl k v (.inl ⟨h, hh1, hh2, (dnode_mono RT hv hr1 h).2.2.1 r k v hl⟩)
+        exact hB r (tact_voted RT hv1 (hact.reach f RT hv hr1)) hR r le_rfl k v (.inl ⟨h, hh1, hh2, (dnode_mono RT hv hr1 h).2.2.1 r k v hl⟩)
           n hn1 hn2
       · refine ⟨h, hh1, fun n hn1 hn2 => ⟨(dnode_mono RT hv1 hr2 n).1
           (hA hact h v ⟨hh1, hh2, .inr hp⟩ n hn1 hn2), ?_⟩⟩
-        exact hB r (tact_gate RT hv1 (hact.reach f RT hv hr1)) hR r le_rfl h v
+        exact hB r (tact_voted RT hv1 (hact.reach f RT hv hr1)) hR r le_rfl h v
           (.inr ⟨hh1, hh2, (reach_tgrows f RT hv hr1 h r).1.proposal v hp⟩) n hn1 hn2)
     c1 (phase_rbc1 RT hRT hfair hsim)
   have c3 := bounded_eventual_bounded_eventual hfair.sgt
@@ -2246,7 +2487,7 @@ theorem das_tvote (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
       have hc2 : Node.Compat ((dnode f s2 h).decision ρ) v :=
         dnode_follows_mono RT hv hr1 h ρ (d := .maybeCommitted v) (hcomp ρ hρ)
       exact Node.follows_compat
-        (hB ρ (tact_gate RT hv2 (hact.reach f RT hv hr1)) (fun n' hn1' hn2' => le_trans (by omega) (hR n' hn1' hn2')) h n hh1 hh2 hn1 hn2 ρ
+        (hB ρ (tact_voted RT hv2 (hact.reach f RT hv hr1)) (fun n' hn1' hn2' => le_trans (by omega) (hR n' hn1' hn2')) h n hh1 hh2 hn1 hn2 ρ
           le_rfl) hc2)
     c2 (phase_follows RT hfair hsim)
   have c4 := bounded_eventual_bounded_eventual hfair.sgt
@@ -2270,7 +2511,7 @@ theorem das_tvote (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
             dnode_follows_mono RT hv3 hrs n ρ (d := .maybeCommitted v) (hc ρ rfl)⟩
       have hmem : v ∈ (dnode f ((Net f).doSend n t) n).troVotes r :=
         Node.mem_troVotes.2 ⟨hm1 hvv, hpre⟩
-      exact (reach_tgrows f RT hvs hts n r).1.validVotes ((tro_doSend f t (tact_gate RT hvt (hact.reach f RT hv (hr1.trans hst)) n hn1 hn2) hR).2.1 v hmem))
+      exact (reach_tgrows f RT hvs hts n r).1.validVotes ((tro_doSend f t (tact_voted RT hvt (hact.reach f RT hv (hr1.trans hst)) n hn1 hn2) hR).2.1 v hmem))
     c3 (eventually_send hfair)
   have e : voteDelay + (smallStep + 3 * (bigStep + smallStep)) +
       (smallStep + 3 * (bigStep + smallStep) + smallStep) + smallStep =
@@ -2301,20 +2542,20 @@ theorem dnode_doReturn (n : ℕ) (st : (Net f).State) :
   rfl
 
 /-- The time within which every honest node returns once an honest node has committed. -/
-def termGateDelay (bigStep smallStep voteDelay : ℕ) : ℕ := voteDelay + 4 * bigStep + 7 * smallStep
+def termVotedDelay (bigStep smallStep voteDelay : ℕ) : ℕ := voteDelay + 4 * bigStep + 7 * smallStep
 
 include RT in
-/-- Once the gates of all honest nodes are open and an honest node has committed, every honest node returns. -/
-theorem phase_term_gate (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
+/-- Once every honest node has voted and an honest node has committed, every honest node returns. -/
+theorem phase_term_voted (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
     (hsim : Always m (MvaImplWithRBC.SimOK (J := ((impl f).troX f).withIcg IndexCoverGather.impl)))
     {voteDelay : ℕ} (hmva : BoundedEventual m (MvaSpread f) voteDelay) :
     BoundedEventual m (fun s s' => (∀ n, n ∈ participants → nodeIsByz n = false →
-      (dnode f s n).fast.Gate) → (∃ n0 ρ x, n0 ∈ participants ∧ nodeIsByz n0 = false ∧
+      (dnode f s n).RoundsGate) → (∃ n0 ρ x, n0 ∈ participants ∧ nodeIsByz n0 = false ∧
       (dnode f s n0).decision ρ = .committed x) →
       ∀ n, n ∈ participants → nodeIsByz n = false → (dnode f s' n).returned = true)
-      (termGateDelay bigStep smallStep voteDelay) := by
+      (termVotedDelay bigStep smallStep voteDelay) := by
   let Com : (Net f).State → ℕ → ConsensusVal → Prop := fun s ρ x =>
-    (∀ n, n ∈ participants → nodeIsByz n = false → (dnode f s n).fast.Gate) ∧
+    (∀ n, n ∈ participants → nodeIsByz n = false → (dnode f s n).RoundsGate) ∧
     ∃ n0, n0 ∈ participants ∧ nodeIsByz n0 = false ∧ (dnode f s n0).decision ρ = .committed x
   have c1 := bounded_eventual_imp hfair.sgt (B := fun s s1 => ∀ ρ x, Com s ρ x →
       (∀ n, n ∈ participants → nodeIsByz n = false → ρ ≤ (dnode f s1 n).actRound) ∧
@@ -2365,8 +2606,8 @@ theorem phase_term_gate (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
         cases hnone)
     c3 (eventually_return hfair)
   have e : bigStep + smallStep + (smallStep + 3 * (bigStep + smallStep) + smallStep) + voteDelay +
-      smallStep = termGateDelay bigStep smallStep voteDelay := by
-    unfold termGateDelay
+      smallStep = termVotedDelay bigStep smallStep voteDelay := by
+    unfold termVotedDelay
     ring
   rw [e] at c4
   exact bounded_eventual_imp hfair.sgt (fun s s' _ _ h hgate ⟨n0, ρ, x, h1, h2, hc⟩ =>
@@ -2374,7 +2615,7 @@ theorem phase_term_gate (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
 
 /-- Bootstrap voting and then transfer an honest commitment to every honest return. -/
 def termDelay (bigStep smallStep voteDelay : ℕ) : ℕ :=
-  bootstrapDelay bigStep smallStep voteDelay + termGateDelay bigStep smallStep voteDelay
+  bootstrapDelay bigStep smallStep voteDelay + termVotedDelay bigStep smallStep voteDelay
 
 include RT in
 /-- After all honest proposals, an honest commitment leads to every honest return. -/
@@ -2387,7 +2628,7 @@ theorem phase_term (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
       ∀ n, n ∈ participants → nodeIsByz n = false → (dnode f s' n).returned = true)
       (termDelay bigStep smallStep voteDelay) := by
   refine bounded_eventual_bounded_eventual hfair.sgt ?_ (phase_bootstrap RT hfair hmva)
-    (phase_term_gate RT hfair hsim hmva)
+    (phase_term_voted RT hfair hsim hmva)
   intro s s1 s2 hv hr1 hr2 hA hB hp ⟨n0, ρ, x, hn1, hn2, hc⟩
   exact hB (hA hp) ⟨n0, ρ, x, hn1, hn2,
     (dnode_mono RT hv hr1 n0).2.2.2.2.2.2.1 ρ x hc⟩
@@ -2584,38 +2825,39 @@ theorem phase_lock (hcore : coreSize = 2 * f + 1)
         obtain ⟨c, hc⟩ := Nt.stateRecv n k o (fun b hb => by
           subst hb
           rw [e1] at ho
-          exact (G1.commit k b ho).2.1)
+          exact (G1.ballot k b (G1.commit k b ho).2.1).2.1)
           (hdel _ (N1.stateSent k o ho) hk1 hk2)
         exact ⟨c, hmT.2.2 hc⟩
-      -- and their votes and rows
-      have hvoted : ∀ k ∈ participants, nodeIsByz k = false → (dnode f s1 k).fast.vote ≠ none :=
-        fun k hk1 hk2 => (dnode_tro_output_gate RT hv1 (dnode_tro_mono RT hv hr1 (hout k hk1 hk2))).1
-      have hvs' : ∀ k ∈ participants, nodeIsByz k = false →
-          ∃ o, (k, o) ∈ (dnode f ((Net f).doSend n t) n).fast.voteMsgs := fun k hk1 hk2 => by
-        obtain ⟨p, hp, hm⟩ := (bootstrapNet_of_valid RT hv1).voteSent k (hvoted k hk1 hk2)
-        obtain ⟨o, ho⟩ := (bootstrapNet_of_valid RT hvt).voteRecv n k p hp (hdel _ hm hk1 hk2)
-        exact ⟨o, (dnode_bootstrap_mono RT hvt hrT n).2.2.2.2.2 ho⟩
-      have hrs : ∀ k ∈ participants, nodeIsByz k = false → ∀ b,
-          (dnode f ((Net f).doSend n t) k).fast.grp.row = some b →
-            ∃ c, (k, c) ∈ (dnode f ((Net f).doSend n t) n).fast.grp.rowMsgs :=
-        fun k hk1 hk2 b hb => by
-        rw [dnode_row_voted RT hv1 hr1T k (hvoted k hk1 hk2)] at hb
-        obtain ⟨c, hc⟩ := Nt.castRecv n k b (by
-            rw [e1] at hb
-            exact (G1.row k b hb).2.1)
-          (hdel _ (N1.castSent k b hb) hk1 hk2)
+      -- and the ballots to which they have committed
+      have hbs : ∀ j b, nodeIsByz j = false →
+          (dnode f ((Net f).doSend n t) j).fast.grp.state = some (some b) →
+          ∀ k ∈ b.1, k ∈ participants → nodeIsByz k = false →
+            ∃ c, (k, c) ∈ (dnode f ((Net f).doSend n t) n).fast.grp.ballotMsgs :=
+        fun j b hj h k hk hk1 hk2 => by
+        obtain ⟨sJ, GT, eT⟩ := dnode_groupInv RT hvs
+        have hjp : j ∈ participants := by
+          rw [eT] at h
+          exact (GT.ballot j b (GT.commit j b h).2.1).2.2.1
+        obtain ⟨o, ho⟩ := Option.ne_none_iff_exists'.1 (hstates j hjp hj)
+        have e2 := (dnode_grp_mono RT hv1 hr1T j).1 o ho
+        have e3 : o = some b := Option.some.inj (e2.symm.trans h)
+        rw [e3, e1] at ho
+        have hb := G1.castRecv j _ ((G1.commit j b ho).2.2.2 k hk) hk2
+        obtain ⟨c, hc⟩ := Nt.castRecv n k b (G1.ballot k b hb).2.1
+          (hdel _ (N1.castSent k b (by rw [e1]; exact hb)) hk1 hk2)
         exact ⟨c, hmT.2.1 hc⟩
       have key : (dnode f ((Net f).doSend n t) n).candInput ≠ none := by
         have hs := (dnode_doSend_grp n t).2.2 hout'
         obtain ⟨sX, sJ, σ, hch⟩ := exists_chain f RT hvs
-        simp only [chain_dnode hch] at hss hvs' hrs hs hin ⊢
-        refine das_candInput_ne_none hch.2.2.1 hs hin hss fun j b hj hb k hk hk1 hk2 => ?_
-        rcases ((das_groupInv hch.2.2.1).commit j b hb).2.2.2.2.1 k hk hk2 with h | ⟨L, h, -⟩
-        · obtain ⟨o, ho⟩ := hvs' k hk1 hk2
-          have e : o = some b.2 :=
-            Option.some.inj (((das_fastInv hch.2.2.1).voteRecv n _ ho hk2).symm.trans h)
-          exact .inl ⟨b.2, e ▸ ho⟩
-        · exact .inr (hrs k hk1 hk2 _ h)
+        simp only [chain_dnode hch] at hss hbs hs hin ⊢
+        exact das_candInput_ne_none hch.2.2.1 hs hin hss hbs
+      have hset : (dnode f ((Net f).doSend n t) n).fast.grp.settled n = true := by
+        obtain ⟨c, hc⟩ := hss n hn1 hn2
+        unfold Group.settled
+        split
+        · exact List.any_eq_true.2 ⟨(n, c), hc, by simp⟩
+        · rfl
+      rw [← Node.candOut_of_settled hset] at key
       obtain ⟨o, h1, h2, -⟩ := dnode_doSend_lock n t
       rw [← h2] at key
       have h3 := Lock.send_cand_ne_none (tro := ((dnode f t n).troOutputs.lookup 0).isSome)
@@ -2757,7 +2999,7 @@ theorem phase_rbc2_all (hcore : coreSize = 2 * f + 1)
     obtain ⟨t, hst, hts⟩ := hA k hk1 hk2
     have hrt := le_trans (hr k hk1 hk2).1 (dnode_mono RT hv hst k).2.2.2.1
     exact ((MvaImplWithRBC.reach_grows hts).1 k).activated (bnode_doSend_activated f t (dnode_gate_mono RT hv hst
-      (dnode_tro_output_gate RT hv (hr k hk1 hk2).2.1)) hrt hj1).2
+      (dnode_tro_output_vote RT hv (hr k hk1 hk2).2.1)) hrt hj1).2
   have hinit : ∃ w, .init (protoId (rbc2Id j r)) w ∈ (bn (J := impl f) f s1 j).sentMsgs := by
     obtain ⟨t, hst, hts⟩ := hA j hj1 hj2
     have hvt := valid_reach_valid hv hst
@@ -2772,7 +3014,7 @@ theorem phase_rbc2_all (hcore : coreSize = 2 * f + 1)
         simp
       | succ r => exact troInput_of_output RT hvt hcore hout
     obtain ⟨v, hv'⟩ := Option.ne_none_iff_exists'.1 hinp
-    obtain ⟨w, hw⟩ := Option.isSome_iff_exists.1 ((bnode_doSend_inputs f t hj1 (dnode_tro_output_gate RT hvt hout) hrt).2 v hv')
+    obtain ⟨w, hw⟩ := Option.isSome_iff_exists.1 ((bnode_doSend_inputs f t hj1 (dnode_tro_output_vote RT hvt hout) hrt).2 v hv')
     have hvs := MvaImplWithRbcIcg.valid_doSend (J := (impl f).troX f) hvt hj1 hj2
     exact ⟨w, ((MvaImplWithRBC.reach_grows hts).1 j).sentMsgs
       (((MvaImplWithRBC.wInv_of_valid hvs).node j).init _ w hw)⟩
@@ -2786,7 +3028,7 @@ theorem phase_rbc1_own (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
     (hsim : Always m (MvaImplWithRBC.SimOK (J :=
         ((impl f).troX f).withIcg IndexCoverGather.impl))) :
     BoundedEventual m (fun s s' => ∀ r, (∀ n, n ∈ participants → nodeIsByz n = false →
-      (dnode f s n).fast.Gate) → (∀ n, n ∈ participants → nodeIsByz n = false →
+      (dnode f s n).RoundsGate) → (∀ n, n ∈ participants → nodeIsByz n = false →
       r ≤ (dnode f s n).actRound ∧ (dnode f s n).proposal ≠ none ∧
         ∀ ρ, r = ρ + 1 → (dnode f s n).decision ρ ≠ .undecided) →
       ∀ n, n ∈ participants → nodeIsByz n = false → (dnode f s' n).rbc1Outputs.lookup (r, n) ≠ none)
@@ -2850,7 +3092,7 @@ theorem phase_propose (hfair : FairNetworkTrace (Net f) m bigStep smallStep) :
     have hvt := valid_reach_valid hv hst <;>
     have hvs := MvaImplWithRbcIcg.valid_doSend (J := (impl f).troX f) hvt hn1 hn2 <;>
     have hrt := le_trans (hr n hn1 hn2).1 (dnode_mono RT hv hst n).2.2.2.1 <;>
-    have hgate := dnode_gate_mono RT hv hst (dnode_rbc1_gate RT hv (hr n hn1 hn2).2)
+    have hgate := dnode_gate_mono RT hv hst (dnode_rbc1_vote RT hv (hr n hn1 hn2).2)
   · exact (reach_tgrows f RT hvs hts n r).2 (tro_doSend f t hgate hrt).1
   · have hrs : (Net f).sem.Reachable s ((Net f).doSend n t) :=
       hst.trans (.single (.ofLocal (MvaImpl.LocalProbStep.send hn1 hn2) List.mem_cons_self))
@@ -2910,10 +3152,10 @@ theorem phase_decide (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
   have hRt : r ≤ (dnode f t n).actRound :=
     le_trans (hR n hn1 hn2).1 (dnode_mono RT hv hrst n).2.2.2.1
   have hgate : ∀ k, k ∈ participants → nodeIsByz k = false →
-      (dnode f s k).fast.Gate := by
+      (dnode f s k).RoundsGate := by
     obtain ⟨j, hj⟩ := honest_set_nonempty
     obtain ⟨hj1, hj2⟩ := MvaImplWithRbcIcg.mem_honestSet hj
-    exact fun k hk1 hk2 => dnode_rbc2_gate RT hv (hout k j hk1 hk2 hj1 hj2)
+    exact fun k hk1 hk2 => dnode_rbc2_vote RT hv (hout k j hk1 hk2 hj1 hj2)
   have hincl : ∀ j, j ∈ participants → nodeIsByz j = false → ∀ r' ≤ r,
       Node.ViewIncl r' (dnode f s j) (dnode f t n) := fun j hj1 hj2 r' hr' =>
     (hA r hgate (fun k hk1 hk2 => (hR k hk1 hk2).1) j n hj1 hj2 hn1 hn2 r' hr').trans
@@ -3255,7 +3497,7 @@ theorem stage_cu (hcore : coreSize = 2 * f + 1)
   have c1 := bounded_eventual_bounded_eventual hfair.sgt
     (C := fun s s1 => AllProp f s →
       (∃ k, k ∈ participants ∧ nodeIsByz k = false ∧ (dnode f s k).troOutputs.lookup ρ ≠ none) →
-      AllGate f s1 ∧
+      AllVoted f s1 ∧
       (∀ n, n ∈ participants → nodeIsByz n = false → ρ ≤ (dnode f s1 n).actRound) ∧
       ∃ p, p ∈ participants ∧ nodeIsByz p = false ∧ ∀ ρ', ρ = ρ' + 1 → ∀ ρ'' ≤ ρ',
         (dnode f s1 p).decision ρ'' ≠ .undecided)

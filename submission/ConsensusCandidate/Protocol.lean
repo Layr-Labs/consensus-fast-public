@@ -1,16 +1,9 @@
-import Consensus.Protocol
-import ConsensusCandidate.Specs.DasProtocol
+import ConsensusCandidate.ProposalSelection.Protocol
 
 namespace ConsensusCandidate
 
-/-- The full upstream protocol. Its handlers receive only public parameters. -/
+/-- The submitted executable uses proposal broadcast and local-coin binary agreement. -/
 def protocol (p : Consensus.Parameters) : @MvaImpl p.input :=
-  letI : ConsensusInputConfig := p.input
-  letI : ConsensusValSerial := p.serialization
-  letI : ConsensusParticipant := Byzantine.standardParticipant p.f
-  letI : Byzantine.ConsensusCommittee := Byzantine.standardCommittee p.f
-  letI : Byzantine.ConsensusNodeAssump := ⟨fun _ => .honest⟩
-  letI : AsksConfig := p.asks
-  Das.fullImpl p.f
+  ProposalSelection.protocol p
 
 end ConsensusCandidate

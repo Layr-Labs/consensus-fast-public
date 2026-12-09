@@ -110,8 +110,8 @@ theorem phase_decide_commit (hfair : FairNetworkTrace (Net f) m bigStep smallSte
   have hrst : (Net f).sem.Reachable s t := hr1.trans hst
   have hRt : r ≤ (dnode f t n).actRound :=
     le_trans (hR n hn1 hn2).1 (dnode_mono RT hv hrst n).2.2.2.1
-  have hgate : AllGate f s := fun k hk1 hk2 =>
-    dnode_rbc2_gate RT hv (by rw [hall k n hk1 hk2 hn1 hn2]; simp)
+  have hgate : AllVoted f s := fun k hk1 hk2 =>
+    dnode_rbc2_vote RT hv (by rw [hall k n hk1 hk2 hn1 hn2]; simp)
   have hincl : ∀ j, j ∈ participants → nodeIsByz j = false → ∀ r' ≤ r,
       Node.ViewIncl r' (dnode f s j) (dnode f t n) := fun j hj1 hj2 r' hr' =>
     (hA r hgate (fun k hk1 hk2 => (hR k hk1 hk2).1) j n hj1 hj2 hn1 hn2 r' hr').trans
@@ -373,7 +373,7 @@ theorem stage_catch (hcore : coreSize = 2 * f + 1)
   have c1 := bounded_eventual_bounded_eventual hfair.sgt
     (C := fun s s1 => AllProp f s →
       (∃ k, k ∈ participants ∧ nodeIsByz k = false ∧ (dnode f s k).troOutputs.lookup ρ ≠ none) →
-      AllGate f s1 ∧
+      AllVoted f s1 ∧
       (∀ n, n ∈ participants → nodeIsByz n = false → ρ ≤ (dnode f s1 n).actRound) ∧
       ∃ p, p ∈ participants ∧ nodeIsByz p = false ∧ ∀ ρ', ρ = ρ' + 1 → ∀ ρ'' ≤ ρ',
         (dnode f s1 p).decision ρ'' ≠ .undecided)
