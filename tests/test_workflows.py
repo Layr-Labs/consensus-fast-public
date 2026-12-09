@@ -157,16 +157,21 @@ def test_the_object_store_is_saved_under_the_address_the_benchmark_reads():
     for step in warm:
         if "run" in step and "GITHUB_PATH" not in step["run"]:
             assert step["working-directory"] == "trusted"
-    # every step after the lookups is gated on a cache miss so nothing runs when both caches hit
+    # every step after the lookups is pinned to its exact cache-miss condition
     after = warm[warm.index(lookups[-1]) + 1:]
-    assert after and all(
-        step.get("if") in {
-            "steps.packages.outputs.cache-hit != 'true'",
-            "steps.store.outputs.cache-hit != 'true'",
-            "steps.store.outputs.cache-hit != 'true' && steps.packages.outputs.cache-hit == 'true'",
-        }
-        for step in after
-    )
+    expected_conditions = {
+        "Download and verify the locked grader packages": "steps.packages.outputs.cache-hit != 'true'",
+        "Save the locked grader packages": "steps.packages.outputs.cache-hit != 'true'",
+        "Restore the locked grader packages": (
+            "steps.store.outputs.cache-hit != 'true' && steps.packages.outputs.cache-hit == 'true'"
+        ),
+        "Setup": "steps.store.outputs.cache-hit != 'true'",
+        "Persist pinned Lean PATH": "steps.store.outputs.cache-hit != 'true'",
+        "Build the MVP baseline through the official pipeline": "steps.store.outputs.cache-hit != 'true'",
+        "Report what the build left in the store": "steps.store.outputs.cache-hit != 'true'",
+        "Save the store": "steps.store.outputs.cache-hit != 'true'",
+    }
+    assert [(step.get("name"), step.get("if")) for step in after] == list(expected_conditions.items())
 
 
 def test_only_the_object_store_workflow_may_save_a_cache():

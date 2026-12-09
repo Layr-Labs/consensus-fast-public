@@ -1,12 +1,15 @@
 name: Object store
-# Compiles the objects that are the same for every submission once, and saves them in the
-# cache of the default branch, which the benchmark runs of every branch can read. It runs
-# when the list of pinned objects changes, once a day to restore a store that GitHub has
-# evicted, and by hand. Dispatch it on the default branch: a cache saved on another branch
-# is visible to that branch only.
+# Populates two default-branch caches that benchmark runs on every branch read:
+#   1. Locked Ubuntu .deb grader packages pinned in verifier/IMAGE.json.
+#   2. Compiled simulator objects pinned in simulator/OBJECTS.json.
+# It runs when the pinned package or object manifests change, once a day to restore
+# caches that GitHub has evicted, and by hand. Dispatch it on the default branch: a
+# cache saved on another branch is visible to that branch only.
 #
-# Nothing here decides a score. A benchmark run uses a cached object only if its bytes
-# have the digest pinned in simulator/OBJECTS.json; anything else is compiled again.
+# Nothing here decides a score. A benchmark run verifies every restored .deb against
+# verifier/IMAGE.json (exact filenames, byte sizes, and SHA-256 digests) and uses a
+# cached simulator object only if its bytes match the digest pinned in
+# simulator/OBJECTS.json.
 #
 # This is the only workflow of the repository that may save a cache (cache-mode below;
 # the others declare `read` or `none`). The benchmark unpacks the saved archive into its

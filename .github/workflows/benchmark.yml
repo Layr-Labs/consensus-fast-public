@@ -140,8 +140,11 @@ jobs:
       # Locked Ubuntu .deb archives pinned in verifier/IMAGE.json. Restored before Setup
       # so grading runs do not depend on live availability of snapshot.ubuntu.com. This
       # job only reads the cache: object-store.yml is the sole writer, on the default
-      # branch. verifier/grader_image.py still checks exact filenames, byte sizes, and
-      # SHA-256 digests on every restored archive before running docker build --network=none.
+      # branch. verifier/grader_image.py checks exact filenames, byte sizes, and SHA-256
+      # digests on every restored archive before running docker build --network=none.
+      # The digests do not cover this unpack step itself, which unpacks an archive into
+      # the workspace; it rests on GitHub's cache rules, where object-store.yml on the
+      # default branch is the only workflow of this repository that may write a cache.
       - name: Restore the locked grader packages
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
