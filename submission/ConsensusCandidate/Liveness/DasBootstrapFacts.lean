@@ -41,8 +41,19 @@ variable [ConsensusValSerial]
 most all participants. -/
 def VotePayload (p : ByteString) : Prop :=
   (∃ o, p = encodeVote o) ∨ (∃ b : Row, b.1.length ≤ participants.length ∧ p = encodeCast b) ∨
-    ∃ (S : List ℕ) (v : ConsensusVal) (L : List ConsensusVal),
-      S.length ≤ participants.length ∧ p = encodeCastOwn S v L
+    (∃ (S : List ℕ) (v : ConsensusVal) (L : List ConsensusVal),
+      S.length ≤ participants.length ∧ p = encodeCastOwn S v L) ∨
+    ∃ (S : List ℕ) (c : ℕ) (late : List ConsensusVal),
+      S.length ≤ participants.length ∧ nodesOfMask (maskOfNodes S) = S ∧ p = encodeHintRow S c late
+
+/-- A row is reported by a payload: the given one, or a reference to the early candidate values. -/
+theorem Fast.castRow_votePayload (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast)
+    (hlen : r.1.length ≤ participants.length) (hd : VotePayload dflt) :
+    ∃ p ∈ (F.castRow nid r dflt).2, VotePayload p := by
+  rcases (Fast.castRow_spec nid r dflt F).2 with ⟨-, hm⟩ | ⟨L, -, -, -, hmk, -, -, hm⟩
+  · exact ⟨dflt, by rw [hm]; exact List.mem_singleton_self _, hd⟩
+  · exact ⟨_, by rw [hm]; exact List.mem_singleton_self _,
+      .inr (.inr (.inr ⟨_, _, _, hlen, hmk, rfl⟩))⟩
 
 /-- A new vote is reported by an outgoing message, either as a direct vote/row payload or as an
 own-proposal vote (`encodeVoteOwn`) when `proposal = some v`. -/
@@ -70,12 +81,12 @@ theorem Fast.castVote_report {F : Fast} {nid : ℕ} {proposal : Option Consensus
     | some v =>
       dsimp only at hnew ⊢
       split_ifs at hnew ⊢
-      · refine .inl ⟨_, List.mem_singleton_self _, .inr (.inr ⟨_, v, _, ?_, rfl⟩)⟩
-        rw [List.length_map]
-        exact List.length_filterMap_le _ _
-      · refine .inl ⟨_, List.mem_singleton_self _, .inr (.inl ⟨_, ?_, rfl⟩)⟩
-        rw [List.length_map]
-        exact List.length_filterMap_le _ _
+      · refine .inl (Fast.castRow_votePayload _ _ _ _ ?_ (.inr (.inr (.inl ⟨_, v, _, ?_, rfl⟩)))) <;>
+        · simp only [List.length_map]
+          exact List.length_filterMap_le _ _
+      · refine .inl (Fast.castRow_votePayload _ _ _ _ ?_ (.inr (.inl ⟨_, ?_, rfl⟩))) <;>
+        · simp only [List.length_map]
+          exact List.length_filterMap_le _ _
   · exact absurd hold hnew
 
 namespace Node
@@ -99,10 +110,11 @@ omit [ConsensusCommittee] in
 /-- Handling the report of a vote ensures a vote from its sender has been recorded. -/
 theorem handleMsg_votePayload (s : Node) (src : ℕ) {p : ByteString} (hp : VotePayload p) :
     ∃ o, (src, o) ∈ (s.handleMsg (src, p)).fast.voteMsgs := by
-  rcases hp with ⟨o, rfl⟩ | ⟨b, hb, rfl⟩ | ⟨S, v, L, hS, rfl⟩
+  rcases hp with ⟨o, rfl⟩ | ⟨b, hb, rfl⟩ | ⟨S, v, L, hS, rfl⟩ | ⟨S, c, late, hS, hmk, rfl⟩
   · exact (handleMsg_vote_rec src s).1 o
   · exact (handleMsg_vote_rec src s).2.1 b hb
   · exact (handleMsg_vote_rec src s).2.2 S v L hS
+  · exact handleMsg_hintRow_rec src s S c late hmk hS
 
 /-- A node with a proposal sends its input on its next fast send. -/
 theorem fastSend_inSent (nid : ℕ) (s : Node) (hp : s.proposal ≠ none) :
@@ -213,7 +225,73 @@ theorem handleMsg_bootTicks (msg : Message) (s : Node) :
           · exact hv _ _ _
           · split
             · rfl
-            · split <;> rfl
+            · split
+              · rfl
+              · exact (Fast.recvHints_spec _ _ _ _).1.bootTicks
+      · split
+        · exact hv _ _ _
+        · split_ifs
+          · exact hvo _
+          · split
+            · exact hv _ _ _
+            · split
+              · exact ho _ _
+              · split
+                · rfl
+                · split <;> rfl
+
+omit [ConsensusCommittee] in
+theorem handleMsg_rowResent (msg : Message) (s : Node) :
+    (s.handleMsg msg).fast.rowResent = s.fast.rowResent := by
+  have hv (src : ℕ) (o : Option ConsensusVal) (F : Fast) :
+      (F.recvVote src o).rowResent = F.rowResent := by
+    unfold Fast.recvVote
+    split_ifs <;> rfl
+  have ho (src : ℕ) (b : FullRow) :
+      (s.fast.recvOwnRow src b).rowResent = s.fast.rowResent := by
+    unfold Fast.recvOwnRow
+    exact hv src none s.fast
+  have hvo (src : ℕ) :
+      (s.fast.recvVoteOwn src).rowResent = s.fast.rowResent := by
+    unfold Fast.recvVoteOwn
+    dsimp only
+    have h1 : (if inNats src s.fast.voteOwnMsgs then s.fast
+        else { s.fast with voteOwnMsgs := s.fast.voteOwnMsgs ++ [src] }).rowResent = s.fast.rowResent := by
+      split_ifs <;> rfl
+    cases (if inNats src s.fast.voteOwnMsgs then s.fast
+        else { s.fast with voteOwnMsgs := s.fast.voteOwnMsgs ++ [src] }).inMsgs.find?
+        fun m => decide (m.1 = src) with
+    | none => exact h1
+    | some p => exact (hv src (some p.2) _).trans h1
+  have hi (src : ℕ) (v : ConsensusVal) :
+      (s.fast.recvInput src v).rowResent = s.fast.rowResent := by
+    unfold Fast.recvInput
+    dsimp only
+    split_ifs
+    · rfl
+    · exact hv src (some v) _
+    · rfl
+  unfold Node.handleMsg
+  split
+  · rfl
+  · simp only [Fast.recv]
+    split
+    · rfl
+    · split
+      · split
+        · split
+          · exact hi _ _
+          · rfl
+        · rfl
+        · exact hv _ _ _
+        · rfl
+        · split
+          · exact hv _ _ _
+          · split
+            · rfl
+            · split
+              · rfl
+              · exact (Fast.recvHints_spec _ _ _ _).1.rowResent
       · split
         · exact hv _ _ _
         · split_ifs
