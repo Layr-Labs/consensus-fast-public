@@ -450,10 +450,8 @@ theorem das_sure_mono {st st' : (Das.impl f).State} (hval : (Das.impl f).sem.Val
       rw [((das_groupInv (valid_reach_valid hval hr)).row nid b hb).1]
       simp
     exact ih.imp (fun h n hn => step_voteMsgs_mono hs nid (h n hn))
-      (Or.imp (fun ⟨b, h1, h2⟩ => ⟨b, h1, h2.1,
-        fun j hj => (h2.2.1 j hj).imp (fun h0 => M.2.2.2.1 h0)
-          (fun ⟨hv, ha⟩ => ⟨step_voteMsgs_mono hs nid hv, M.2.2.2.2.2.1 ha⟩),
-        fun j hj => (h2.2.2 j hj).imp (fun h0 => M.2.2.2.1 h0) (fun h0 => M.2.2.2.2.2.1 h0)⟩)
+      (Or.imp (fun ⟨b, h1, h2⟩ => ⟨b, h1, h2.1, M.2.1 _ h2.2.1,
+        fun j hj => (h2.2.2 j hj).imp (fun h0 => M.2.2.2.1 h0) (fun h0 => M.2.2.2.2.2 h0)⟩)
       (Or.imp (fun h n hn => (step_lock_mono hs nid).2.2.2.1 (h n hn)) fun h =>
         is_quorum_superset h (Lock.marks_mono (step_lock_mono hs nid).2.2.2.2 _)))
 
@@ -474,8 +472,7 @@ theorem das_final_proposed {st : (Das.impl f).State} (hval : (Das.impl f).sem.Va
     have h1 := (das_fastInv hval).voteRecv nid _ (h n hn.1) ((node_is_byz_false n).2 hh)
     exact das_fast_proposed ((das_fastInv hval).vote n v h1).2.2
   · obtain ⟨j, hj, hjh⟩ := quorum_exists_honest h.1
-    obtain ⟨k, -, -, h1⟩ := das_commit_report hval (das_decided_commit hval h hj hjh)
-    exact das_fast_proposed (das_report_origin hval h1).2.2
+    exact das_fast_proposed (das_commit_proposed hval (das_decided_commit hval h hj hjh))
   · obtain ⟨k', hk', hc⟩ := das_sure_cand hval h
     obtain ⟨k, -, ho | ⟨-, -, hp⟩⟩ := das_cand_origin hval hk' hc
     · exact das_output_proposed hval 0

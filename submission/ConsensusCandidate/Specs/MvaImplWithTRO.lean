@@ -699,12 +699,12 @@ theorem troInstId_eq_ownId (r : TroId) (x : ℕ × ByteString) : troInstId r x =
 def tagOwner : ByteString → Option (Option TroId × ByteString)
   | [] => none
   | b :: t =>
-    if b = 254 then
+    if b = 0 then
       match instPayload (b :: t) with
       | some (r, t') => if instFrame r t' = b :: t then some (some r, t') else none
       | none => none
-    else if b = 255 then
-      if protoFrame t = 255 :: t then some (none, t) else none
+    else if b = 1 then
+      if protoFrame t = 1 :: t then some (none, t) else none
     else some (none, b :: t)
 
 theorem tagOwner_ownerFrame (o : Option TroId) (t : ByteString) :
@@ -717,8 +717,8 @@ theorem tagOwner_ownerFrame (o : Option TroId) (t : ByteString) :
       simp only [ownerFrame, protoFrame]
       split_ifs with h
       · simp [tagOwner, protoFrame, h]
-      · have hb0 : b ≠ 254 := fun h0 => h (.inl h0)
-        have hb1 : b ≠ 255 := fun h1 => h (.inr h1)
+      · have hb0 : b ≠ 0 := fun h0 => h (.inl h0)
+        have hb1 : b ≠ 1 := fun h1 => h (.inr h1)
         simp [tagOwner, hb0, hb1]
   | some r =>
     have h := instPayload_instFrame r t
