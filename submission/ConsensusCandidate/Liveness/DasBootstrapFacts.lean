@@ -104,29 +104,29 @@ theorem handleMsg_votePayload (s : Node) (src : ℕ) {p : ByteString} (hp : Vote
   · exact (handleMsg_vote_rec src s).2.1 b hb
   · exact (handleMsg_vote_rec src s).2.2 S v L hS
 
-/-- A node with a proposal sends its input on its next fast send. -/
-theorem fastSend_inSent (nid : ℕ) (s : Node) (hp : s.proposal ≠ none) :
+/-- A node with a validated advertisement sends it on its next fast send. -/
+theorem fastSend_inSent (nid : ℕ) (s : Node) (hp : s.advertisement ≠ none) :
     (s.fastSend nid).1.fast.inSent = true := by
   obtain ⟨v, hv⟩ := Option.ne_none_iff_exists'.1 hp
   rw [(fastSend_sent nid s).1]
   cases h : (s.fixed nid).inSent <;> simp [Fast.sendInput, preCast, h, hv]
 
-/-- An input flag that becomes true is justified by an emitted proposal input. -/
+/-- An input flag that becomes true is justified by an emitted advertisement. -/
 theorem fastSend_input_new (nid : ℕ) (s : Node)
     (hnew : (s.fastSend nid).1.fast.inSent = true) (hold : s.fast.inSent = false) :
-    ∃ v, s.proposal = some v ∧ encodeInput v ∈ (s.fastSend nid).2 := by
+    ∃ v, encodeInput v ∈ (s.fastSend nid).2 := by
   have h' : (s.fixed nid).inSent = false := by
     unfold fixed
     rw [Fast.fix_fields]
     exact hold
-  cases hp : s.proposal with
+  cases hp : s.advertisement with
   | none =>
     rw [(fastSend_sent nid s).1] at hnew
     simp [Fast.sendInput, preCast, h', hp] at hnew
   | some v =>
-    refine ⟨v, rfl, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+    refine ⟨v, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
       (List.mem_append_right _ ?_)))⟩
-    change _ ∈ ((s.fixed nid).sendInput s.proposal).2
+    change _ ∈ ((s.fixed nid).sendInput s.advertisement).2
     simp [Fast.sendInput, h', hp]
 
 /-- A cast vote remains present after a fast send. -/
@@ -146,11 +146,11 @@ theorem fastSend_vote_report (nid : ℕ) (s : Node)
   rw [(fastSend_fast nid s).2.2.2.1] at hnew
   rcases Fast.castVote_report ((preCast_fields nid s).1.trans hold) hnew with ⟨p, hp, h⟩ | ⟨v, hp, hvo⟩
   · exact .inl ⟨p, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hp)), h⟩
-  · refine .inr ⟨v, hp, ?_,
+  · refine .inr ⟨v, (Node.ownReference_spec.1 hp).1, ?_,
       List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hvo))⟩
     rw [(fastSend_sent nid s).1]
     unfold preCast Fast.sendInput
-    cases hfi : (s.fixed nid).inSent <;> simp [hfi, hp]
+    cases hfi : (s.fixed nid).inSent <;> simp [hfi, Node.advertisement_of_ownReference hp]
 
 /-- A node that has voted keeps its row, or the absence of one, at a fast send. -/
 theorem fastSend_row_voted (nid : ℕ) (s : Node) (hv : s.fast.vote ≠ none) :
@@ -227,7 +227,7 @@ theorem handleMsg_bootTicks (msg : Message) (s : Node) :
                 · split <;> rfl
 
 private abbrev beforeLock (nid : ℕ) (s : Node) : Fast :=
-  (Fast.sendPing s.validVotes ((s.preCast nid).castVote nid s.proposal s.validVotes
+  (Fast.sendPing s.validVotes ((s.preCast nid).castVote nid s.ownReference s.validVotes
     (s.troOutputs.lookup 0).isSome).1).1
 
 private theorem beforeLock_bootTicks (nid : ℕ) (s : Node) :
