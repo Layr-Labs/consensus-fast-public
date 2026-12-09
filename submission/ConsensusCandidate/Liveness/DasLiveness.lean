@@ -1463,7 +1463,7 @@ theorem dnode_grp_mono (RT : TroRefinement (DasRound.impl f)) {st st' : (Net f).
   | refl => exact ⟨fun _ h => h, List.Subset.refl _, List.Subset.refl _, id, List.Subset.refl _⟩
   | tail hr1 hs ih =>
     obtain ⟨h1, h2, h3, h4, h5⟩ := ih
-    obtain ⟨-, g1, g2, g3, g4, -, g5⟩ := step_grp_mono hs n fun b hb => by
+    obtain ⟨-, g1, g2, g3, g4, -, g5, -⟩ := step_grp_mono hs n fun b hb => by
       rw [((das_groupInv (valid_reach_valid hvJ hr1)).row n b hb).1]
       simp
     exact ⟨fun o h => g1 o (h1 o h), fun _ h => g2 (h2 h), fun _ h => g3 (h3 h),
@@ -1647,7 +1647,7 @@ theorem groupNet_of_valid (RT : TroRefinement (DasRound.impl f)) {st : (Net f).S
                       obtain ⟨cx, hcx⟩ := ihx
                       have hmg := step_grp_mono hsx k fun r hr => by
                         rw [((das_groupInv (valid_reach_valid hvJ hrx)).row k r hr).1]; simp
-                      exact ⟨cx, hmg.2.2.2.2.2.2 hcx⟩
+                      exact ⟨cx, hmg.2.2.2.2.2.2.1 hcx⟩
                   obtain ⟨w2, hw2⟩ := hin''
                   rcases step_fast hst1 k with ef | ⟨-, ef | ⟨msg', -, ef⟩⟩
                   · rw [ef] at hw2; exact absurd ⟨w2, hw2⟩ hin1
@@ -1685,10 +1685,13 @@ theorem groupNet_of_valid (RT : TroRefinement (DasRound.impl f)) {st : (Net f).S
                         simp at this
                       | some p =>
                         unfold Group.recvRow
-                        split_ifs with hrw
+                        dsimp only
+                        split_ifs with hrw hrw2
                         · rw [inNats_iff] at hrw
                           obtain ⟨⟨a', w'⟩, h1', rfl⟩ := List.mem_map.1 hrw
                           exact ⟨w', h1'⟩
+                        · exact ⟨(p.2.1, .full (w2 :: p.2.2)),
+                            by rw [((Group.recv_fields src _).2.2 _).2.2.2.2.1]; exact List.mem_append_right _ (List.mem_singleton_self _)⟩
                         · exact ⟨(p.2.1, .full (w2 :: p.2.2)), List.mem_append_right _ (List.mem_singleton_self _)⟩
             rw [e']
             exact hstep_in sJ' hrJ (by simpa [e] using hno) ⟨c, by simpa [e] using hc⟩ ⟨w, hw⟩

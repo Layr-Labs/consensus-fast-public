@@ -1170,8 +1170,11 @@ theorem das_netInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : N
         cases o with
         | none => simp [encodeState, decodeActivated] at hρ
         | some b => rw [encodeState, decodeActivated_encodeBallot] at hρ; cases hρ
-      · rw [he, decodeActivated_encodeAck] at hρ
-        cases hρ
+      · rcases he with he | ⟨-, he⟩
+        · rw [he, decodeActivated_encodeAck] at hρ
+          cases hρ
+        · rw [he] at hρ
+          simp [encodeRowAck, decodeActivated] at hρ
       · rw [he, decodeActivated_encodeHintRow] at hρ
         cases hρ
       · rw [he, decodeActivated_encodeHint] at hρ

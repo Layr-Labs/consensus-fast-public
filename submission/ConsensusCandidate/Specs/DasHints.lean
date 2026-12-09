@@ -32,7 +32,10 @@ structure Fast.HintKeep (F F' : Fast) : Prop where
   stateSent : F'.grp.stateSent = F.grp.stateSent
   ownRowMsgs : F'.grp.ownRowMsgs = F.grp.ownRowMsgs
   stateMsgs : F'.grp.stateMsgs = F.grp.stateMsgs
-  ackMsgs : F'.grp.ackMsgs = F.grp.ackMsgs
+  rowAckMsgs : F'.grp.rowAckMsgs = F.grp.rowAckMsgs
+  ackSub : F.grp.ackMsgs ⊆ F'.grp.ackMsgs
+  ackNew : ∀ e ∈ F'.grp.ackMsgs, e ∈ F.grp.ackMsgs ∨
+    (e.1 ∈ F.grp.rowAckMsgs ∧ ∃ b, (e.1, b) ∈ F'.grp.rowMsgs ∧ e = (e.1, b.1))
   voteSub : F.voteMsgs ⊆ F'.voteMsgs
   rowSub : F.grp.rowMsgs ⊆ F'.grp.rowMsgs
   hintSub : F.hintMsgs ⊆ F'.hintMsgs
@@ -41,7 +44,8 @@ structure Fast.HintKeep (F F' : Fast) : Prop where
 omit [ConsensusParticipant] [ConsensusCommittee] in
 theorem Fast.HintKeep.refl (F : Fast) : Fast.HintKeep F F :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-    List.Subset.refl _, List.Subset.refl _, List.Subset.refl _, List.Subset.refl _⟩
+    List.Subset.refl _, fun _ h => .inl h, List.Subset.refl _, List.Subset.refl _,
+    List.Subset.refl _, List.Subset.refl _⟩
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 theorem Fast.HintKeep.trans {F G H : Fast} (a : Fast.HintKeep F G) (b : Fast.HintKeep G H) :
@@ -51,7 +55,13 @@ theorem Fast.HintKeep.trans {F G H : Fast} (a : Fast.HintKeep F G) (b : Fast.Hin
     b.lock.trans a.lock, b.bootTicks.trans a.bootTicks, b.hintOut.trans a.hintOut,
     b.hintSeen.trans a.hintSeen, b.row.trans a.row, b.state.trans a.state,
     b.stateSent.trans a.stateSent, b.ownRowMsgs.trans a.ownRowMsgs, b.stateMsgs.trans a.stateMsgs,
-    b.ackMsgs.trans a.ackMsgs, fun _ h => b.voteSub (a.voteSub h), fun _ h => b.rowSub (a.rowSub h),
+    b.rowAckMsgs.trans a.rowAckMsgs, fun _ h => b.ackSub (a.ackSub h), fun e he => by
+      rcases b.ackNew e he with he | ⟨h1, b', hb', heq⟩
+      · rcases a.ackNew e he with he | ⟨h1, b', hb', heq⟩
+        · exact .inl he
+        · exact .inr ⟨h1, b', b.rowSub hb', heq⟩
+      · exact .inr ⟨a.rowAckMsgs ▸ h1, b', hb', heq⟩,
+    fun _ h => b.voteSub (a.voteSub h), fun _ h => b.rowSub (a.rowSub h),
     fun _ h => b.hintSub (a.hintSub h), fun _ h => b.hintRowSub (a.hintRowSub h)⟩
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
@@ -59,14 +69,30 @@ theorem Group.recvRow_spec (src : ℕ) (b : Row) (G : Group) :
     (G.recvRow src b).row = G.row ∧ (G.recvRow src b).state = G.state ∧
       (G.recvRow src b).stateSent = G.stateSent ∧
       (G.recvRow src b).ownRowMsgs = G.ownRowMsgs ∧
-      (G.recvRow src b).stateMsgs = G.stateMsgs ∧ (G.recvRow src b).ackMsgs = G.ackMsgs ∧
+      (G.recvRow src b).stateMsgs = G.stateMsgs ∧ (G.recvRow src b).rowAckMsgs = G.rowAckMsgs ∧
+      G.ackMsgs ⊆ (G.recvRow src b).ackMsgs ∧
+      (∀ e ∈ (G.recvRow src b).ackMsgs, e ∈ G.ackMsgs ∨
+        (e.1 ∈ G.rowAckMsgs ∧ ∃ b', (e.1, b') ∈ (G.recvRow src b).rowMsgs ∧ e = (e.1, b'.1))) ∧
       G.rowMsgs ⊆ (G.recvRow src b).rowMsgs ∧
       ∀ e ∈ (G.recvRow src b).rowMsgs, e ∈ G.rowMsgs ∨ e = (src, b) := by
   unfold Group.recvRow
-  split_ifs
-  · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, List.Subset.refl _, fun _ h => .inl h⟩
-  · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, List.subset_append_left _ _, fun _ h =>
-      (List.mem_append.1 h).imp id List.mem_singleton.1⟩
+  dsimp only
+  split_ifs with h1 h2
+  · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, List.Subset.refl _, fun _ h => .inl h,
+      List.Subset.refl _, fun _ h => .inl h⟩
+  · unfold Group.recvAck
+    split_ifs
+    · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, List.Subset.refl _, fun _ h => .inl h,
+        List.subset_append_left _ _, fun _ h => (List.mem_append.1 h).imp id List.mem_singleton.1⟩
+    · refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, List.subset_append_left _ _, fun e he => ?_,
+        List.subset_append_left _ _, fun _ h => (List.mem_append.1 h).imp id List.mem_singleton.1⟩
+      rcases List.mem_append.1 he with he | he
+      · exact .inl he
+      · rw [List.mem_singleton.1 he]
+        exact .inr ⟨(inNats_iff _ _).1 h2, b,
+          List.mem_append_right _ (List.mem_singleton_self _), rfl⟩
+  · exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, List.Subset.refl _, fun _ h => .inl h,
+      List.subset_append_left _ _, fun _ h => (List.mem_append.1 h).imp id List.mem_singleton.1⟩
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 theorem Fast.recvVote_keep (src : ℕ) (o : Option ConsensusVal) (F : Fast) :
@@ -77,7 +103,8 @@ theorem Fast.recvVote_keep (src : ℕ) (o : Option ConsensusVal) (F : Fast) :
   split_ifs
   · exact ⟨.refl _, rfl, rfl, rfl, fun _ h => .inl h⟩
   · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-      List.subset_append_left _ _, List.Subset.refl _, List.Subset.refl _, List.Subset.refl _⟩,
+      List.Subset.refl _, fun _ h => .inl h, List.subset_append_left _ _, List.Subset.refl _,
+      List.Subset.refl _, List.Subset.refl _⟩,
       rfl, rfl, rfl, fun _ h => (List.mem_append.1 h).imp id List.mem_singleton.1⟩
 
 /-- A row recorded from early candidate values: the values recorded for `src`, then the late ones. -/
@@ -109,9 +136,9 @@ theorem Fast.resolveHintRow_spec (src : ℕ) (F : Fast) :
         have := List.find?_some hg
         simpa using this
       refine ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hR.1, hR.2.1, hR.2.2.1, hR.2.2.2.1,
-        hR.2.2.2.2.1, hR.2.2.2.2.2.1, List.Subset.refl _, hR.2.2.2.2.2.2.1, List.Subset.refl _,
-        List.Subset.refl _⟩, rfl, rfl, rfl, fun e he => ?_⟩
-      rcases hR.2.2.2.2.2.2.2 e he with he | rfl
+        hR.2.2.2.2.1, hR.2.2.2.2.2.1, hR.2.2.2.2.2.2.1, hR.2.2.2.2.2.2.2.1, List.Subset.refl _,
+        hR.2.2.2.2.2.2.2.2.1, List.Subset.refl _, List.Subset.refl _⟩, rfl, rfl, rfl, fun e he => ?_⟩
+      rcases hR.2.2.2.2.2.2.2.2.2 e he with he | rfl
       · exact .inl he
       · exact .inr ⟨m, hm, h, hh, hm1, hh1.1, hh1.2, rfl⟩
 
@@ -155,7 +182,8 @@ theorem Fast.recvHint_spec (src off : ℕ) (vals : List ConsensusVal) (F : Fast)
     have hS := Fast.resolveHintRow_spec src (F.addHint src (L ++ vals))
     have hA : Fast.HintKeep F (F.addHint src (L ++ vals)) :=
       ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-        List.Subset.refl _, List.Subset.refl _, List.subset_append_left _ _, List.Subset.refl _⟩
+        List.Subset.refl _, fun _ h => .inl h, List.Subset.refl _, List.Subset.refl _,
+        List.subset_append_left _ _, List.Subset.refl _⟩
     refine ⟨hA.trans hS.1, hS.2.1, hS.2.2.2.1, fun e he => ?_, fun e he => ?_⟩
     · rw [hS.2.2.1] at he
       rcases List.mem_append.1 he with he | he
@@ -178,7 +206,8 @@ theorem Fast.noteHintRow_spec (src : ℕ) (b : List ℕ × ℕ × List Consensus
   split_ifs
   · exact ⟨.refl _, rfl, rfl, rfl, fun _ h => .inl h⟩
   · exact ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
-      List.Subset.refl _, List.Subset.refl _, List.Subset.refl _, List.subset_append_left _ _⟩,
+      List.Subset.refl _, fun _ h => .inl h, List.Subset.refl _, List.Subset.refl _,
+      List.Subset.refl _, List.subset_append_left _ _⟩,
       rfl, rfl, rfl, fun _ h => (List.mem_append.1 h).imp id List.mem_singleton.1⟩
 
 omit [ConsensusParticipant] [ConsensusCommittee] in

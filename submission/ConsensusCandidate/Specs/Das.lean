@@ -317,6 +317,8 @@ structure Group where
   stateMsgs : List (ℕ × Option Ballot)
   /-- The first compact commit ack received from each node, as `(sender, group)`. -/
   ackMsgs : List (ℕ × List ℕ)
+  /-- Senders from whom a 0-byte commit ack (`encodeRowAck`) was received. -/
+  rowAckMsgs : List ℕ
   /-- Whether the node has broadcast its full state message (`encodeState`). -/
   stateSent : Bool
 
@@ -401,7 +403,7 @@ namespace Node
 
 /-- Port of `das_node_init_state`. -/
 def init : Node := ⟨[], none, ∅, ∅, ∅, ∅, 0, 0, [], false, ⟨[], false, false, [], none, [], [],
-  ⟨none, [], [], none, [], [], false⟩, ⟨none, [], none, [], none⟩, 0, [], 0, [], [], false, 0⟩⟩
+  ⟨none, [], [], none, [], [], [], false⟩, ⟨none, [], none, [], none⟩, 0, [], 0, [], [], false, 0⟩⟩
 
 /-- The decision of round `r`. -/
 def decision (s : Node) (r : ℕ) : Decision := (s.decisions.lookup r).getD .undecided
@@ -1808,9 +1810,28 @@ def hintIndex (v : ConsensusVal) : List ConsensusVal → Option ℕ
     if bytesEqual (ConsensusValSerial.encode w) (ConsensusValSerial.encode v) then some 0
     else (hintIndex v l).map fun k => k + 1
 
-/-- Record the row of `src`, unless one is recorded already. -/
+/-- The 0-byte payload acknowledging a commit for the sender's Hop-2 row quorum or voted value. -/
+def encodeRowAck : ByteString := []
+
+/-- Record the commit acknowledgment of `src`, unless one is recorded already. -/
+def Group.recvAck (src : ℕ) (S : List ℕ) (G : Group) : Group :=
+  if inNats src (G.ackMsgs.map Prod.fst) then G else { G with ackMsgs := G.ackMsgs ++ [(src, S)] }
+
+/-- Record the row of `src`, unless one is recorded already; if a 0-byte ack from `src` arrived
+earlier, resolve it immediately into `ackMsgs`. -/
 def Group.recvRow (src : ℕ) (b : Row) (G : Group) : Group :=
-  if inNats src (G.rowMsgs.map Prod.fst) then G else { G with rowMsgs := G.rowMsgs ++ [(src, b)] }
+  if inNats src (G.rowMsgs.map Prod.fst) then G
+  else
+    let G1 := { G with rowMsgs := G.rowMsgs ++ [(src, b)] }
+    if inNats src G1.rowAckMsgs then G1.recvAck src b.1 else G1
+
+/-- Record a 0-byte commit ack from `src`, resolving it immediately into `ackMsgs` if `src`'s row is
+already recorded. -/
+def Group.recvRowAck (src : ℕ) (G : Group) : Group :=
+  let G1 := if inNats src G.rowAckMsgs then G else { G with rowAckMsgs := G.rowAckMsgs ++ [src] }
+  match G1.rowMsgs.find? fun m => decide (m.1 = src) with
+  | some (_, b) => G1.recvAck src b.1
+  | none => G1
 
 /-- Record an own-input-omitted row of `src`, unless one is recorded already. -/
 def Group.recvOwnRowRaw (src : ℕ) (b : FullRow) (G : Group) : Group :=
@@ -1819,10 +1840,6 @@ def Group.recvOwnRowRaw (src : ℕ) (b : FullRow) (G : Group) : Group :=
 /-- Record the state of `src`, unless one is recorded already. -/
 def Group.recvState (src : ℕ) (o : Option Ballot) (G : Group) : Group :=
   if inNats src (G.stateMsgs.map Prod.fst) then G else { G with stateMsgs := G.stateMsgs ++ [(src, o)] }
-
-/-- Record the commit acknowledgment of `src`, unless one is recorded already. -/
-def Group.recvAck (src : ℕ) (S : List ℕ) (G : Group) : Group :=
-  if inNats src (G.ackMsgs.map Prod.fst) then G else { G with ackMsgs := G.ackMsgs ++ [(src, S)] }
 
 /-- Record the candidate of `src`, unless one is recorded already. -/
 def Lock.recvCand (src : ℕ) (v : ConsensusVal) (L : Lock) : Lock :=
@@ -1950,7 +1967,7 @@ def Fast.recvHints (n src : ℕ) (p : ByteString) (F : Fast) : Fast :=
 /-- Handle the messages of the fast choice, among `n` nodes. -/
 def Fast.recv (n src : ℕ) (p : ByteString) (F : Fast) : Fast :=
   match p with
-  | [] => F
+  | [] => { F with grp := F.grp.recvRowAck src }
   | b :: q =>
     if b = 253 then
       match q with
@@ -2181,6 +2198,11 @@ def isCommitTo (b : Ballot) : Option Ballot → Bool
   | none => false
   | some c => c.same b
 
+/-- The state `o` is a commit of a quorum to the value `v`. -/
+def isCommitVal (v : ConsensusVal) : Option Ballot → Bool
+  | none => false
+  | some c => isQuorumB c.1 && bytesEqual (ConsensusValSerial.encode c.2) (ConsensusValSerial.encode v)
+
 /-- The values of `l` that are in `k` too. -/
 def common (l k : List ConsensusVal) : List ConsensusVal := l.filter fun v => isValid k v
 
@@ -2255,10 +2277,9 @@ def hasVotedFor (v : ConsensusVal) : Option (Option ConsensusVal) → Bool
   | some (some w) => bytesEqual (ConsensusValSerial.encode w) (ConsensusValSerial.encode v)
   | _ => false
 
-/-- Fix the state of the node: its commit, if it can make one (sending a compact ack on the fast path
-when not in `stateFull` or when already having broadcast a matching positive vote in Hop 2, or full
-state otherwise). With the TRO output of round `0`, a node that has not committed gives up, and a
-committed node that only sent an ack broadcasts its full state. -/
+/-- Fix the state of the node: its commit, if it can make one (sending a 0-byte ack on the fast path
+for every committed member with a matching Hop-2 row or positive vote, or a compact 1-byte ack
+otherwise, deferring full `encodeState` until TRO fallback). -/
 def Fast.fix (nid : ℕ) (tro : Bool) (F : Fast) : Fast × List ByteString :=
   match F.grp.state with
   | some (some b) =>
@@ -2269,8 +2290,12 @@ def Fast.fix (nid : ℕ) (tro : Bool) (F : Fast) : Fast × List ByteString :=
   | none =>
     match F.commit nid with
     | some b =>
-      if !tro && !F.grp.stateSent && (!inNats nid (stateFull b.1) || hasVotedFor b.2 F.vote) then
-        ({ F with grp := { F.grp with state := some (some b), stateSent := false } }, [encodeAck b.1])
+      if !tro && !F.grp.stateSent then
+        let msg :=
+          match F.grp.row with
+          | some r => if decide (r.1 = b.1) then encodeRowAck else encodeAck b.1
+          | none => if hasVotedFor b.2 F.vote then encodeRowAck else encodeAck b.1
+        ({ F with grp := { F.grp with state := some (some b), stateSent := false } }, [msg])
       else
         ({ F with grp := { F.grp with state := some (some b), stateSent := true } }, [encodeState (some b)])
     | none =>
@@ -2279,37 +2304,45 @@ def Fast.fix (nid : ℕ) (tro : Bool) (F : Fast) : Fast × List ByteString :=
       else (F, [])
 
 /-- Whether member `j` has confirmed commit `b` with value: either via a full `stateMsgs` commit
-for `b`, or via a Hop-2 positive vote for `b.2` combined with a Hop-3 compact `ackMsgs` for `b.1`. -/
+for `b.2`, or via a Hop-2 positive vote for `b.2` combined with a Hop-3 compact ack (0-byte
+`rowAckMsgs` or 1-byte `ackMsgs` for `b.1`). -/
 def Fast.confirms (b : Ballot) (j : ℕ) (F : Fast) : Bool :=
-  inNats j (F.grp.states (isCommitTo b)) ||
-    (inNats j (F.voters (isVoteFor b.2)) && inNats j (F.grp.acks fun S => decide (S = b.1)))
+  inNats j (F.grp.states (isCommitVal b.2)) ||
+    (inNats j (F.voters (isVoteFor b.2)) &&
+      (inNats j F.grp.rowAckMsgs || inNats j (F.grp.acks fun S => decide (S = b.1))))
 
-/-- Candidate ballots from full `stateMsgs` commits or from `(Ack(S), Vote(some v))` pairs. -/
+/-- Candidate ballots from full `stateMsgs` commits, from `(Ack(S), Vote(some v))` pairs, or from
+`(Ack(S), targets S)` using the node's received Hop-2 reports for `S`. -/
 def Fast.ballotCands (F : Fast) : List Ballot :=
   F.grp.stateMsgs.filterMap Prod.snd ++
-    F.grp.ackMsgs.filterMap fun m =>
+    F.grp.ackMsgs.filterMap (fun m =>
       (F.voteMsgs.find? fun vm => decide (vm.1 = m.1)).bind fun vm =>
-        vm.2.map fun v => (m.2, v)
+        vm.2.map fun v => (m.2, v)) ++
+    F.grp.ackMsgs.filterMap fun m =>
+      (F.targets m.2).map fun v => (m.2, v)
 
-/-- The commit made by all members of its group, a quorum: value-bearing confirmations from
-`stateFull b.1` (either full state or positive vote + compact ack) and either full state or compact
-ack from every member of `b.1`. -/
+/-- The commit made by all members of its group, a quorum: either the node's own Hop-2 reports
+certify `(b.1, b.2)` or `stateFull b.1` sent value-bearing confirmations, and every member of `b.1`
+sent a full state for `b.2`, a compact ack for `b.1`, or a positive vote for `b.2` plus 0-byte ack. -/
 def Fast.grpDecided (F : Fast) : Option Ballot :=
   F.ballotCands.find? fun b =>
     isQuorumB b.1 &&
-    (stateFull b.1).all (fun j => F.confirms b j) &&
-    b.1.all fun j => inNats j (F.grp.states (isCommitTo b)) || inNats j (F.grp.acks fun S => decide (S = b.1))
+    (F.certifies b.1 b.2 || (stateFull b.1).all (fun j => F.confirms b j)) &&
+    b.1.all fun j =>
+      inNats j (F.grp.states (isCommitVal b.2)) ||
+      inNats j (F.grp.acks fun S => decide (S = b.1)) ||
+      (inNats j F.grp.rowAckMsgs && inNats j (F.voters (isVoteFor b.2)))
 
 /-- The participants that have voted for `v` or cast a row. -/
 def Fast.backers (v : ConsensusVal) (F : Fast) : List ℕ :=
   participants.filter fun n =>
     inNats n (F.voters (isVoteFor v)) || inNats n (F.grp.casters fun _ => true)
 
-/-- The commits received for a quorum, except those against which a weak quorum of members has another
+/-- The commits received for a quorum, except those against whose value a quorum has another
 state. -/
 def Group.open (G : Group) : List Ballot :=
   (G.stateMsgs.filterMap Prod.snd).filter fun b =>
-    isQuorumB b.1 && !isWeakQuorumB ((G.states fun o => !isCommitTo b o).filter fun j => inNats j b.1)
+    isQuorumB b.1 && !isQuorumB (G.states fun o => !isCommitVal b.2 o)
 
 /-- Handle a message: record the messages `<Activated, r>` and those of the fast choice, ignore the
 others. -/
@@ -2478,20 +2511,26 @@ def Fast.sendPing (votes : List ConsensusVal) (F : Fast) : Fast × List ByteStri
   else (F, [])
 
 /-- Size of a batch of early candidate values. -/
-def hintBatch : ℕ := 7
+def hintBatch : ℕ := 6
 
 /-- Number of valid votes at which the remaining early candidates are flushed, and beyond which none
 are sent. -/
 def hintGate : ℕ := 26
 
-/-- The valid votes of `l` that are not larger than the proposal: the candidates for the smallest
-commonly validated value. -/
+/-- Leading-byte cap on early candidate values (`160/256`), avoiding hint queue congestion from large
+uncompetitive proposals while covering >99% of quorum minima. -/
+def hintCap : ℕ := 160
+
+/-- The valid votes of `l` that are not larger than the advertisement and have leading byte below
+`hintCap`: the candidates for the smallest commonly validated value. -/
 def hintCands (proposal : Option ConsensusVal) (l : List ConsensusVal) : List ConsensusVal :=
   match proposal with
   | none => []
   | some pv =>
     let e := ConsensusValSerial.encode pv
-    l.filter fun w => !lexLt e (ConsensusValSerial.encode w)
+    l.filter fun w =>
+      let ew := ConsensusValSerial.encode w
+      !lexLt e ew && decide ((ew.head?.map UInt8.toNat).getD 0 < hintCap)
 
 /-- Broadcast early the candidate values among the valid votes not examined yet: once there is a batch
 of them, or once enough valid votes are there. A node that has not voted does it, so that its row can
