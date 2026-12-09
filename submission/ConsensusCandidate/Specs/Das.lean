@@ -1321,21 +1321,53 @@ def encodeVals (l : List ConsensusVal) : ByteString :=
 
 /-- Parse `k` values. -/
 def decodeVals : ℕ → ByteString → Option (List ConsensusVal)
-  | 0, _ => some []
+  | 0, p => if p.isEmpty then some [] else none
   | k + 1, p =>
-    (decodeNat p).bind fun m => (ConsensusValSerial.decode (m.2.take m.1)).bind fun v =>
-      (decodeVals k (m.2.drop m.1)).map fun l => v :: l
+    (decodeNat p).bind fun m =>
+      let value := m.2.take m.1
+      if value.length = m.1 then (ConsensusValSerial.decode value).bind fun v =>
+        (decodeVals k (m.2.drop m.1)).map fun l => v :: l
+      else none
+
+/-- Decode a known number of equal-width encodings, consuming the entire body. -/
+def decodeFixedVals (width : ℕ) : ℕ → ByteString → Option (List ConsensusVal)
+  | 0, p => if p.isEmpty then some [] else none
+  | k + 1, p => (ConsensusValSerial.decode (p.take width)).bind fun v =>
+      (decodeFixedVals width k (p.drop width)).map fun l => v :: l
+
+/-- A positive count uses individual lengths. A zero count followed by a positive
+width describes a nonempty rectangular array. The body length supplies its count. -/
+def encodeRowVals (l : List ConsensusVal) : ByteString :=
+  match l with
+  | a :: b :: c :: rest =>
+    let first := ConsensusValSerial.encode a
+    let width := first.length
+    let tail := (b :: c :: rest).map ConsensusValSerial.encode
+    if 0 < width ∧ tail.all (fun s => decide (s.length = width)) then
+      encodeNat 0 ++ (encodeNat width ++ (first ++ tail.flatten))
+    else encodeNat l.length ++ encodeVals l
+  | _ => encodeNat l.length ++ encodeVals l
+
+def decodeRowVals (p : ByteString) : Option (List ConsensusVal) :=
+  (decodeNat p).bind fun h =>
+    if h.1 = 0 then
+      match decodeNat h.2 with
+      | none => if h.2.isEmpty then some [] else none
+      | some (width, body) =>
+        if 0 < width ∧ width ≤ body.length ∧ body.length % width = 0 then
+          decodeFixedVals width (body.length / width) body
+        else none
+    else if h.1 ≤ h.2.length then decodeVals h.1 h.2 else none
 
 /-- The encoding of a row. -/
 def encodeRow (b : Row) : ByteString :=
-  encodeNat b.1.length ++ (encodeNats b.1 ++ (encodeNat b.2.length ++ encodeVals b.2))
+  encodeNat b.1.length ++ (encodeNats b.1 ++ encodeRowVals b.2)
 
 /-- Parse a row of at most `n` nodes. -/
 def decodeRow (n : ℕ) (p : ByteString) : Option Row :=
   (decodeNat p).bind fun m =>
     if m.1 ≤ n then
-      (decodeNats m.1 m.2).bind fun l => (decodeNat l.2).bind fun k =>
-        if k.1 ≤ p.length then (decodeVals k.1 k.2).map fun v => (l.1, v) else none
+      (decodeNats m.1 m.2).bind fun l => (decodeRowVals l.2).map fun v => (l.1, v)
     else none
 
 /-- The payload casting the row `b`. -/
