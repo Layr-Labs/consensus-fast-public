@@ -142,18 +142,18 @@ followed by a payload of the protocol. -/
 def rbcFrame (m : BrachaMsg) : ByteString := 254 :: m.encode
 
 /-- The payload carrying the protocol payload `q`. Payloads whose leading byte is neither `254` nor
-`255` (including the empty payload `[]`) pass through without an extra framing byte. -/
+`255` pass through without an extra framing byte. -/
 def protoFrame (q : ByteString) : ByteString :=
   match q with
   | b :: _ => if b = 254 ∨ b = 255 then 255 :: q else q
-  | [] => []
+  | [] => [255]
 
 def rbcPayload : ByteString → Option BrachaMsg
   | [] => none
   | b :: r => if b = 254 then BrachaMsg.decode r else none
 
 def protoPayload : ByteString → Option ByteString
-  | [] => some []
+  | [] => none
   | b :: q => if b = 254 then none else if b = 255 then some q else some (b :: q)
 
 @[simp] theorem rbcPayload_rbcFrame (m : BrachaMsg) : rbcPayload (rbcFrame m) = some m := by

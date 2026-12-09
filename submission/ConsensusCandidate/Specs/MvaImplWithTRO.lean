@@ -697,7 +697,7 @@ theorem troInstId_eq_ownId (r : TroId) (x : ℕ × ByteString) : troInstId r x =
 
 /-- The owner of a tag, and the tag it frames. -/
 def tagOwner : ByteString → Option (Option TroId × ByteString)
-  | [] => some (none, [])
+  | [] => none
   | b :: t =>
     if b = 254 then
       match instPayload (b :: t) with
@@ -728,10 +728,7 @@ theorem tagOwner_ownerFrame (o : Option TroId) (t : ByteString) :
 theorem ownerFrame_of_tagOwner {tag : ByteString} {o : Option TroId} {t : ByteString}
     (h : tagOwner tag = some (o, t)) : tag = ownerFrame o t := by
   match tag with
-  | [] =>
-    simp only [tagOwner, Option.some.injEq, Prod.mk.injEq] at h
-    obtain ⟨rfl, rfl⟩ := h
-    rfl
+  | [] => simp [tagOwner] at h
   | b :: rest =>
     simp only [tagOwner] at h
     split_ifs at h with hb0 hb1 he
