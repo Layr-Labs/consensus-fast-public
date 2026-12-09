@@ -2385,10 +2385,10 @@ private theorem decodeComb16Vals_encodeComb16Vals {l : List ConsensusVal} {paylo
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
-private theorem decodeComb16Vals3_encodeComb16Vals3 {l : List ConsensusVal} {rem : ℕ}
-    {payload : ByteString} (h : encodeComb16Vals3 l = some (rem, payload)) :
-    rem < 3 ∧ decodeComb16Vals3 rem payload = some l := by
-  unfold encodeComb16Vals3 at h
+private theorem decodeComb16Vals4_encodeComb16Vals4 {l : List ConsensusVal} {rem : ℕ}
+    {payload : ByteString} (h : encodeComb16Vals4 l = some (rem, payload)) :
+    rem < 4 ∧ decodeComb16Vals4 rem payload = some l := by
+  unfold encodeComb16Vals4 at h
   dsimp only at h
   split_ifs at h with hc hr
   cases h
@@ -2397,16 +2397,16 @@ private theorem decodeComb16Vals3_encodeComb16Vals3 {l : List ConsensusVal} {rem
   obtain ⟨hrlen, hrt⟩ := hr
   have htlen := comb_tails_length l hlen
   set r := combRankRev l.length (combYs 0 l).reverse
-  have hplen : (natToBytes256 (r / 3) ++
+  have hplen : (natToBytes256 (r / 4) ++
       l.flatMap fun v => (ConsensusValSerial.encode v).drop 2).length =
-      (natToBytes256 (r / 3)).length + 62 * l.length := by
+      (natToBytes256 (r / 4)).length + 62 * l.length := by
     rw [List.length_append, htlen]
-  have hdiv : (natToBytes256 (r / 3) ++
+  have hdiv : (natToBytes256 (r / 4) ++
       l.flatMap fun v => (ConsensusValSerial.encode v).drop 2).length / 62 = l.length := by
     rw [hplen]; omega
-  have hmod : (natToBytes256 (r / 3) ++
+  have hmod : (natToBytes256 (r / 4) ++
       l.flatMap fun v => (ConsensusValSerial.encode v).drop 2).length % 62 =
-      (natToBytes256 (r / 3)).length := by
+      (natToBytes256 (r / 4)).length := by
     rw [hplen]; omega
   have hpw : (combYs 0 l).reverse.Pairwise (· > ·) :=
     List.pairwise_reverse.2 (combYs_pairwise 0 l hsort)
@@ -2418,7 +2418,7 @@ private theorem decodeComb16Vals3_encodeComb16Vals3 {l : List ConsensusVal} {rem
     have hsd0 := strictlyDec_of_pairwise (combYs 0 l).reverse hpw hbd
     rwa [List.length_reverse, combYs_length] at hsd0
   refine ⟨Nat.mod_lt _ (by omega), ?_⟩
-  unfold decodeComb16Vals3
+  unfold decodeComb16Vals4
   dsimp only
   rw [hdiv, hmod, List.take_left, List.drop_left, hrt, Nat.div_add_mod,
     combUnrankRev_combRankRev hsd, List.reverse_reverse]
@@ -2442,56 +2442,35 @@ theorem _root_.Das.decodeVoteSome_encodeVote_some (v : ConsensusVal) :
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
+private theorem decodeBallot_of_ne_253 (n : ℕ) {c : UInt8} {r : ByteString} (hc : c ≠ 253) :
+    decodeBallot n (c :: r) = none := by
+  simp [decodeBallot, hc]
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
 theorem _root_.Das.decodeBallot_encodeBallot {n : ℕ} {b : Ballot} (h : b.1.length ≤ n) :
     decodeBallot n (encodeBallot b) = some b := by
   unfold encodeBallot
-  cases hp : packQuorum5 b.1 with
-  | some idx =>
-    obtain ⟨hlt, heq, hlen⟩ := packQuorum5_spec hp
-    have h5 : 5 ≤ n := by omega
-    have hto := toUInt8_toNat_of_lt (show 211 + idx < 256 by omega)
-    have hne : (211 + idx).toUInt8 ≠ 253 := toUInt8_ne_const (by omega) (by simp; omega)
-    have hsub : (211 + idx).toUInt8.toNat - 211 = idx := by omega
-    have hge : 211 ≤ (211 + idx).toUInt8.toNat := by omega
-    have hlt2 : (211 + idx).toUInt8.toNat < 232 := by omega
-    simp only [decodeBallot, hne, ite_false, hge, hlt2, h5, decide_true, Bool.and_self, ite_true,
-      hsub, heq, ConsensusValSerial.decode_encode, Option.map_some]
-  | none =>
-    split_ifs with hm
-    · have hS : nodesOfMask (maskOfNodes b.1) = b.1 := beq_iff_eq.mp hm
-      simp only [decodeBallot, ite_true, Serialize.decodeNat_encodeNat, Option.bind_some, hS,
-        if_pos h, ConsensusValSerial.decode_encode, Option.map_some]
-    · simp only [decodeBallot, ite_true, Serialize.decodeNat_encodeNat, Option.bind_some, if_pos h,
-        decodeNats_encodeNats, ConsensusValSerial.decode_encode, Option.map_some]
+  split_ifs with hm
+  · have hS : nodesOfMask (maskOfNodes b.1) = b.1 := beq_iff_eq.mp hm
+    simp only [decodeBallot, ite_true, Serialize.decodeNat_encodeNat, Option.bind_some, hS,
+      if_pos h, ConsensusValSerial.decode_encode, Option.map_some]
+  · simp only [decodeBallot, ite_true, Serialize.decodeNat_encodeNat, Option.bind_some, if_pos h,
+      decodeNats_encodeNats, ConsensusValSerial.decode_encode, Option.map_some]
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
 theorem _root_.Das.decodeRow_encodeBallot (n : ℕ) (b : Ballot) :
     decodeRow n (encodeBallot b) = none := by
   unfold encodeBallot
-  cases hp : packQuorum5 b.1 with
-  | some idx =>
-    obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
-    have hto := toUInt8_toNat_of_lt (show 211 + idx < 256 by omega)
-    have hne : (211 + idx).toUInt8 ≠ 253 := toUInt8_ne_const (by omega) (by simp; omega)
-    have hnl : ¬ (211 + idx).toUInt8.toNat < 190 := by omega
-    simp only [decodeRow, hne, ite_false, hnl, decide_false, Bool.and_false, Bool.false_and,
-      Bool.false_eq_true]
-  | none => split_ifs <;> rfl
+  split_ifs <;> rfl
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
 theorem _root_.Das.decodeOwnRow_encodeBallot (n : ℕ) (b : Ballot) :
     decodeOwnRow n (encodeBallot b) = none := by
   unfold encodeBallot
-  cases hp : packQuorum5 b.1 with
-  | some idx =>
-    obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
-    have hto := toUInt8_toNat_of_lt (show 211 + idx < 256 by omega)
-    have hnl : ¬ (211 + idx).toUInt8.toNat < 211 := by omega
-    simp only [decodeOwnRow, hnl, decide_false, Bool.and_false, Bool.false_and,
-      Bool.false_eq_true, ite_false]
-  | none => split_ifs <;> rfl
+  split_ifs <;> rfl
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
@@ -2504,17 +2483,14 @@ theorem _root_.Das.decodeBallot_encodeRow (n : ℕ) (b : Row) :
     cases hp : packQuorum5 b.1 with
     | some idx =>
       obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
-      cases hc : encodeComb16Vals3 l with
+      cases hc : encodeComb16Vals4 l with
       | some p =>
         rcases p with ⟨rem, payload⟩
-        have hrem := (decodeComb16Vals3_encodeComb16Vals3 hc).1
-        have hto := toUInt8_toNat_of_lt (show 127 + idx * 3 + rem < 256 by omega)
-        have hne : (127 + idx * 3 + rem).toUInt8 ≠ 253 := toUInt8_ne_const (by omega) (by simp; omega)
-        have hng : ¬ 211 ≤ (127 + idx * 3 + rem).toUInt8.toNat := by omega
-        simp only [decodeBallot, hne, ite_false, hng, decide_false, Bool.false_and, Bool.false_eq_true]
+        have hrem := (decodeComb16Vals4_encodeComb16Vals4 hc).1
+        exact decodeBallot_of_ne_253 n (toUInt8_ne_const (by omega) (by simp; omega))
       | none => split_ifs <;> rfl
     | none =>
-      cases encodeComb16Vals3 l <;> split_ifs <;> rfl
+      cases encodeComb16Vals4 l <;> split_ifs <;> rfl
   | pref ps =>
     dsimp only
     split_ifs <;> rfl
@@ -2530,16 +2506,16 @@ theorem _root_.Das.decodeOwnRow_encodeRow (n : ℕ) (b : Row) :
     cases hp : packQuorum5 b.1 with
     | some idx =>
       obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
-      cases hc : encodeComb16Vals3 l with
+      cases hc : encodeComb16Vals4 l with
       | some p =>
         rcases p with ⟨rem, payload⟩
-        have hrem := (decodeComb16Vals3_encodeComb16Vals3 hc).1
-        have hto := toUInt8_toNat_of_lt (show 127 + idx * 3 + rem < 256 by omega)
-        have hng : ¬ 190 ≤ (127 + idx * 3 + rem).toUInt8.toNat := by omega
+        have hrem := (decodeComb16Vals4_encodeComb16Vals4 hc).1
+        have hto := toUInt8_toNat_of_lt (show 127 + idx * 4 + rem < 256 by omega)
+        have hng : ¬ 211 ≤ (127 + idx * 4 + rem).toUInt8.toNat := by omega
         simp only [decodeOwnRow, hng, decide_false, Bool.false_and, Bool.false_eq_true, ite_false]
       | none => split_ifs <;> rfl
     | none =>
-      cases encodeComb16Vals3 l <;> split_ifs <;> rfl
+      cases encodeComb16Vals4 l <;> split_ifs <;> rfl
   | pref ps =>
     dsimp only
     split_ifs <;> rfl
@@ -2549,11 +2525,7 @@ variable [ConsensusValSerial] in
 theorem _root_.Das.decodeActivated_encodeBallot (b : Ballot) :
     decodeActivated (encodeBallot b) = none := by
   unfold encodeBallot
-  cases hp : packQuorum5 b.1 with
-  | some idx =>
-    obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
-    exact decodeActivated_of_ne (toUInt8_ne_const (by omega) (by simp; omega))
-  | none => split_ifs <;> rfl
+  split_ifs <;> rfl
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
@@ -2566,14 +2538,14 @@ theorem _root_.Das.decodeActivated_encodeRow (b : Row) :
     cases hp : packQuorum5 b.1 with
     | some idx =>
       obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
-      cases hc : encodeComb16Vals3 l with
+      cases hc : encodeComb16Vals4 l with
       | some p =>
         rcases p with ⟨rem, payload⟩
-        have hrem := (decodeComb16Vals3_encodeComb16Vals3 hc).1
+        have hrem := (decodeComb16Vals4_encodeComb16Vals4 hc).1
         exact decodeActivated_of_ne (toUInt8_ne_const (by omega) (by simp; omega))
       | none => split_ifs <;> rfl
     | none =>
-      cases encodeComb16Vals3 l <;> split_ifs <;> rfl
+      cases encodeComb16Vals4 l <;> split_ifs <;> rfl
   | pref ps =>
     dsimp only
     split_ifs <;> rfl
@@ -2613,7 +2585,7 @@ theorem _root_.Das.decodeRow_encodeAck (n : ℕ) (S : List ℕ) :
     obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
     have hto := toUInt8_toNat_of_lt (show 232 + idx < 256 by omega)
     have hne : (232 + idx).toUInt8 ≠ 253 := toUInt8_ne_const (by omega) (by simp; omega)
-    have hnl : ¬ (232 + idx).toUInt8.toNat < 190 := by omega
+    have hnl : ¬ (232 + idx).toUInt8.toNat < 211 := by omega
     simp only [decodeRow, hne, ite_false, hnl, decide_false, Bool.and_false, Bool.false_and,
       Bool.false_eq_true]
   | none => split_ifs <;> rfl
@@ -2627,7 +2599,7 @@ theorem _root_.Das.decodeOwnRow_encodeAck (n : ℕ) (S : List ℕ) :
   | some idx =>
     obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
     have hto := toUInt8_toNat_of_lt (show 232 + idx < 256 by omega)
-    have hnl : ¬ (232 + idx).toUInt8.toNat < 211 := by omega
+    have hnl : ¬ (232 + idx).toUInt8.toNat < 232 := by omega
     simp only [decodeOwnRow, hnl, decide_false, Bool.and_false, Bool.false_and,
       Bool.false_eq_true, ite_false]
   | none => split_ifs <;> rfl
@@ -2640,11 +2612,7 @@ theorem _root_.Das.decodeBallot_encodeAck (n : ℕ) (S : List ℕ) :
   cases hp : packQuorum5 S with
   | some idx =>
     obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
-    have hto := toUInt8_toNat_of_lt (show 232 + idx < 256 by omega)
-    have hne : (232 + idx).toUInt8 ≠ 253 := toUInt8_ne_const (by omega) (by simp; omega)
-    have hnl : ¬ (232 + idx).toUInt8.toNat < 232 := by omega
-    simp only [decodeBallot, hne, ite_false, hnl, decide_false, Bool.and_false, Bool.false_and,
-      Bool.false_eq_true]
+    exact decodeBallot_of_ne_253 n (toUInt8_ne_const (by omega) (by simp; omega))
   | none => split_ifs <;> rfl
 
 omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
@@ -2668,18 +2636,18 @@ theorem _root_.Das.decodeAck_encodeRow (n : ℕ) (b : Row) :
     cases hp : packQuorum5 b.1 with
     | some idx =>
       obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
-      cases hc : encodeComb16Vals3 l with
+      cases hc : encodeComb16Vals4 l with
       | some p =>
         rcases p with ⟨rem, payload⟩
-        have hrem := (decodeComb16Vals3_encodeComb16Vals3 hc).1
-        have hto := toUInt8_toNat_of_lt (show 127 + idx * 3 + rem < 256 by omega)
-        have hne : (127 + idx * 3 + rem).toUInt8 ≠ 253 := toUInt8_ne_const (by omega) (by simp; omega)
-        have hng : ¬ 232 ≤ (127 + idx * 3 + rem).toUInt8.toNat := by omega
+        have hrem := (decodeComb16Vals4_encodeComb16Vals4 hc).1
+        have hto := toUInt8_toNat_of_lt (show 127 + idx * 4 + rem < 256 by omega)
+        have hne : (127 + idx * 4 + rem).toUInt8 ≠ 253 := toUInt8_ne_const (by omega) (by simp; omega)
+        have hng : ¬ 232 ≤ (127 + idx * 4 + rem).toUInt8.toNat := by omega
         simp only [decodeAck, hne, ite_false, hng, decide_false, Bool.and_false, Bool.false_and,
           Bool.false_eq_true]
       | none => split_ifs <;> rfl
     | none =>
-      cases encodeComb16Vals3 l <;> split_ifs <;> rfl
+      cases encodeComb16Vals4 l <;> split_ifs <;> rfl
   | pref ps =>
     dsimp only
     split_ifs <;> rfl
@@ -2689,15 +2657,7 @@ variable [ConsensusValSerial] in
 theorem _root_.Das.decodeAck_encodeBallot (n : ℕ) (b : Ballot) :
     decodeAck n (encodeBallot b) = none := by
   unfold encodeBallot
-  cases hp : packQuorum5 b.1 with
-  | some idx =>
-    obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
-    have hto := toUInt8_toNat_of_lt (show 211 + idx < 256 by omega)
-    have hne : (211 + idx).toUInt8 ≠ 253 := toUInt8_ne_const (by omega) (by simp; omega)
-    have hng : ¬ 232 ≤ (211 + idx).toUInt8.toNat := by omega
-    simp only [decodeAck, hne, ite_false, hng, decide_false, Bool.and_false, Bool.false_and,
-      Bool.false_eq_true]
-  | none => split_ifs <;> rfl
+  split_ifs <;> rfl
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
@@ -2710,15 +2670,15 @@ theorem _root_.Das.decodeVoteSome_encodeRow (b : Row) :
     cases hp : packQuorum5 b.1 with
     | some idx =>
       obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
-      cases hc : encodeComb16Vals3 l with
+      cases hc : encodeComb16Vals4 l with
       | some p =>
         rcases p with ⟨rem, payload⟩
-        have hrem := (decodeComb16Vals3_encodeComb16Vals3 hc).1
-        have hto := toUInt8_toNat_of_lt (show 127 + idx * 3 + rem < 256 by omega)
+        have hrem := (decodeComb16Vals4_encodeComb16Vals4 hc).1
+        have hto := toUInt8_toNat_of_lt (show 127 + idx * 4 + rem < 256 by omega)
         exact decodeVoteSome_of_ne (toUInt8_ne_const (by omega) (by simp; omega)) (by omega)
       | none => split_ifs <;> rfl
     | none =>
-      cases encodeComb16Vals3 l <;> split_ifs <;> rfl
+      cases encodeComb16Vals4 l <;> split_ifs <;> rfl
   | pref ps =>
     dsimp only
     split_ifs <;> rfl
@@ -2728,12 +2688,7 @@ variable [ConsensusValSerial] in
 theorem _root_.Das.decodeVoteSome_encodeBallot (b : Ballot) :
     decodeVoteSome (encodeBallot b) = none := by
   unfold encodeBallot
-  cases hp : packQuorum5 b.1 with
-  | some idx =>
-    obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
-    have hto := toUInt8_toNat_of_lt (show 211 + idx < 256 by omega)
-    exact decodeVoteSome_of_ne (toUInt8_ne_const (by omega) (by simp; omega)) (by omega)
-  | none => split_ifs <;> rfl
+  split_ifs <;> rfl
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
@@ -2779,7 +2734,7 @@ theorem _root_.Das.decodeOwnRow_encodeVote (n : ℕ) (o : Option ConsensusVal) :
     | cons b q =>
       dsimp only
       split_ifs with hb
-      · have hng : ¬ 190 ≤ b.toNat := by omega
+      · have hng : ¬ 211 ≤ b.toNat := by omega
         simp only [decodeOwnRow, hng, decide_false, Bool.false_and, Bool.false_eq_true, ite_false]
       · rfl
 
@@ -2796,10 +2751,7 @@ theorem _root_.Das.decodeBallot_encodeVote (n : ℕ) (o : Option ConsensusVal) :
     | cons b q =>
       dsimp only
       split_ifs with hb
-      · have hne : b ≠ 253 := fun hc => by rw [hc] at hb; simp at hb
-        have hng : ¬ 211 ≤ b.toNat := by omega
-        simp only [decodeBallot, hne, ite_false, hng, decide_false, Bool.false_and,
-          Bool.false_eq_true]
+      · exact decodeBallot_of_ne_253 n (fun hc => by rw [hc] at hb; simp at hb)
       · rfl
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
@@ -2849,11 +2801,11 @@ theorem _root_.Das.encodeRow_ne_253 {b : Row} {sub : UInt8} {q : ByteString}
     cases hp : packQuorum5 b.1 with
     | some idx =>
       obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
-      cases hc : encodeComb16Vals3 l with
+      cases hc : encodeComb16Vals4 l with
       | some p =>
         rcases p with ⟨rem, payload⟩
-        have hrem := (decodeComb16Vals3_encodeComb16Vals3 hc).1
-        have hne := toUInt8_ne_const (a := 127 + idx * 3 + rem) (c := 253) (by omega) (by simp; omega)
+        have hrem := (decodeComb16Vals4_encodeComb16Vals4 hc).1
+        have hne := toUInt8_ne_const (a := 127 + idx * 4 + rem) (c := 253) (by omega) (by simp; omega)
         intro h; exact hne (List.cons.inj h).1
       | none =>
         split_ifs <;> intro h
@@ -2861,7 +2813,7 @@ theorem _root_.Das.encodeRow_ne_253 {b : Row} {sub : UInt8} {q : ByteString}
         · exact h2 (List.cons.inj (List.cons.inj h).2).1.symm
         · exact h3 (List.cons.inj (List.cons.inj h).2).1.symm
     | none =>
-      cases encodeComb16Vals3 l <;>
+      cases encodeComb16Vals4 l <;>
       · split_ifs <;> intro h
         · exact h1 (List.cons.inj (List.cons.inj h).2).1.symm
         · exact h2 (List.cons.inj (List.cons.inj h).2).1.symm
@@ -2898,14 +2850,14 @@ theorem _root_.Das.encodeRow_ne_voteOwn (b : Row) : encodeRow b ≠ encodeVoteOw
     cases hp : packQuorum5 b.1 with
     | some idx =>
       obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
-      cases hc : encodeComb16Vals3 l with
+      cases hc : encodeComb16Vals4 l with
       | some p =>
         rcases p with ⟨rem, payload⟩
-        have hrem := (decodeComb16Vals3_encodeComb16Vals3 hc).1
-        have hne := toUInt8_ne_const (a := 127 + idx * 3 + rem) (c := 126) (by omega) (by simp; omega)
+        have hrem := (decodeComb16Vals4_encodeComb16Vals4 hc).1
+        have hne := toUInt8_ne_const (a := 127 + idx * 4 + rem) (c := 126) (by omega) (by simp; omega)
         intro h; exact hne (List.cons.inj h).1
       | none => split_ifs <;> simp
-    | none => cases encodeComb16Vals3 l <;> split_ifs <;> simp
+    | none => cases encodeComb16Vals4 l <;> split_ifs <;> simp
   | pref ps =>
     dsimp only
     split_ifs <;> simp
@@ -2914,12 +2866,7 @@ omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
 theorem _root_.Das.encodeBallot_ne_voteOwn (b : Ballot) : encodeBallot b ≠ encodeVoteOwn := by
   unfold encodeBallot encodeVoteOwn
-  cases hp : packQuorum5 b.1 with
-  | some idx =>
-    obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
-    have hne := toUInt8_ne_const (a := 211 + idx) (c := 126) (by omega) (by simp; omega)
-    intro h; exact hne (List.cons.inj h).1
-  | none => split_ifs <;> simp
+  split_ifs <;> simp
 
 omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
 theorem _root_.Das.encodeAck_ne_voteOwn (S : List ℕ) : encodeAck S ≠ encodeVoteOwn := by
@@ -2940,7 +2887,7 @@ theorem _root_.Das.encodeCastOwn_ne_voteOwn (S : List ℕ) (v : ConsensusVal) (L
   | none => exact encodeRow_ne_voteOwn _
   | some idx =>
     obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
-    have hne := toUInt8_ne_const (a := 190 + idx) (c := 126) (by omega) (by simp; omega)
+    have hne := toUInt8_ne_const (a := 211 + idx) (c := 126) (by omega) (by simp; omega)
     split_ifs
     · intro h; exact hne (List.cons.inj h).1
     · cases encodeComb16Vals L with
@@ -2952,15 +2899,9 @@ variable [ConsensusValSerial] in
 theorem _root_.Das.encodeBallot_ne_253 {b : Ballot} {sub : UInt8} {q : ByteString}
     (h1 : sub ≠ 12) (h2 : sub ≠ 13) : encodeBallot b ≠ 253 :: sub :: q := by
   unfold encodeBallot
-  cases hp : packQuorum5 b.1 with
-  | some idx =>
-    obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
-    have hne := toUInt8_ne_const (a := 211 + idx) (c := 253) (by omega) (by simp; omega)
-    intro h; exact hne (List.cons.inj h).1
-  | none =>
-    split_ifs <;> intro h
-    · exact h1 (List.cons.inj (List.cons.inj h).2).1.symm
-    · exact h2 (List.cons.inj (List.cons.inj h).2).1.symm
+  split_ifs <;> intro h
+  · exact h1 (List.cons.inj (List.cons.inj h).2).1.symm
+  · exact h2 (List.cons.inj (List.cons.inj h).2).1.symm
 
 omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
 theorem _root_.Das.encodeAck_ne_253 {S : List ℕ} {sub : UInt8} {q : ByteString}
@@ -2986,11 +2927,11 @@ private theorem encodeRow_full_ne_253 {S : List ℕ} {l : List ConsensusVal} {su
   cases hp : packQuorum5 S with
   | some idx =>
     obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
-    cases hc : encodeComb16Vals3 l with
+    cases hc : encodeComb16Vals4 l with
     | some p =>
       rcases p with ⟨rem, payload⟩
-      have hrem := (decodeComb16Vals3_encodeComb16Vals3 hc).1
-      have hne := toUInt8_ne_const (a := 127 + idx * 3 + rem) (c := 253) (by omega) (by simp; omega)
+      have hrem := (decodeComb16Vals4_encodeComb16Vals4 hc).1
+      have hne := toUInt8_ne_const (a := 127 + idx * 4 + rem) (c := 253) (by omega) (by simp; omega)
       intro h; exact hne (List.cons.inj h).1
     | none =>
       split_ifs <;> intro h
@@ -2998,7 +2939,7 @@ private theorem encodeRow_full_ne_253 {S : List ℕ} {l : List ConsensusVal} {su
       · exact h2 (List.cons.inj (List.cons.inj h).2).1.symm
       · exact h3 (List.cons.inj (List.cons.inj h).2).1.symm
   | none =>
-    cases encodeComb16Vals3 l <;>
+    cases encodeComb16Vals4 l <;>
     · split_ifs <;> intro h
       · exact h1 (List.cons.inj (List.cons.inj h).2).1.symm
       · exact h2 (List.cons.inj (List.cons.inj h).2).1.symm
@@ -3014,7 +2955,7 @@ theorem _root_.Das.encodeCastOwn_ne_253 {S : List ℕ} {v : ConsensusVal} {L : L
   | none => exact encodeRow_full_ne_253 h1 h2 h3
   | some idx =>
     obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
-    have hne := toUInt8_ne_const (a := 190 + idx) (c := 253) (by omega) (by simp; omega)
+    have hne := toUInt8_ne_const (a := 211 + idx) (c := 253) (by omega) (by simp; omega)
     split_ifs
     · intro h; exact hne (List.cons.inj h).1
     · cases encodeComb16Vals L with
@@ -3030,7 +2971,7 @@ theorem _root_.Das.decodeActivated_encodeCastOwn (S : List ℕ) (v : ConsensusVa
   | none => exact decodeActivated_encodeRow _
   | some idx =>
     obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
-    have hne := toUInt8_ne_const (a := 190 + idx) (c := 253) (by omega) (by simp; omega)
+    have hne := toUInt8_ne_const (a := 211 + idx) (c := 253) (by omega) (by simp; omega)
     split_ifs
     · exact decodeActivated_of_ne hne
     · cases encodeComb16Vals L with
@@ -3046,8 +2987,8 @@ theorem _root_.Das.decodeVoteSome_encodeCastOwn (S : List ℕ) (v : ConsensusVal
   | none => exact decodeVoteSome_encodeRow _
   | some idx =>
     obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
-    have hto := toUInt8_toNat_of_lt (show 190 + idx < 256 by omega)
-    have hne := toUInt8_ne_const (a := 190 + idx) (c := 125) (by omega) (by simp; omega)
+    have hto := toUInt8_toNat_of_lt (show 211 + idx < 256 by omega)
+    have hne := toUInt8_ne_const (a := 211 + idx) (c := 125) (by omega) (by simp; omega)
     split_ifs
     · exact decodeVoteSome_of_ne hne (by omega)
     · cases encodeComb16Vals L with
@@ -3063,15 +3004,12 @@ theorem _root_.Das.decodeBallot_encodeCastOwn (n : ℕ) (S : List ℕ) (v : Cons
   | none => exact decodeBallot_encodeRow n _
   | some idx =>
     obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
-    have hto := toUInt8_toNat_of_lt (show 190 + idx < 256 by omega)
-    have hne := toUInt8_ne_const (a := 190 + idx) (c := 253) (by omega) (by simp; omega)
-    have hng : ¬ 211 ≤ (190 + idx).toUInt8.toNat := by omega
+    have hne := toUInt8_ne_const (a := 211 + idx) (c := 253) (by omega) (by simp; omega)
     split_ifs
-    · simp only [decodeBallot, hne, ite_false, hng, decide_false, Bool.false_and, Bool.false_eq_true]
+    · exact decodeBallot_of_ne_253 n hne
     · cases encodeComb16Vals L with
       | none => exact decodeBallot_encodeRow n _
-      | some _ =>
-        simp only [decodeBallot, hne, ite_false, hng, decide_false, Bool.false_and, Bool.false_eq_true]
+      | some _ => exact decodeBallot_of_ne_253 n hne
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
@@ -3082,9 +3020,9 @@ theorem _root_.Das.decodeAck_encodeCastOwn (n : ℕ) (S : List ℕ) (v : Consens
   | none => exact decodeAck_encodeRow n _
   | some idx =>
     obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
-    have hto := toUInt8_toNat_of_lt (show 190 + idx < 256 by omega)
-    have hne := toUInt8_ne_const (a := 190 + idx) (c := 253) (by omega) (by simp; omega)
-    have hng : ¬ 232 ≤ (190 + idx).toUInt8.toNat := by omega
+    have hto := toUInt8_toNat_of_lt (show 211 + idx < 256 by omega)
+    have hne := toUInt8_ne_const (a := 211 + idx) (c := 253) (by omega) (by simp; omega)
+    have hng : ¬ 232 ≤ (211 + idx).toUInt8.toNat := by omega
     split_ifs
     · simp only [decodeAck, hne, ite_false, hng, decide_false, Bool.and_false, Bool.false_and,
         Bool.false_eq_true]
@@ -3342,17 +3280,17 @@ theorem _root_.Das.decodeRow_encodeRow {n : ℕ} {b : Row} (h : b.1.length ≤ n
     cases hp : packQuorum5 S with
     | some idx =>
       obtain ⟨hlt, heq, hlen⟩ := packQuorum5_spec hp
-      cases hc : encodeComb16Vals3 l with
+      cases hc : encodeComb16Vals4 l with
       | some p =>
         rcases p with ⟨rem, payload⟩
-        obtain ⟨hrem, hdec⟩ := decodeComb16Vals3_encodeComb16Vals3 hc
+        obtain ⟨hrem, hdec⟩ := decodeComb16Vals4_encodeComb16Vals4 hc
         have h5 : 5 ≤ n := by omega
-        have hto := toUInt8_toNat_of_lt (show 127 + idx * 3 + rem < 256 by omega)
-        have hne : (127 + idx * 3 + rem).toUInt8 ≠ 253 := toUInt8_ne_const (by omega) (by simp; omega)
-        have hge : 127 ≤ (127 + idx * 3 + rem).toUInt8.toNat := by omega
-        have hlt2 : (127 + idx * 3 + rem).toUInt8.toNat < 190 := by omega
-        have hdiv : ((127 + idx * 3 + rem).toUInt8.toNat - 127) / 3 = idx := by omega
-        have hmod : ((127 + idx * 3 + rem).toUInt8.toNat - 127) % 3 = rem := by omega
+        have hto := toUInt8_toNat_of_lt (show 127 + idx * 4 + rem < 256 by omega)
+        have hne : (127 + idx * 4 + rem).toUInt8 ≠ 253 := toUInt8_ne_const (by omega) (by simp; omega)
+        have hge : 127 ≤ (127 + idx * 4 + rem).toUInt8.toNat := by omega
+        have hlt2 : (127 + idx * 4 + rem).toUInt8.toNat < 211 := by omega
+        have hdiv : ((127 + idx * 4 + rem).toUInt8.toNat - 127) / 4 = idx := by omega
+        have hmod : ((127 + idx * 4 + rem).toUInt8.toNat - 127) % 4 = rem := by omega
         simp only [decodeRow, hne, ite_false, hge, hlt2, h5, decide_true, Bool.and_self,
           ite_true, hdiv, hmod, heq, hdec, Option.map_some]
       | none =>
@@ -3378,7 +3316,7 @@ theorem _root_.Das.decodeRow_encodeRow {n : ℕ} {b : Row} (h : b.1.length ≤ n
           simp only [decodeRow, ite_true, Serialize.decodeNat_encodeNat, Option.bind_some, if_pos h,
             decodeNats_encodeNats, rowValues_decode_encode l h1, Option.map_some]
     | none =>
-      cases encodeComb16Vals3 l <;>
+      cases encodeComb16Vals4 l <;>
       · split_ifs with hm he
         · have hS : nodesOfMask (maskOfNodes S) = S := beq_iff_eq.mp hm
           cases l with
@@ -3422,12 +3360,12 @@ theorem _root_.Das.encodeCastOwn_decode {n : ℕ} {S : List ℕ} {v : ConsensusV
   | some idx =>
     obtain ⟨hlt, heq, hlen⟩ := packQuorum5_spec hp
     have h5 : 5 ≤ n := by omega
-    have hto := toUInt8_toNat_of_lt (show 190 + idx < 256 by omega)
-    have hne : (190 + idx).toUInt8 ≠ 253 := toUInt8_ne_const (by omega) (by simp; omega)
-    have hge : 190 ≤ (190 + idx).toUInt8.toNat := by omega
-    have hlt2 : (190 + idx).toUInt8.toNat < 211 := by omega
-    have hsub : (190 + idx).toUInt8.toNat - 190 = idx := by omega
-    have hnl : ¬ (190 + idx).toUInt8.toNat < 190 := by omega
+    have hto := toUInt8_toNat_of_lt (show 211 + idx < 256 by omega)
+    have hne : (211 + idx).toUInt8 ≠ 253 := toUInt8_ne_const (by omega) (by simp; omega)
+    have hge : 211 ≤ (211 + idx).toUInt8.toNat := by omega
+    have hlt2 : (211 + idx).toUInt8.toNat < 232 := by omega
+    have hsub : (211 + idx).toUInt8.toNat - 211 = idx := by omega
+    have hnl : ¬ (211 + idx).toUInt8.toNat < 211 := by omega
     split_ifs with he
     · cases L with
       | nil =>
@@ -3523,13 +3461,19 @@ theorem _root_.Das.Group.mem_acks {G : Group} {p : List ℕ → Bool} {n : ℕ} 
   · rintro ⟨o, h1, h2⟩
     exact ⟨_, h1, rfl, h2⟩
 
-/-- The node knows that the members of `b`, a quorum, have all committed to `b`: value-bearing
-confirmations (full state or positive vote + compact ack) from `stateFull b.1` and either full
-state or compact ack from every member of `b.1`. -/
-def _root_.Das.Fast.GrpDecided (F : Fast) (b : Ballot) : Prop :=
+/-- The node knows that the members of `b`, a quorum, have all committed to `b`: either a snapshot
+`R ⊆ F.grp.rowMsgs` together with `F.voteMsgs` certifies `(b.1, b.2)` or `stateFull b.1` sent
+value-bearing confirmations, and every member of `b.1` sent either full state or a compact ack. -/
+def _root_.Das.Fast.GrpDecided [ConsensusValSerial] (F : Fast) (b : Ballot) : Prop :=
   IsQuorum b.1 ∧
-    (∀ j ∈ stateFull b.1, (j, some b) ∈ F.grp.stateMsgs ∨
-      ((j, some b.2) ∈ F.voteMsgs ∧ (j, b.1) ∈ F.grp.ackMsgs)) ∧
+    ((∃ R : List (ℕ × Row), R ⊆ F.grp.rowMsgs ∧
+        (∀ j ∈ b.1, (j, some b.2) ∈ F.voteMsgs ∨ ∃ body, (j, (b.1, body)) ∈ R) ∧
+        (∀ j ∈ rowFull b.1, ∀ L, (j, (b.1, .full L)) ∈ R → b.2 ∈ L ∧
+          (∀ k ∈ rowFull b.1, j ≠ k → ∀ K, (k, (b.1, .full K)) ∈ R → minVal (common L K) = some b.2) ∧
+          (∀ k ∈ rowKeep b.1, k ∉ rowFull b.1 → ∀ P, (k, (b.1, .pref P)) ∈ R →
+            minVal (commonPref L P) = some b.2))) ∨
+      ∀ j ∈ stateFull b.1, (j, some b) ∈ F.grp.stateMsgs ∨
+        ((j, some b.2) ∈ F.voteMsgs ∧ (j, b.1) ∈ F.grp.ackMsgs)) ∧
     ∀ j ∈ b.1, (j, some b) ∈ F.grp.stateMsgs ∨ (j, b.1) ∈ F.grp.ackMsgs
 
 /-- The members of `b` known to have another state than the commit to `b`. -/
@@ -3559,37 +3503,6 @@ theorem _root_.Das.Group.Dead.mono {G G' : Group} {b : Ballot} (hd : G.Dead b)
   hd.imp (fun hq => is_weak_quorum_superset hq fun _ hj =>
       List.mem_filter.2 ⟨Group.states_mono h _ (List.mem_filter.1 hj).1, (List.mem_filter.1 hj).2⟩)
     fun hq => is_quorum_superset hq (Group.states_mono h _)
-
-variable [ConsensusValSerial] in
-theorem _root_.Das.Fast.grpDecided_spec {F : Fast} {b : Ballot} (h : F.grpDecided = some b) :
-    F.GrpDecided b := by
-  have h1 := List.find?_some h
-  rw [Bool.and_eq_true, Bool.and_eq_true, isQuorumB_eq, decide_eq_true_iff, List.all_eq_true,
-    List.all_eq_true] at h1
-  refine ⟨h1.1.1, fun j hj => ?_, fun j hj => ?_⟩
-  · have h2 := h1.1.2 j hj
-    unfold Fast.confirms at h2
-    rw [Bool.or_eq_true, Bool.and_eq_true, inNats_iff, inNats_iff, inNats_iff] at h2
-    rcases h2 with h2 | ⟨hv, ha⟩
-    · obtain ⟨-, o, h3, h4⟩ := Group.mem_states.1 h2
-      rw [isCommitTo_iff.1 h4] at h3
-      exact .inl h3
-    · obtain ⟨-, o, h3, h4⟩ := Fast.mem_voters.1 hv
-      rw [isVoteFor_iff.1 h4] at h3
-      obtain ⟨-, S, h5, h6⟩ := Group.mem_acks.1 ha
-      rw [decide_eq_true_eq] at h6
-      subst h6
-      exact .inr ⟨h3, h5⟩
-  · have h2 := h1.2 j hj
-    rw [Bool.or_eq_true, inNats_iff, inNats_iff] at h2
-    rcases h2 with h2 | h2
-    · obtain ⟨-, o, h3, h4⟩ := Group.mem_states.1 h2
-      rw [isCommitTo_iff.1 h4] at h3
-      exact .inl h3
-    · obtain ⟨-, S, h3, h4⟩ := Group.mem_acks.1 h2
-      rw [decide_eq_true_eq] at h4
-      subst h4
-      exact .inr h3
 
 variable [ConsensusValSerial] in
 /-- A commit of a quorum that is not open is never decided. -/
@@ -3728,6 +3641,38 @@ theorem _root_.Das.Fast.certifies_spec {F : Fast} {S : List ℕ} {v : ConsensusV
       exact isVoteFor_iff.1 (h2.resolve_left hne)
     · have h2 := h1.2 (k, P) (Fast.mem_prefLists.2 ⟨hP, hk, hnf⟩)
       exact isVoteFor_iff.1 h2
+
+variable [ConsensusValSerial] in
+theorem _root_.Das.Fast.grpDecided_spec {F : Fast} {b : Ballot} (h : F.grpDecided = some b) :
+    F.GrpDecided b := by
+  have h1 := List.find?_some h
+  rw [Bool.and_eq_true, Bool.and_eq_true, isQuorumB_eq, decide_eq_true_iff, Bool.or_eq_true,
+    List.all_eq_true, List.all_eq_true] at h1
+  refine ⟨h1.1.1, h1.1.2.imp (fun hc => ⟨F.grp.rowMsgs, List.Subset.refl _, Fast.certifies_spec hc⟩)
+    fun hsf j hj => ?_, fun j hj => ?_⟩
+  · have h2 := hsf j hj
+    unfold Fast.confirms at h2
+    rw [Bool.or_eq_true, Bool.and_eq_true, inNats_iff, inNats_iff, inNats_iff] at h2
+    rcases h2 with h2 | ⟨hv, ha⟩
+    · obtain ⟨-, o, h3, h4⟩ := Group.mem_states.1 h2
+      rw [isCommitTo_iff.1 h4] at h3
+      exact .inl h3
+    · obtain ⟨-, o, h3, h4⟩ := Fast.mem_voters.1 hv
+      rw [isVoteFor_iff.1 h4] at h3
+      obtain ⟨-, S, h5, h6⟩ := Group.mem_acks.1 ha
+      rw [decide_eq_true_eq] at h6
+      subst h6
+      exact .inr ⟨h3, h5⟩
+  · have h2 := h1.2 j hj
+    rw [Bool.or_eq_true, inNats_iff, inNats_iff] at h2
+    rcases h2 with h2 | h2
+    · obtain ⟨-, o, h3, h4⟩ := Group.mem_states.1 h2
+      rw [isCommitTo_iff.1 h4] at h3
+      exact .inl h3
+    · obtain ⟨-, S, h3, h4⟩ := Group.mem_acks.1 h2
+      rw [decide_eq_true_eq] at h4
+      subst h4
+      exact .inr h3
 
 variable [ConsensusValSerial] in
 /-- A commit of `nid` is for a group with a row received, a quorum with `nid`, whose reports certify its
