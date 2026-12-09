@@ -1643,18 +1643,104 @@ theorem _root_.Das.length_le_encodeVals (l : List ConsensusVal) :
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
+private theorem rowValueWidth_spec {l : List ConsensusVal} {width : ℕ}
+    (h : rowValueWidth l = some width) :
+    0 < width ∧ ∀ v ∈ l, (ConsensusValSerial.encode v).length = width := by
+  cases l with
+  | nil => simp [rowValueWidth] at h
+  | cons first rest =>
+    simp only [rowValueWidth] at h
+    split_ifs at h with packed
+    cases h
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at packed
+    refine ⟨packed.1.2, ?_⟩
+    intro v hv
+    rcases List.mem_cons.mp hv with eq | member
+    · subst v; rfl
+    · exact beq_iff_eq.mp (List.all_eq_true.mp packed.2 v member)
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+private theorem row_flat_length {l : List ConsensusVal} {width : ℕ}
+    (lengths : ∀ v ∈ l, (ConsensusValSerial.encode v).length = width) :
+    (l.flatMap ConsensusValSerial.encode).length = width * l.length := by
+  induction l with
+  | nil => simp
+  | cons first tail ih =>
+    have head := lengths first List.mem_cons_self
+    have rest := ih (fun v hv => lengths v (List.mem_cons_of_mem _ hv))
+    simp only [List.length_cons, List.flatMap_cons, List.length_append, head, rest, Nat.mul_succ]
+    omega
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+private theorem fixed_row_values {l : List ConsensusVal} {width : ℕ}
+    (lengths : ∀ v ∈ l, (ConsensusValSerial.encode v).length = width) :
+    decodeFixedVals width l.length (l.flatMap ConsensusValSerial.encode) = some l := by
+  induction l with
+  | nil => rfl
+  | cons first tail ih =>
+    have h := lengths first List.mem_cons_self
+    have ht := ih (fun v hv => lengths v (List.mem_cons_of_mem _ hv))
+    simp only [List.length_cons, List.flatMap_cons, decodeFixedVals, List.take_left' h,
+      List.drop_left' h, ConsensusValSerial.decode_encode, Option.bind_some, ht, Option.map_some]
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+private theorem rowValues_length_le (l : List ConsensusVal) :
+    l.length ≤ (encodeRowValues l).length := by
+  unfold encodeRowValues
+  split
+  · have := length_le_encodeVals l
+    simp only [List.length_append]
+    omega
+  · rename_i width hw
+    have h := rowValueWidth_spec hw
+    have bound := Nat.le_mul_of_pos_left l.length h.1
+    rw [← row_flat_length h.2] at bound
+    simp only [List.length_append]
+    omega
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+private theorem rowValues_decode_encode (l : List ConsensusVal) {budget : ℕ}
+    (h : l.length ≤ budget) : decodeRowValues budget (encodeRowValues l) = some l := by
+  unfold encodeRowValues
+  split
+  · unfold decodeRowValues
+    rw [Serialize.decodeNat_encodeNat]
+    have hcount : 2 * l.length / 2 = l.length := by omega
+    have htag : (2 * l.length) % 2 = 0 := by omega
+    simp [hcount, htag, h, decodeVals_encodeVals]
+  · rename_i width hw
+    unfold decodeRowValues
+    rw [Serialize.decodeNat_encodeNat]
+    have hcount : (2 * l.length + 1) / 2 = l.length := by omega
+    have htag : (2 * l.length + 1) % 2 ≠ 0 := by omega
+    have lengthPositive : 0 < l.length := by
+      cases l with
+      | nil => simp [rowValueWidth] at hw
+      | cons => simp
+    have spec := rowValueWidth_spec hw
+    have size := row_flat_length spec.2
+    have inferWidth : (l.flatMap ConsensusValSerial.encode).length / l.length = width := by
+      rw [size, Nat.mul_div_cancel _ lengthPositive]
+    simp only [Option.bind_some, hcount, if_pos h, if_neg htag, inferWidth]
+    simp [spec.1, size, fixed_row_values spec.2]
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
 theorem _root_.Das.decodeRow_encodeRow {n : ℕ} {b : Row} (h : b.1.length ≤ n) :
     decodeRow n (encodeRow b) = some b := by
   have h1 : b.2.length ≤ (encodeRow b).length := by
-    have := length_le_encodeVals b.2
+    have := rowValues_length_le b.2
     simp only [encodeRow, List.length_append]
     omega
   unfold decodeRow
-  generalize (encodeRow b).length = L at h1
+  generalize (encodeRow b).length = length at h1
   unfold encodeRow
   rw [Serialize.decodeNat_encodeNat]
-  simp only [Option.bind_some, if_pos h, decodeNats_encodeNats, Serialize.decodeNat_encodeNat, if_pos h1,
-    decodeVals_encodeVals, Option.map_some]
+  simp [h, decodeNats_encodeNats, rowValues_decode_encode b.2 h1]
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
@@ -1663,8 +1749,6 @@ theorem _root_.Das.decodeRow_length {n : ℕ} {p : ByteString} {b : Row} (h : de
   obtain ⟨m, -, h⟩ := Option.bind_eq_some_iff.1 h
   split_ifs at h with hm
   obtain ⟨l, hl, h⟩ := Option.bind_eq_some_iff.1 h
-  obtain ⟨k, -, h⟩ := Option.bind_eq_some_iff.1 h
-  split_ifs at h
   obtain ⟨v, -, rfl⟩ := Option.map_eq_some_iff.1 h
   exact (decodeNats_length hl).le.trans hm
 

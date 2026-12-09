@@ -1328,16 +1328,47 @@ def decodeVals : ℕ → ByteString → Option (List ConsensusVal)
     (decodeNat p).bind fun m => (ConsensusValSerial.decode (m.2.take m.1)).bind fun v =>
       (decodeVals k (m.2.drop m.1)).map fun l => v :: l
 
+/-- Find a shared positive width for successive encoded values. -/
+def rowValueWidth (l : List ConsensusVal) : Option ℕ :=
+  match l with
+  | first :: rest =>
+    let width := (ConsensusValSerial.encode first).length
+    if !rest.isEmpty && decide (0 < width) &&
+        rest.all (fun v => (ConsensusValSerial.encode v).length == width) then some width else none
+  | [] => none
+
+def encodeRowValues (l : List ConsensusVal) : ByteString :=
+  match rowValueWidth l with
+  | none => encodeNat (2 * l.length) ++ encodeVals l
+  | some _ => encodeNat (2 * l.length + 1) ++ l.flatMap ConsensusValSerial.encode
+
+def decodeFixedVals (width : ℕ) : ℕ → ByteString → Option (List ConsensusVal)
+  | 0, _ => some []
+  | count + 1, bytes =>
+    (ConsensusValSerial.decode (bytes.take width)).bind fun v =>
+      (decodeFixedVals width count (bytes.drop width)).map fun values => v :: values
+
+def decodeRowValues (budget : ℕ) (bytes : ByteString) : Option (List ConsensusVal) :=
+  (decodeNat bytes).bind fun tagged =>
+    let count := tagged.1 / 2
+    if count ≤ budget then
+      if tagged.1 % 2 = 0 then decodeVals count tagged.2
+      else
+        let width := tagged.2.length / count
+        if 0 < width && width * count = tagged.2.length then decodeFixedVals width count tagged.2
+        else none
+    else none
+
 /-- The encoding of a row. -/
 def encodeRow (b : Row) : ByteString :=
-  encodeNat b.1.length ++ (encodeNats b.1 ++ (encodeNat b.2.length ++ encodeVals b.2))
+  encodeNat b.1.length ++ (encodeNats b.1 ++ encodeRowValues b.2)
 
 /-- Parse a row of at most `n` nodes. -/
 def decodeRow (n : ℕ) (p : ByteString) : Option Row :=
   (decodeNat p).bind fun m =>
     if m.1 ≤ n then
-      (decodeNats m.1 m.2).bind fun l => (decodeNat l.2).bind fun k =>
-        if k.1 ≤ p.length then (decodeVals k.1 k.2).map fun v => (l.1, v) else none
+      (decodeNats m.1 m.2).bind fun l =>
+        (decodeRowValues p.length l.2).map fun v => (l.1, v)
     else none
 
 /-- The payload casting the row `b`. -/
