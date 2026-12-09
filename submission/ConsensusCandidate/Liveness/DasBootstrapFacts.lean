@@ -211,6 +211,9 @@ theorem handleMsg_bootTicks (msg : Message) (s : Node) :
         · rfl
         · split
           · exact hv _ _ _
+          · rfl
+        · split
+          · exact hv _ _ _
           · split
             · rfl
             · split <;> rfl
