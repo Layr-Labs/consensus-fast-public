@@ -158,15 +158,14 @@ theorem handleMsg_bootTicks (msg : Message) (s : Node) :
       · rfl
     · rfl
     · exact hv _ _
-    · split
-      · exact hv _ _
-      · rfl
     · rfl
     · split
       · exact hv _ _
       · split
-        · rfl
-        · split <;> rfl
+        · exact hv _ _
+        · split
+          · rfl
+          · split <;> rfl
 
 private abbrev beforeLock (nid : ℕ) (s : Node) : Fast :=
   (Fast.sendPing s.validVotes ((s.preCast nid).castVote nid s.validVotes

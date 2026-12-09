@@ -577,7 +577,7 @@ message. -/
 theorem handleMsg_inMsgs {msg : Message} {s : Node} {e : ℕ × ConsensusVal}
     (h : e ∈ (s.handleMsg msg).fast.inMsgs) :
     e ∈ s.fast.inMsgs ∨
-      ∃ q, msg = (e.1, 2 :: q) ∧ ConsensusValSerial.decode q = some e.2 := by
+      ∃ q, msg = (e.1, 243 :: q) ∧ ConsensusValSerial.decode q = some e.2 := by
   obtain ⟨src, p⟩ := msg
   unfold Node.handleMsg at h
   split at h
@@ -597,18 +597,17 @@ theorem handleMsg_inMsgs {msg : Message} {s : Node} {e : ℕ × ConsensusVal}
     · exact .inl h
     · rw [Fast.recvVote_inMsgs] at h
       exact .inl h
+    · exact .inl h
     · split at h
       · rw [Fast.recvVote_inMsgs] at h
         exact .inl h
-      · exact .inl h
-    · exact .inl h
-    · split at h
-      · change e ∈ (Fast.recvVote _ _ _).inMsgs at h
-        rw [Fast.recvVote_inMsgs] at h
-        exact .inl h
       · split at h
-        · exact .inl h
-        · split at h <;> exact .inl h
+        · change e ∈ (Fast.recvVote _ _ _).inMsgs at h
+          rw [Fast.recvVote_inMsgs] at h
+          exact .inl h
+        · split at h
+          · exact .inl h
+          · split at h <;> exact .inl h
 
 omit [ConsensusCommittee] in
 variable [ConsensusValSerial] in
@@ -616,8 +615,8 @@ variable [ConsensusValSerial] in
 message. -/
 theorem handleMsg_voteMsgs {msg : Message} {s : Node} {e : ℕ × Option ConsensusVal}
     (h : e ∈ (s.handleMsg msg).fast.voteMsgs) :
-    e ∈ s.fast.voteMsgs ∨ (msg = (e.1, [4]) ∧ e.2 = none) ∨
-      (∃ q v, msg = (e.1, 5 :: q) ∧ ConsensusValSerial.decode q = some v ∧ e.2 = some v) ∨
+    e ∈ s.fast.voteMsgs ∨ (msg = (e.1, [245]) ∧ e.2 = none) ∨
+      (∃ v, msg.1 = e.1 ∧ decodeVoteSome msg.2 = some v ∧ e.2 = some v) ∨
       ∃ b, msg.1 = e.1 ∧ decodeRow participants.length msg.2 = some b ∧ e.2 = none := by
   obtain ⟨src, p⟩ := msg
   unfold Node.handleMsg at h
@@ -633,21 +632,20 @@ theorem handleMsg_voteMsgs {msg : Message} {s : Node} {e : ℕ × Option Consens
     · rcases Fast.mem_recvVote h with h | rfl
       · exact .inl h
       · exact .inr (.inl ⟨rfl, rfl⟩)
+    · exact .inl h
     · split at h
       · next v hv =>
         rcases Fast.mem_recvVote h with h | rfl
         · exact .inl h
-        · exact .inr (.inr (.inl ⟨_, v, rfl, hv, rfl⟩))
-      · exact .inl h
-    · exact .inl h
-    · split at h
-      · next b hb =>
-        rcases Fast.mem_recvVote h with h | rfl
-        · exact .inl h
-        · exact .inr (.inr (.inr ⟨b, rfl, hb, rfl⟩))
+        · exact .inr (.inr (.inl ⟨v, rfl, hv, rfl⟩))
       · split at h
-        · exact .inl h
-        · split at h <;> exact .inl h
+        · next b hb =>
+          rcases Fast.mem_recvVote h with h | rfl
+          · exact .inl h
+          · exact .inr (.inr (.inr ⟨b, rfl, hb, rfl⟩))
+        · split at h
+          · exact .inl h
+          · split at h <;> exact .inl h
 
 omit [ConsensusCommittee] in
 variable [ConsensusValSerial] in
@@ -676,15 +674,14 @@ theorem handleMsg_fast (msg : Message) (s : Node) :
       · exact h0
     · exact h0
     · exact hV _ _ _
-    · split
-      · exact hV _ _ _
-      · exact h0
     · exact h0
     · split
       · exact hV _ _ _
       · split
-        · exact h0
-        · split <;> exact h0
+        · exact hV _ _ _
+        · split
+          · exact h0
+          · split <;> exact h0
 
 omit [ConsensusCommittee] in
 variable [ConsensusValSerial] in
@@ -716,15 +713,14 @@ theorem handleMsg_msgs (msg : Message) (s : Node) :
       · exact h0
     · exact ⟨List.Subset.refl _, List.subset_cons_self _ _, id⟩
     · exact hV _ _ _
-    · split
-      · exact hV _ _ _
-      · exact h0
     · exact h0
     · split
       · exact hV _ _ _
       · split
-        · exact h0
-        · split <;> exact h0
+        · exact hV _ _ _
+        · split
+          · exact h0
+          · split <;> exact h0
 
 omit [ConsensusCommittee] in
 variable [ConsensusValSerial] in
@@ -951,7 +947,33 @@ theorem _root_.Das.Fast.castVote_row {nid : ℕ} {votes : List ConsensusVal} {tr
         refine .inr ⟨rfl, h0, rfl, ?_, h3.1, by simpa using h2⟩
         unfold rowValues
         split_ifs
-        · exact List.filter_subset_self _
+        · intro x hx
+          have hmem : ∀ (a : ConsensusVal) (l : List ConsensusVal) (z : ConsensusVal),
+              z ∈ insertByHead16 a l → z = a ∨ z ∈ l := by
+            intro a l z
+            induction l with
+            | nil => simp [insertByHead16]
+            | cons y ys ih =>
+              simp only [insertByHead16]
+              split_ifs
+              · intro hz
+                rcases List.mem_cons.1 hz with rfl | hz
+                · exact .inl rfl
+                · exact .inr hz
+              · intro hz
+                rcases List.mem_cons.1 hz with rfl | hz
+                · exact .inr List.mem_cons_self
+                · exact (ih hz).imp id (List.mem_cons_of_mem y)
+          have hsort : ∀ (l : List ConsensusVal) (z : ConsensusVal), z ∈ sortByHead16 l → z ∈ l := by
+            intro l z
+            induction l with
+            | nil => simp [sortByHead16]
+            | cons a l ih =>
+              intro hz
+              rcases hmem a (sortByHead16 l) z hz with rfl | hz
+              · exact List.mem_cons_self
+              · exact List.mem_cons_of_mem a (ih hz)
+          exact List.filter_subset_self _ (hsort _ _ hx)
         · exact List.nil_subset _
       · exact .inl h
     · exact .inl h
@@ -1093,28 +1115,27 @@ theorem handleMsg_lock (msg : Message) (s : Node) :
       · exact .inl rfl
     · exact .inl rfl
     · exact .inl (hV _ _ _)
-    · split
-      · exact .inl (hV _ _ _)
-      · exact .inl rfl
     · exact .inl rfl
     · split
       · exact .inl (hV _ _ _)
       · split
-        · next b hb =>
-          right
-          have hnb : ∀ q, p ≠ 6 :: q ∧ p ≠ [7] ∧ p ≠ 8 :: q := by
-            intro q
-            refine ⟨?_, ?_, ?_⟩ <;> (rintro rfl; simp [decodeBallot] at hb)
-          cases p with
-          | nil => simp [decodeBallot] at hb
-          | cons c r =>
-            have hc6 : c ≠ 6 := fun h => (hnb r).1 (by rw [h])
-            have hc7 : (c :: r) ≠ [7] := (hnb r).2.1
-            have hc8 : c ≠ 8 := fun h => (hnb r).2.2 (by rw [h])
-            simp [Lock.recv, hc6, hc7, hc8, hb]
+        · exact .inl (hV _ _ _)
         · split
-          · exact .inl rfl
-          · exact .inr rfl
+          · next b hb =>
+            right
+            have hnb : ∀ q, p ≠ 247 :: q ∧ p ≠ [248] ∧ p ≠ 249 :: q := by
+              intro q
+              refine ⟨?_, ?_, ?_⟩ <;> (rintro rfl; simp [decodeBallot] at hb)
+            cases p with
+            | nil => simp [decodeBallot] at hb
+            | cons c r =>
+              have hc6 : c ≠ 247 := fun h => (hnb r).1 (by rw [h])
+              have hc7 : (c :: r) ≠ [248] := (hnb r).2.1
+              have hc8 : c ≠ 249 := fun h => (hnb r).2.2 (by rw [h])
+              simp [Lock.recv, hc6, hc7, hc8, hb]
+          · split
+            · exact .inl rfl
+            · exact .inr rfl
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
@@ -1157,7 +1178,7 @@ variable [ConsensusValSerial] in
 theorem _root_.Das.Lock.recv_candMsgs {n src : ℕ} {p : ByteString} {L : Lock} {e : ℕ × ConsensusVal}
     (h : e ∈ (L.recv n src p).candMsgs) :
     e ∈ L.candMsgs ∨
-      (∃ q, src = e.1 ∧ p = 6 :: q ∧ ConsensusValSerial.decode q = some e.2) ∨
+      (∃ q, src = e.1 ∧ p = 247 :: q ∧ ConsensusValSerial.decode q = some e.2) ∨
       ∃ b, src = e.1 ∧ decodeBallot n p = some b ∧ b.2 = e.2 := by
   have hC : ∀ v, e ∈ (L.recvCand src v).candMsgs → e ∈ L.candMsgs ∨ e = (src, v) := fun v h => by
     unfold Lock.recvCand at h
@@ -1192,8 +1213,8 @@ omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
 theorem _root_.Das.Lock.recv_markMsgs {n src : ℕ} {p : ByteString} {L : Lock}
     {e : ℕ × Option ConsensusVal} (h : e ∈ (L.recv n src p).markMsgs) :
-    e ∈ L.markMsgs ∨ (src = e.1 ∧ p = [7] ∧ e.2 = none) ∨
-      ∃ q v, src = e.1 ∧ p = 8 :: q ∧ ConsensusValSerial.decode q = some v ∧ e.2 = some v := by
+    e ∈ L.markMsgs ∨ (src = e.1 ∧ p = [248] ∧ e.2 = none) ∨
+      ∃ q v, src = e.1 ∧ p = 249 :: q ∧ ConsensusValSerial.decode q = some v ∧ e.2 = some v := by
   have hC : ∀ v, (L.recvCand src v).markMsgs = L.markMsgs := fun v => by
     unfold Lock.recvCand
     split_ifs <;> rfl
@@ -1559,14 +1580,16 @@ theorem handleMsg_lock_rec (src : ℕ) (s : Node) :
   · have h1 : decodeActivated (encodeCand v) = none := rfl
     have h2 : (s.handleMsg (src, encodeCand v)).fast.lock = s.fast.lock.recvCand src v := by
       simp only [Node.handleMsg, h1]
-      simp [encodeCand, Fast.recv, decodeRow, decodeBallot, decodeAck, Lock.recv, ConsensusValSerial.decode_encode]
+      simp [encodeCand, Fast.recv, decodeVoteSome, decodeRow, decodeBallot, decodeAck, Lock.recv,
+        ConsensusValSerial.decode_encode]
     rw [h2]
     exact hC v _
   · have h1 : decodeActivated (encodeMark o) = none := by
       cases o <;> rfl
     have h2 : (s.handleMsg (src, encodeMark o)).fast.lock = s.fast.lock.recvMark src o := by
       simp only [Node.handleMsg, h1]
-      cases o <;> simp [encodeMark, Fast.recv, decodeRow, decodeBallot, decodeAck, Lock.recv, ConsensusValSerial.decode_encode]
+      cases o <;> simp [encodeMark, Fast.recv, decodeVoteSome, decodeRow, decodeBallot, decodeAck,
+        Lock.recv, ConsensusValSerial.decode_encode]
     rw [h2]
     exact hM o _
 
@@ -1598,92 +1621,714 @@ theorem _root_.Das.decodeNats_encodeNats (l : List ℕ) (p : ByteString) :
     rw [h, List.length_cons, decodeNats, Serialize.decodeNat_encodeNat]
     simp [ih]
 
+omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
+private theorem unpackQuorum5_len {idx : ℕ} (h : idx < 21) :
+    (unpackQuorum5 idx).length = 5 := by
+  match idx, h with
+  | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ | 8, _ | 9, _ | 10, _
+  | 11, _ | 12, _ | 13, _ | 14, _ | 15, _ | 16, _ | 17, _ | 18, _ | 19, _ | 20, _ => rfl
+  | n + 21, h => omega
+
+omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
+private theorem packQuorum5_spec {S : List ℕ} {idx : ℕ} (h : packQuorum5 S = some idx) :
+    idx < 21 ∧ unpackQuorum5 idx = S ∧ S.length = 5 := by
+  unfold packQuorum5 at h
+  have hmem : idx ∈ List.range 21 := List.mem_of_find?_eq_some h
+  have hlt : idx < 21 := List.mem_range.1 hmem
+  have hbeq : (unpackQuorum5 idx == S) = true := List.find?_some (p := fun i => unpackQuorum5 i == S) h
+  have heq : unpackQuorum5 idx = S := beq_iff_eq.1 hbeq
+  exact ⟨hlt, heq, heq ▸ unpackQuorum5_len hlt⟩
+
+omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
+private theorem toUInt8_toNat_of_lt {n : ℕ} (h : n < 256) : n.toUInt8.toNat = n := by
+  simp [Nat.toUInt8, Nat.mod_eq_of_lt h]
+
+omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
+private theorem toUInt8_ne_const {a : ℕ} {c : UInt8} (ha : a < 256) (hne : a ≠ c.toNat) :
+    a.toUInt8 ≠ c := fun h => by
+  have := congrArg UInt8.toNat h
+  rw [toUInt8_toNat_of_lt ha] at this
+  exact hne this
+
+omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
+theorem _root_.Das.decodeActivated_of_ne {c : UInt8} {r : ByteString} (hc : c ≠ 242) :
+    decodeActivated (c :: r) = none := by
+  simp [decodeActivated, hc]
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+theorem _root_.Das.decodeVoteSome_of_ne {c : UInt8} {r : ByteString} (h1 : c ≠ 246)
+    (h2 : ¬ c.toNat < 179) : decodeVoteSome (c :: r) = none := by
+  simp [decodeVoteSome, h1, h2]
+
+omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
+private theorem chooseFastAux_eq (n k j : ℕ) (hj : j ≤ k) :
+    chooseFastAux n k j (Nat.choose n (k - j)) = Nat.choose n k := by
+  induction j with
+  | zero => simp [chooseFastAux]
+  | succ j ih =>
+    simp only [chooseFastAux]
+    have h1 : k - (j + 1) + 1 = k - j := by omega
+    have h2 : Nat.choose n (k - (j + 1)) * (n - (k - (j + 1))) / (k - (j + 1) + 1) =
+        Nat.choose n (k - j) := by
+      rw [← h1, ← Nat.choose_succ_right_eq, Nat.mul_div_cancel _ (Nat.succ_pos _)]
+    rw [h2]
+    exact ih (by omega)
+
+omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
+private theorem chooseFast_eq (n k : ℕ) : chooseFast n k = Nat.choose n k := by
+  unfold chooseFast
+  split_ifs with h
+  · exact (Nat.choose_eq_zero_of_lt h).symm
+  · have h0 : Nat.choose n (k - k) = 1 := by simp
+    rw [← h0]
+    exact chooseFastAux_eq n k k (Nat.le_refl k)
+
+omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
+private theorem bsearchChooseAux_spec (fuel k R lo hi : ℕ) (hlo : Nat.choose lo k ≤ R)
+    (hhi : R < Nat.choose hi k) (hlt : lo < hi) (hfuel : hi - lo ≤ 2 ^ fuel) :
+    Nat.choose (bsearchChooseAux fuel k R lo hi) k ≤ R ∧
+      R < Nat.choose (bsearchChooseAux fuel k R lo hi + 1) k := by
+  induction fuel generalizing lo hi with
+  | zero =>
+    have heq : hi = lo + 1 := by simp at hfuel; omega
+    rw [heq] at hhi
+    exact ⟨hlo, hhi⟩
+  | succ fuel ih =>
+    simp only [bsearchChooseAux]
+    split_ifs with h1 h2
+    · rw [chooseFast_eq] at h2
+      have hpow : 2 ^ (fuel + 1) = 2 * 2 ^ fuel := by rw [Nat.pow_succ]; omega
+      exact ih ((lo + hi) / 2) hi h2 hhi (by omega) (by omega)
+    · rw [chooseFast_eq] at h2
+      have hpow : 2 ^ (fuel + 1) = 2 * 2 ^ fuel := by rw [Nat.pow_succ]; omega
+      exact ih lo ((lo + hi) / 2) hlo (by omega) (by omega) (by omega)
+    · have heq : hi = lo + 1 := by omega
+      rw [heq] at hhi
+      exact ⟨hlo, hhi⟩
+
+omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
+private theorem bsearchChoose_spec (k R lo hi : ℕ) (hlo : Nat.choose lo k ≤ R)
+    (hhi : R < Nat.choose hi k) (hlt : lo < hi) (hbound : hi - lo ≤ 131072) :
+    Nat.choose (bsearchChoose k R lo hi) k ≤ R ∧ R < Nat.choose (bsearchChoose k R lo hi + 1) k :=
+  bsearchChooseAux_spec 17 k R lo hi hlo hhi hlt hbound
+
+omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
+private theorem bsearchChoose_unique {k R y1 y2 : ℕ}
+    (h1 : Nat.choose y1 k ≤ R) (h2 : R < Nat.choose (y1 + 1) k)
+    (h3 : Nat.choose y2 k ≤ R) (h4 : R < Nat.choose (y2 + 1) k) : y1 = y2 := by
+  by_contra hne
+  rcases Nat.lt_or_gt_of_ne hne with hlt | hgt
+  · have := Nat.choose_le_choose k (show y1 + 1 ≤ y2 by omega)
+    omega
+  · have := Nat.choose_le_choose k (show y2 + 1 ≤ y1 by omega)
+    omega
+
+private def StrictlyDec : ℕ → List ℕ → Prop
+  | 0, [] => True
+  | k + 1, y :: rest => StrictlyDec k rest ∧ (∀ z ∈ rest, z < y) ∧ k ≤ y ∧ y < 65576
+  | _, _ => False
+
+omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
+private theorem combRankRev_lt {k : ℕ} {ys : List ℕ} {M : ℕ}
+    (hd : StrictlyDec k ys) (hb : ∀ z ∈ ys, z < M) : combRankRev k ys < Nat.choose M k := by
+  induction k generalizing ys M with
+  | zero =>
+    cases ys with
+    | nil => simp [combRankRev]
+    | cons _ _ => cases hd
+  | succ k ih =>
+    cases ys with
+    | nil => cases hd
+    | cons y rest =>
+      obtain ⟨hrest, hlt, -, -⟩ := hd
+      have hyM : y < M := hb y List.mem_cons_self
+      have h1 : combRankRev k rest < Nat.choose y k := ih hrest hlt
+      have h2 : Nat.choose (y + 1) (k + 1) ≤ Nat.choose M (k + 1) :=
+        Nat.choose_le_choose (k + 1) (by omega)
+      simp only [combRankRev, chooseFast_eq]
+      rw [Nat.choose_succ_succ] at h2
+      simp only [Nat.succ_eq_add_one] at h2
+      omega
+
+omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
+private theorem combUnrankRev_combRankRev {k : ℕ} {ys : List ℕ} (hd : StrictlyDec k ys) :
+    combUnrankRev k (combRankRev k ys) = ys := by
+  induction k generalizing ys with
+  | zero =>
+    cases ys with
+    | nil => rfl
+    | cons _ _ => cases hd
+  | succ k ih =>
+    cases ys with
+    | nil => cases hd
+    | cons y rest =>
+      obtain ⟨hrest, hlt, hge, hy⟩ := hd
+      have hRlt := combRankRev_lt hrest hlt
+      have hR_ub : combRankRev (k + 1) (y :: rest) < Nat.choose (y + 1) (k + 1) := by
+        simp only [combRankRev, chooseFast_eq, Nat.choose_succ_succ, Nat.succ_eq_add_one]
+        omega
+      have hR_lb : Nat.choose y (k + 1) ≤ combRankRev (k + 1) (y :: rest) := by
+        simp only [combRankRev, chooseFast_eq]
+        omega
+      have h65576 : combRankRev (k + 1) (y :: rest) < Nat.choose 65576 (k + 1) :=
+        Nat.lt_of_lt_of_le hR_ub (Nat.choose_le_choose _ (by omega))
+      have hlo : Nat.choose k (k + 1) ≤ combRankRev (k + 1) (y :: rest) := by
+        rw [Nat.choose_eq_zero_of_lt (by omega)]
+        omega
+      have hbs := bsearchChoose_spec (k + 1) (combRankRev (k + 1) (y :: rest)) k 65576 hlo h65576
+        (by omega) (by omega)
+      have heq : bsearchChoose (k + 1) (combRankRev (k + 1) (y :: rest)) k 65576 = y :=
+        bsearchChoose_unique hbs.1 hbs.2 hR_lb hR_ub
+      rw [combUnrankRev, heq]
+      simp only [combRankRev, chooseFast_eq, Nat.add_sub_cancel_left, ih hrest]
+
+omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
+private theorem strictlyDec_of_pairwise (ys : List ℕ) (hp : ys.Pairwise (· > ·))
+    (hb : ∀ z ∈ ys, z < 65576) : StrictlyDec ys.length ys := by
+  induction ys with
+  | nil => trivial
+  | cons y rest ih =>
+    obtain ⟨hgt, hpr⟩ := List.pairwise_cons.1 hp
+    have hrest := ih hpr fun z hz => hb z (List.mem_cons_of_mem y hz)
+    have hge : rest.length ≤ y := by
+      cases rest with
+      | nil => simp
+      | cons z zs =>
+        obtain ⟨-, -, hzge, -⟩ := hrest
+        have hzy : z < y := hgt z List.mem_cons_self
+        simp only [List.length_cons]
+        omega
+    exact ⟨hrest, hgt, hge, hb y List.mem_cons_self⟩
+
+omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
+private theorem valHead16_lt (bs : ByteString) : valHead16 bs < 65536 := by
+  cases bs with
+  | nil => simp [valHead16]
+  | cons b0 r =>
+    cases r with
+    | nil => simp [valHead16]
+    | cons b1 _ =>
+      have h0 : b0.toNat < 256 := b0.toNat_lt
+      have h1 : b1.toNat < 256 := b1.toNat_lt
+      simp only [valHead16]
+      omega
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+private theorem combYs_length (i : ℕ) (l : List ConsensusVal) : (combYs i l).length = l.length := by
+  induction l generalizing i with
+  | nil => rfl
+  | cons _ _ ih => simp [combYs, ih]
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+private theorem combYs_bound (i : ℕ) (l : List ConsensusVal) :
+    ∀ y ∈ combYs i l, y < 65536 + i + l.length := by
+  induction l generalizing i with
+  | nil => simp [combYs]
+  | cons v vs ih =>
+    intro y hy
+    rcases List.mem_cons.1 hy with rfl | hy
+    · have := valHead16_lt (ConsensusValSerial.encode v)
+      simp only [List.length_cons]
+      omega
+    · have := ih (i + 1) y hy
+      simp only [List.length_cons]
+      omega
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+private theorem isSortedHead16_head_le {x : ConsensusVal} {l : List ConsensusVal}
+    (hs : isSortedHead16 (x :: l) = true) :
+    ∀ y ∈ l, valHead16 (ConsensusValSerial.encode x) ≤ valHead16 (ConsensusValSerial.encode y) := by
+  induction l generalizing x with
+  | nil => simp
+  | cons y ys ih =>
+    simp only [isSortedHead16, Bool.and_eq_true, decide_eq_true_eq] at hs
+    intro z hz
+    rcases List.mem_cons.1 hz with rfl | hz
+    · exact hs.1
+    · exact Nat.le_trans hs.1 (ih hs.2 z hz)
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+private theorem combYs_ge (i : ℕ) (x : ConsensusVal) (l : List ConsensusVal)
+    (hle : ∀ y ∈ l, valHead16 (ConsensusValSerial.encode x) ≤ valHead16 (ConsensusValSerial.encode y)) :
+    ∀ z ∈ combYs (i + 1) l, valHead16 (ConsensusValSerial.encode x) + i < z := by
+  induction l generalizing i with
+  | nil => simp [combYs]
+  | cons y ys ih =>
+    intro z hz
+    rcases List.mem_cons.1 hz with rfl | hz
+    · have := hle y List.mem_cons_self
+      omega
+    · have := ih (i + 1) (fun w hw => hle w (List.mem_cons_of_mem y hw)) z hz
+      omega
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+private theorem combYs_pairwise (i : ℕ) (l : List ConsensusVal) (hs : isSortedHead16 l = true) :
+    (combYs i l).Pairwise (· < ·) := by
+  induction l generalizing i with
+  | nil => simp [combYs]
+  | cons x xs ih =>
+    simp only [combYs, List.pairwise_cons]
+    have htail : isSortedHead16 xs = true := by
+      cases xs with
+      | nil => rfl
+      | cons y ys => exact ((Bool.and_eq_true _ _).mp hs).2
+    exact ⟨combYs_ge i x xs (isSortedHead16_head_le hs), ih (i + 1) htail⟩
+
+omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
+private theorem rebuildVal64_split {bs : ByteString} (h : bs.length = 64) :
+    rebuildVal64 (valHead16 bs) (bs.drop 2) = bs := by
+  cases bs with
+  | nil => simp at h
+  | cons b0 r =>
+    cases r with
+    | nil => simp at h
+    | cons b1 tail =>
+      have h0 : b0.toNat < 256 := b0.toNat_lt
+      have h1 : b1.toNat < 256 := b1.toNat_lt
+      have hd : (b0.toNat * 256 + b1.toNat) / 256 = b0.toNat := by omega
+      have hm : (b0.toNat * 256 + b1.toNat) % 256 = b1.toNat := by omega
+      simp [rebuildVal64, valHead16, hd, hm]
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+private theorem comb_tails_length (l : List ConsensusVal)
+    (hlen : ∀ v ∈ l, (ConsensusValSerial.encode v).length = 64) :
+    (l.flatMap fun v => (ConsensusValSerial.encode v).drop 2).length = 62 * l.length := by
+  induction l with
+  | nil => simp
+  | cons v vs ih =>
+    have hv := hlen v List.mem_cons_self
+    have hvs := ih fun w hw => hlen w (List.mem_cons_of_mem v hw)
+    simp only [List.flatMap_cons, List.length_append, List.length_drop, hv, hvs, List.length_cons]
+    omega
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+private theorem decodeCombTails_spec (i : ℕ) (l : List ConsensusVal)
+    (hlen : ∀ v ∈ l, (ConsensusValSerial.encode v).length = 64) :
+    decodeCombTails i (combYs i l) (l.flatMap fun v => (ConsensusValSerial.encode v).drop 2) =
+      some l := by
+  induction l generalizing i with
+  | nil => rfl
+  | cons v vs ih =>
+    have hv := hlen v List.mem_cons_self
+    have hdlen : ((ConsensusValSerial.encode v).drop 2).length = 62 := by
+      simp [hv]
+    have hsub : valHead16 (ConsensusValSerial.encode v) + i - i =
+        valHead16 (ConsensusValSerial.encode v) := by omega
+    simp only [combYs, List.flatMap_cons, decodeCombTails, hsub, List.take_left' hdlen,
+      List.drop_left' hdlen, rebuildVal64_split hv, ConsensusValSerial.decode_encode,
+      Option.bind_some, ih (i + 1) (fun w hw => hlen w (List.mem_cons_of_mem v hw)),
+      Option.map_some]
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+private theorem decodeComb16Vals_encodeComb16Vals {l : List ConsensusVal} {payload : ByteString}
+    (h : encodeComb16Vals l = some payload) : decodeComb16Vals payload = some l := by
+  unfold encodeComb16Vals at h
+  dsimp only at h
+  split_ifs at h with hc hr
+  cases h
+  simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, beq_iff_eq] at hc hr
+  obtain ⟨⟨⟨h1, h40⟩, hsort⟩, hlen⟩ := hc
+  obtain ⟨hrlen, hrt⟩ := hr
+  have htlen := comb_tails_length l hlen
+  have hplen : (natToBytes256 (combRankRev l.length (combYs 0 l).reverse) ++
+      l.flatMap fun v => (ConsensusValSerial.encode v).drop 2).length =
+      (natToBytes256 (combRankRev l.length (combYs 0 l).reverse)).length + 62 * l.length := by
+    rw [List.length_append, htlen]
+  have hdiv : (natToBytes256 (combRankRev l.length (combYs 0 l).reverse) ++
+      l.flatMap fun v => (ConsensusValSerial.encode v).drop 2).length / 62 = l.length := by
+    rw [hplen]; omega
+  have hmod : (natToBytes256 (combRankRev l.length (combYs 0 l).reverse) ++
+      l.flatMap fun v => (ConsensusValSerial.encode v).drop 2).length % 62 =
+      (natToBytes256 (combRankRev l.length (combYs 0 l).reverse)).length := by
+    rw [hplen]; omega
+  have hpw : (combYs 0 l).reverse.Pairwise (· > ·) :=
+    List.pairwise_reverse.2 (combYs_pairwise 0 l hsort)
+  have hbd : ∀ z ∈ (combYs 0 l).reverse, z < 65576 := by
+    intro z hz
+    have := combYs_bound 0 l z (List.mem_reverse.1 hz)
+    omega
+  have hsd : StrictlyDec l.length (combYs 0 l).reverse := by
+    have hsd0 := strictlyDec_of_pairwise (combYs 0 l).reverse hpw hbd
+    rwa [List.length_reverse, combYs_length] at hsd0
+  unfold decodeComb16Vals
+  rw [hdiv, hmod, List.take_left, List.drop_left, hrt, combUnrankRev_combRankRev hsd,
+    List.reverse_reverse]
+  simp only [h1, h40, decide_true, Bool.and_self, ite_true]
+  exact decodeCombTails_spec 0 l hlen
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+theorem _root_.Das.decodeVoteSome_encodeVote_some (v : ConsensusVal) :
+    decodeVoteSome (encodeVote (some v)) = some v := by
+  simp only [encodeVote]
+  cases he : ConsensusValSerial.encode v with
+  | nil =>
+    simp [decodeVoteSome, ← he, ConsensusValSerial.decode_encode]
+  | cons b q =>
+    dsimp only
+    split_ifs with hb
+    · have hbne : b ≠ 246 := fun h => by rw [h] at hb; simp at hb
+      simp only [decodeVoteSome, hbne, ite_false, hb, ite_true, ← he, ConsensusValSerial.decode_encode]
+    · simp only [decodeVoteSome, ite_true, ← he, ConsensusValSerial.decode_encode]
+
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
 theorem _root_.Das.decodeBallot_encodeBallot {n : ℕ} {b : Ballot} (h : b.1.length ≤ n) :
     decodeBallot n (encodeBallot b) = some b := by
   unfold encodeBallot
-  split_ifs with hm
-  · have hS : nodesOfMask (maskOfNodes b.1) = b.1 := beq_iff_eq.mp hm
-    simp only [decodeBallot, Serialize.decodeNat_encodeNat, Option.bind_some, hS, if_pos h,
-      ConsensusValSerial.decode_encode, Option.map_some]
-  · simp only [decodeBallot, Serialize.decodeNat_encodeNat, Option.bind_some, if_pos h,
-      decodeNats_encodeNats, ConsensusValSerial.decode_encode, Option.map_some]
+  cases hp : packQuorum5 b.1 with
+  | some idx =>
+    obtain ⟨hlt, heq, hlen⟩ := packQuorum5_spec hp
+    have h5 : 5 ≤ n := by omega
+    have hto := toUInt8_toNat_of_lt (show 179 + idx < 256 by omega)
+    have hne : (179 + idx).toUInt8 ≠ 253 := toUInt8_ne_const (by omega) (by simp; omega)
+    have hsub : (179 + idx).toUInt8.toNat - 179 = idx := by omega
+    have hge : 179 ≤ (179 + idx).toUInt8.toNat := by omega
+    have hlt2 : (179 + idx).toUInt8.toNat < 200 := by omega
+    simp only [decodeBallot, hne, ite_false, hge, hlt2, h5, decide_true, Bool.and_self, ite_true,
+      hsub, heq, ConsensusValSerial.decode_encode, Option.map_some]
+  | none =>
+    split_ifs with hm
+    · have hS : nodesOfMask (maskOfNodes b.1) = b.1 := beq_iff_eq.mp hm
+      simp only [decodeBallot, ite_true, Serialize.decodeNat_encodeNat, Option.bind_some, hS,
+        if_pos h, ConsensusValSerial.decode_encode, Option.map_some]
+    · simp only [decodeBallot, ite_true, Serialize.decodeNat_encodeNat, Option.bind_some, if_pos h,
+        decodeNats_encodeNats, ConsensusValSerial.decode_encode, Option.map_some]
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
 theorem _root_.Das.decodeRow_encodeBallot (n : ℕ) (b : Ballot) :
     decodeRow n (encodeBallot b) = none := by
   unfold encodeBallot
-  split_ifs <;> rfl
+  cases hp : packQuorum5 b.1 with
+  | some idx =>
+    obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
+    have hto := toUInt8_toNat_of_lt (show 179 + idx < 256 by omega)
+    have hne1 : (179 + idx).toUInt8 ≠ 251 := toUInt8_ne_const (by omega) (by simp; omega)
+    have hne2 : (179 + idx).toUInt8 ≠ 252 := toUInt8_ne_const (by omega) (by simp; omega)
+    have hng : ¬ 200 ≤ (179 + idx).toUInt8.toNat := by omega
+    simp only [decodeRow, hne1, hne2, ite_false, hng, decide_false, Bool.false_and, Bool.false_eq_true]
+  | none => split_ifs <;> rfl
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
 theorem _root_.Das.decodeBallot_encodeRow (n : ℕ) (b : Row) :
     decodeBallot n (encodeRow b) = none := by
   unfold encodeRow
-  split_ifs <;> rfl
+  cases hp : packQuorum5 b.1 with
+  | some idx =>
+    obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
+    cases encodeComb16Vals b.2 with
+    | some payload =>
+      have hto := toUInt8_toNat_of_lt (show 200 + idx < 256 by omega)
+      have hne : (200 + idx).toUInt8 ≠ 253 := toUInt8_ne_const (by omega) (by simp; omega)
+      have hnl : ¬ (200 + idx).toUInt8.toNat < 200 := by omega
+      simp only [decodeBallot, hne, ite_false, hnl, decide_false, Bool.and_false, Bool.false_and,
+        Bool.false_eq_true]
+    | none => split_ifs <;> rfl
+  | none =>
+    cases encodeComb16Vals b.2 <;> split_ifs <;> rfl
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
 theorem _root_.Das.decodeActivated_encodeBallot (b : Ballot) :
     decodeActivated (encodeBallot b) = none := by
   unfold encodeBallot
-  split_ifs <;> rfl
+  cases hp : packQuorum5 b.1 with
+  | some idx =>
+    obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
+    exact decodeActivated_of_ne (toUInt8_ne_const (by omega) (by simp; omega))
+  | none => split_ifs <;> rfl
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
 theorem _root_.Das.decodeActivated_encodeRow (b : Row) :
     decodeActivated (encodeRow b) = none := by
   unfold encodeRow
-  split_ifs <;> rfl
+  cases hp : packQuorum5 b.1 with
+  | some idx =>
+    obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
+    cases encodeComb16Vals b.2 with
+    | some payload =>
+      exact decodeActivated_of_ne (toUInt8_ne_const (by omega) (by simp; omega))
+    | none => split_ifs <;> rfl
+  | none =>
+    cases encodeComb16Vals b.2 <;> split_ifs <;> rfl
 
 omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
 theorem _root_.Das.decodeAck_encodeAck {n : ℕ} {S : List ℕ} (h : S.length ≤ n) :
     decodeAck n (encodeAck S) = some S := by
   unfold encodeAck
-  split_ifs with hm
-  · have hS : nodesOfMask (maskOfNodes S) = S := beq_iff_eq.mp hm
-    have hnat := Serialize.decodeNat_encodeNat (maskOfNodes S) []
-    rw [List.append_nil] at hnat
-    simp [decodeAck, hnat, hS, h]
-  · have hn := decodeNats_encodeNats S []
-    rw [List.append_nil] at hn
-    simp [decodeAck, Serialize.decodeNat_encodeNat, h, hn]
+  cases hp : packQuorum5 S with
+  | some idx =>
+    obtain ⟨hlt, heq, hlen⟩ := packQuorum5_spec hp
+    have h5 : 5 ≤ n := by omega
+    have hto := toUInt8_toNat_of_lt (show 221 + idx < 256 by omega)
+    have hne : (221 + idx).toUInt8 ≠ 253 := toUInt8_ne_const (by omega) (by simp; omega)
+    have hge : 221 ≤ (221 + idx).toUInt8.toNat := by omega
+    have hlt2 : (221 + idx).toUInt8.toNat < 242 := by omega
+    have hsub : (221 + idx).toUInt8.toNat - 221 = idx := by omega
+    simp only [decodeAck, hne, ite_false, List.isEmpty_nil, hge, hlt2, h5, decide_true,
+      Bool.and_self, ite_true, hsub, heq]
+  | none =>
+    split_ifs with hm
+    · have hS : nodesOfMask (maskOfNodes S) = S := beq_iff_eq.mp hm
+      have hnat := Serialize.decodeNat_encodeNat (maskOfNodes S) []
+      rw [List.append_nil] at hnat
+      simp [decodeAck, hnat, hS, h]
+    · have hn := decodeNats_encodeNats S []
+      rw [List.append_nil] at hn
+      simp [decodeAck, Serialize.decodeNat_encodeNat, h, hn]
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
 theorem _root_.Das.decodeRow_encodeAck (n : ℕ) (S : List ℕ) :
     decodeRow n (encodeAck S) = none := by
   unfold encodeAck
-  split_ifs <;> rfl
+  cases hp : packQuorum5 S with
+  | some idx =>
+    obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
+    have hto := toUInt8_toNat_of_lt (show 221 + idx < 256 by omega)
+    have hne1 : (221 + idx).toUInt8 ≠ 251 := toUInt8_ne_const (by omega) (by simp; omega)
+    have hne2 : (221 + idx).toUInt8 ≠ 252 := toUInt8_ne_const (by omega) (by simp; omega)
+    have hnl : ¬ (221 + idx).toUInt8.toNat < 221 := by omega
+    simp only [decodeRow, hne1, hne2, ite_false, hnl, decide_false, Bool.and_false, Bool.false_and,
+      Bool.false_eq_true]
+  | none => split_ifs <;> rfl
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
 theorem _root_.Das.decodeBallot_encodeAck (n : ℕ) (S : List ℕ) :
     decodeBallot n (encodeAck S) = none := by
   unfold encodeAck
-  split_ifs <;> rfl
+  cases hp : packQuorum5 S with
+  | some idx =>
+    obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
+    have hto := toUInt8_toNat_of_lt (show 221 + idx < 256 by omega)
+    have hne : (221 + idx).toUInt8 ≠ 253 := toUInt8_ne_const (by omega) (by simp; omega)
+    have hnl : ¬ (221 + idx).toUInt8.toNat < 200 := by omega
+    simp only [decodeBallot, hne, ite_false, hnl, decide_false, Bool.and_false, Bool.false_and,
+      Bool.false_eq_true]
+  | none => split_ifs <;> rfl
 
 omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
 theorem _root_.Das.decodeActivated_encodeAck (S : List ℕ) :
     decodeActivated (encodeAck S) = none := by
   unfold encodeAck
-  split_ifs <;> rfl
+  cases hp : packQuorum5 S with
+  | some idx =>
+    obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
+    exact decodeActivated_of_ne (toUInt8_ne_const (by omega) (by simp; omega))
+  | none => split_ifs <;> rfl
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
 theorem _root_.Das.decodeAck_encodeRow (n : ℕ) (b : Row) :
     decodeAck n (encodeRow b) = none := by
   unfold encodeRow
-  split_ifs <;> rfl
+  cases hp : packQuorum5 b.1 with
+  | some idx =>
+    obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
+    cases encodeComb16Vals b.2 with
+    | some payload =>
+      have hto := toUInt8_toNat_of_lt (show 200 + idx < 256 by omega)
+      have hne : (200 + idx).toUInt8 ≠ 253 := toUInt8_ne_const (by omega) (by simp; omega)
+      have hng : ¬ 221 ≤ (200 + idx).toUInt8.toNat := by omega
+      simp only [decodeAck, hne, ite_false, hng, decide_false, Bool.and_false, Bool.false_and,
+        Bool.false_eq_true]
+    | none => split_ifs <;> simp [decodeAck]
+  | none =>
+    cases encodeComb16Vals b.2 <;> split_ifs <;> simp [decodeAck]
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
 theorem _root_.Das.decodeAck_encodeBallot (n : ℕ) (b : Ballot) :
     decodeAck n (encodeBallot b) = none := by
   unfold encodeBallot
-  split_ifs <;> rfl
+  cases hp : packQuorum5 b.1 with
+  | some idx =>
+    obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
+    have hto := toUInt8_toNat_of_lt (show 179 + idx < 256 by omega)
+    have hne : (179 + idx).toUInt8 ≠ 253 := toUInt8_ne_const (by omega) (by simp; omega)
+    have hng : ¬ 221 ≤ (179 + idx).toUInt8.toNat := by omega
+    simp only [decodeAck, hne, ite_false, hng, decide_false, Bool.and_false, Bool.false_and,
+      Bool.false_eq_true]
+  | none => split_ifs <;> rfl
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+theorem _root_.Das.decodeVoteSome_encodeRow (b : Row) :
+    decodeVoteSome (encodeRow b) = none := by
+  unfold encodeRow
+  cases hp : packQuorum5 b.1 with
+  | some idx =>
+    obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
+    cases encodeComb16Vals b.2 with
+    | some payload =>
+      have hto := toUInt8_toNat_of_lt (show 200 + idx < 256 by omega)
+      exact decodeVoteSome_of_ne (toUInt8_ne_const (by omega) (by simp; omega)) (by omega)
+    | none => split_ifs <;> simp [decodeVoteSome]
+  | none =>
+    cases encodeComb16Vals b.2 <;> split_ifs <;> simp [decodeVoteSome]
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+theorem _root_.Das.decodeVoteSome_encodeBallot (b : Ballot) :
+    decodeVoteSome (encodeBallot b) = none := by
+  unfold encodeBallot
+  cases hp : packQuorum5 b.1 with
+  | some idx =>
+    obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
+    have hto := toUInt8_toNat_of_lt (show 179 + idx < 256 by omega)
+    exact decodeVoteSome_of_ne (toUInt8_ne_const (by omega) (by simp; omega)) (by omega)
+  | none => split_ifs <;> simp [decodeVoteSome]
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+theorem _root_.Das.decodeVoteSome_encodeAck (S : List ℕ) :
+    decodeVoteSome (encodeAck S) = none := by
+  unfold encodeAck
+  cases hp : packQuorum5 S with
+  | some idx =>
+    obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
+    have hto := toUInt8_toNat_of_lt (show 221 + idx < 256 by omega)
+    exact decodeVoteSome_of_ne (toUInt8_ne_const (by omega) (by simp; omega)) (by omega)
+  | none => split_ifs <;> simp [decodeVoteSome]
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+theorem _root_.Das.decodeRow_encodeVote (n : ℕ) (o : Option ConsensusVal) :
+    decodeRow n (encodeVote o) = none := by
+  cases o with
+  | none => rfl
+  | some v =>
+    simp only [encodeVote]
+    cases ConsensusValSerial.encode v with
+    | nil => rfl
+    | cons b q =>
+      dsimp only
+      split_ifs with hb
+      · have hne1 : b ≠ 251 := fun hc => by rw [hc] at hb; simp at hb
+        have hne2 : b ≠ 252 := fun hc => by rw [hc] at hb; simp at hb
+        have hng : ¬ 200 ≤ b.toNat := by omega
+        simp only [decodeRow, hne1, hne2, ite_false, hng, decide_false, Bool.false_and,
+          Bool.false_eq_true]
+      · rfl
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+theorem _root_.Das.decodeBallot_encodeVote (n : ℕ) (o : Option ConsensusVal) :
+    decodeBallot n (encodeVote o) = none := by
+  cases o with
+  | none => rfl
+  | some v =>
+    simp only [encodeVote]
+    cases ConsensusValSerial.encode v with
+    | nil => rfl
+    | cons b q =>
+      dsimp only
+      split_ifs with hb
+      · have hne : b ≠ 253 := fun hc => by rw [hc] at hb; simp at hb
+        have hng : ¬ 179 ≤ b.toNat := by omega
+        simp only [decodeBallot, hne, ite_false, hng, decide_false, Bool.false_and,
+          Bool.false_eq_true]
+      · rfl
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+theorem _root_.Das.decodeAck_encodeVote (n : ℕ) (o : Option ConsensusVal) :
+    decodeAck n (encodeVote o) = none := by
+  cases o with
+  | none => rfl
+  | some v =>
+    simp only [encodeVote]
+    cases ConsensusValSerial.encode v with
+    | nil => rfl
+    | cons b q =>
+      dsimp only
+      split_ifs with hb
+      · have hne : b ≠ 253 := fun hc => by rw [hc] at hb; simp at hb
+        have hng : ¬ 221 ≤ b.toNat := by omega
+        simp only [decodeAck, hne, ite_false, hng, decide_false, Bool.and_false, Bool.false_and,
+          Bool.false_eq_true]
+      · rfl
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+theorem _root_.Das.encodeVote_head_ne {o : Option ConsensusVal} {c : UInt8} {q : ByteString}
+    (hc1 : 179 ≤ c.toNat) (hc2 : c ≠ 245) (hc3 : c ≠ 246) : encodeVote o ≠ c :: q := by
+  cases o with
+  | none => intro h; simp [encodeVote] at h; exact hc2 h.1.symm
+  | some v =>
+    simp only [encodeVote]
+    cases ConsensusValSerial.encode v with
+    | nil => intro h; simp at h; exact hc3 h.1.symm
+    | cons b r =>
+      dsimp only
+      split_ifs with hb
+      · intro h; simp at h; rw [← h.1] at hc1; omega
+      · intro h; simp at h; exact hc3 h.1.symm
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+theorem _root_.Das.encodeRow_head_ne {b : Row} {c : UInt8} {q : ByteString}
+    (hc1 : c.toNat < 200 ∨ 221 ≤ c.toNat) (hc2 : c ≠ 251) (hc3 : c ≠ 252) :
+    encodeRow b ≠ c :: q := by
+  unfold encodeRow
+  cases hp : packQuorum5 b.1 with
+  | some idx =>
+    obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
+    cases encodeComb16Vals b.2 with
+    | some payload =>
+      have hto := toUInt8_toNat_of_lt (show 200 + idx < 256 by omega)
+      intro h
+      have h1 : (200 + idx).toUInt8 = c := (List.cons.inj h).1
+      rw [← h1, hto] at hc1
+      omega
+    | none => split_ifs <;> (intro h; first | exact hc2 (List.cons.inj h).1.symm | exact hc3 (List.cons.inj h).1.symm)
+  | none =>
+    cases encodeComb16Vals b.2 <;> split_ifs <;>
+      (intro h; first | exact hc2 (List.cons.inj h).1.symm | exact hc3 (List.cons.inj h).1.symm)
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+theorem _root_.Das.encodeBallot_head_ne {b : Ballot} {c : UInt8} {q : ByteString}
+    (hc1 : c.toNat < 179 ∨ 200 ≤ c.toNat) (hc2 : c ≠ 253) :
+    encodeBallot b ≠ c :: q := by
+  unfold encodeBallot
+  cases hp : packQuorum5 b.1 with
+  | some idx =>
+    obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
+    have hto := toUInt8_toNat_of_lt (show 179 + idx < 256 by omega)
+    intro h
+    have h1 : (179 + idx).toUInt8 = c := (List.cons.inj h).1
+    rw [← h1, hto] at hc1
+    omega
+  | none => split_ifs <;> (intro h; exact hc2 (List.cons.inj h).1.symm)
+
+omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
+theorem _root_.Das.encodeAck_head_ne {S : List ℕ} {c : UInt8} {q : ByteString}
+    (hc1 : c.toNat < 221 ∨ 242 ≤ c.toNat) (hc2 : c ≠ 253) :
+    encodeAck S ≠ c :: q := by
+  unfold encodeAck
+  cases hp : packQuorum5 S with
+  | some idx =>
+    obtain ⟨hlt, -, -⟩ := packQuorum5_spec hp
+    have hto := toUInt8_toNat_of_lt (show 221 + idx < 256 by omega)
+    intro h
+    have h1 : (221 + idx).toUInt8 = c := (List.cons.inj h).1
+    rw [← h1, hto] at hc1
+    omega
+  | none => split_ifs <;> (intro h; exact hc2 (List.cons.inj h).1.symm)
 
 omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
 theorem _root_.Das.decodeNats_length {k : ℕ} {p : ByteString} {l : List ℕ × ByteString}
@@ -1818,51 +2463,105 @@ variable [ConsensusValSerial] in
 theorem _root_.Das.decodeRow_encodeRow {n : ℕ} {b : Row} (h : b.1.length ≤ n) :
     decodeRow n (encodeRow b) = some b := by
   unfold encodeRow
-  split_ifs with hm he
-  · have hS : nodesOfMask (maskOfNodes b.1) = b.1 := beq_iff_eq.mp hm
-    cases b with
-    | mk S L =>
-      cases L with
-      | nil =>
-        have hnat := Serialize.decodeNat_encodeNat (maskOfNodes S) []
-        rw [List.append_nil] at hnat
-        simp [decodeRow, hnat, hS, h]
-      | cons _ _ => simp at he
-  · have hS : nodesOfMask (maskOfNodes b.1) = b.1 := beq_iff_eq.mp hm
-    have h1 : b.2.length ≤ (Serialize.encodeNat (maskOfNodes b.1) ++ encodeRowValues b.2).length := by
-      have := rowValues_length_le b.2
-      simp only [List.length_append]
-      omega
-    simp only [decodeRow, Serialize.decodeNat_encodeNat, Option.bind_some, hS, if_pos h,
-      rowValues_decode_encode b.2 h1, Option.map_some]
-  · have h1 : b.2.length ≤ (Serialize.encodeNat b.1.length ++ (encodeNats b.1 ++ encodeRowValues b.2)).length := by
-      have := rowValues_length_le b.2
-      simp only [List.length_append]
-      omega
-    simp only [decodeRow, Serialize.decodeNat_encodeNat, Option.bind_some, if_pos h,
-      decodeNats_encodeNats, rowValues_decode_encode b.2 h1, Option.map_some]
+  cases hp : packQuorum5 b.1 with
+  | some idx =>
+    obtain ⟨hlt, heq, hlen⟩ := packQuorum5_spec hp
+    cases hc : encodeComb16Vals b.2 with
+    | some payload =>
+      have h5 : 5 ≤ n := by omega
+      have hto := toUInt8_toNat_of_lt (show 200 + idx < 256 by omega)
+      have hne1 : (200 + idx).toUInt8 ≠ 251 := toUInt8_ne_const (by omega) (by simp; omega)
+      have hne2 : (200 + idx).toUInt8 ≠ 252 := toUInt8_ne_const (by omega) (by simp; omega)
+      have hge : 200 ≤ (200 + idx).toUInt8.toNat := by omega
+      have hlt2 : (200 + idx).toUInt8.toNat < 221 := by omega
+      have hsub : (200 + idx).toUInt8.toNat - 200 = idx := by omega
+      have hdec := decodeComb16Vals_encodeComb16Vals hc
+      simp only [decodeRow, hne1, hne2, ite_false, hge, hlt2, h5, decide_true, Bool.and_self,
+        ite_true, hsub, heq, hdec, Option.map_some]
+    | none =>
+      split_ifs with hm he
+      · have hS : nodesOfMask (maskOfNodes b.1) = b.1 := beq_iff_eq.mp hm
+        cases b with
+        | mk S L =>
+          cases L with
+          | nil =>
+            have hnat := Serialize.decodeNat_encodeNat (maskOfNodes S) []
+            rw [List.append_nil] at hnat
+            simp [decodeRow, hnat, hS, h]
+          | cons _ _ => simp at he
+      · have hS : nodesOfMask (maskOfNodes b.1) = b.1 := beq_iff_eq.mp hm
+        have h1 : b.2.length ≤ (Serialize.encodeNat (maskOfNodes b.1) ++ encodeRowValues b.2).length := by
+          have := rowValues_length_le b.2
+          simp only [List.length_append]
+          omega
+        simp only [decodeRow, show (252 : UInt8) ≠ 251 by decide, ite_false, ite_true,
+          Serialize.decodeNat_encodeNat, Option.bind_some, hS, if_pos h,
+          rowValues_decode_encode b.2 h1, Option.map_some]
+      · have h1 : b.2.length ≤ (Serialize.encodeNat b.1.length ++ (encodeNats b.1 ++ encodeRowValues b.2)).length := by
+          have := rowValues_length_le b.2
+          simp only [List.length_append]
+          omega
+        simp only [decodeRow, show (252 : UInt8) ≠ 251 by decide, ite_false, ite_true,
+          Serialize.decodeNat_encodeNat, Option.bind_some, if_pos h,
+          decodeNats_encodeNats, rowValues_decode_encode b.2 h1, Option.map_some]
+  | none =>
+    cases encodeComb16Vals b.2 <;>
+    · split_ifs with hm he
+      · have hS : nodesOfMask (maskOfNodes b.1) = b.1 := beq_iff_eq.mp hm
+        cases b with
+        | mk S L =>
+          cases L with
+          | nil =>
+            have hnat := Serialize.decodeNat_encodeNat (maskOfNodes S) []
+            rw [List.append_nil] at hnat
+            simp [decodeRow, hnat, hS, h]
+          | cons _ _ => simp at he
+      · have hS : nodesOfMask (maskOfNodes b.1) = b.1 := beq_iff_eq.mp hm
+        have h1 : b.2.length ≤ (Serialize.encodeNat (maskOfNodes b.1) ++ encodeRowValues b.2).length := by
+          have := rowValues_length_le b.2
+          simp only [List.length_append]
+          omega
+        simp only [decodeRow, show (252 : UInt8) ≠ 251 by decide, ite_false, ite_true,
+          Serialize.decodeNat_encodeNat, Option.bind_some, hS, if_pos h,
+          rowValues_decode_encode b.2 h1, Option.map_some]
+      · have h1 : b.2.length ≤ (Serialize.encodeNat b.1.length ++ (encodeNats b.1 ++ encodeRowValues b.2)).length := by
+          have := rowValues_length_le b.2
+          simp only [List.length_append]
+          omega
+        simp only [decodeRow, show (252 : UInt8) ≠ 251 by decide, ite_false, ite_true,
+          Serialize.decodeNat_encodeNat, Option.bind_some, if_pos h,
+          decodeNats_encodeNats, rowValues_decode_encode b.2 h1, Option.map_some]
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
 theorem _root_.Das.decodeRow_length {n : ℕ} {p : ByteString} {b : Row} (h : decodeRow n p = some b) :
     b.1.length ≤ n := by
   unfold decodeRow at h
-  split at h
-  · obtain ⟨m, -, h⟩ := Option.bind_eq_some_iff.1 h
-    split_ifs at h with hm
-    cases h
-    rw [Bool.and_eq_true, decide_eq_true_eq] at hm
-    exact hm.2
-  · obtain ⟨m, -, h⟩ := Option.bind_eq_some_iff.1 h
-    split_ifs at h with hm
-    obtain ⟨v, -, rfl⟩ := Option.map_eq_some_iff.1 h
-    exact hm
-  · obtain ⟨m, -, h⟩ := Option.bind_eq_some_iff.1 h
-    split_ifs at h with hm
-    obtain ⟨l, hl, h⟩ := Option.bind_eq_some_iff.1 h
-    obtain ⟨v, -, rfl⟩ := Option.map_eq_some_iff.1 h
-    exact (decodeNats_length hl).le.trans hm
-  · cases h
+  cases p with
+  | nil => cases h
+  | cons tag r =>
+    simp only at h
+    split_ifs at h with h1 h2 h3
+    · obtain ⟨m, -, h⟩ := Option.bind_eq_some_iff.1 h
+      split_ifs at h with hm
+      cases h
+      rw [Bool.and_eq_true, decide_eq_true_eq] at hm
+      exact hm.2
+    · split at h
+      · obtain ⟨m, -, h⟩ := Option.bind_eq_some_iff.1 h
+        split_ifs at h with hm
+        obtain ⟨v, -, rfl⟩ := Option.map_eq_some_iff.1 h
+        exact hm
+      · obtain ⟨m, -, h⟩ := Option.bind_eq_some_iff.1 h
+        split_ifs at h with hm
+        obtain ⟨l, hl, h⟩ := Option.bind_eq_some_iff.1 h
+        obtain ⟨v, -, rfl⟩ := Option.map_eq_some_iff.1 h
+        exact (decodeNats_length hl).le.trans hm
+      · cases h
+    · obtain ⟨v, -, rfl⟩ := Option.map_eq_some_iff.1 h
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at h3
+      rw [unpackQuorum5_len (by omega)]
+      exact h3.2
 
 omit [ConsensusCommittee] in
 theorem _root_.Das.Group.mem_casters {G : Group} {p : Row → Bool} {n : ℕ} :
@@ -2213,7 +2912,7 @@ theorem handleMsg_grp (msg : Message) (s : Node) :
     (s.handleMsg msg).fast.grp = s.fast.grp ∨
     (∃ b, decodeRow participants.length msg.2 = some b ∧
       (s.handleMsg msg).fast.grp = s.fast.grp.recvRow msg.1 b) ∨
-    (msg.2 = [10] ∧ (s.handleMsg msg).fast.grp = s.fast.grp.recvState msg.1 none) ∨
+    (msg.2 = [250] ∧ (s.handleMsg msg).fast.grp = s.fast.grp.recvState msg.1 none) ∨
     (∃ b, decodeBallot participants.length msg.2 = some b ∧
       (s.handleMsg msg).fast.grp = s.fast.grp.recvState msg.1 (some b)) ∨
     ∃ S, decodeAck participants.length msg.2 = some S ∧
@@ -2234,17 +2933,16 @@ theorem handleMsg_grp (msg : Message) (s : Node) :
       · exact .inl rfl
     · exact .inl rfl
     · exact .inl (hV _ _ _)
-    · split
-      · exact .inl (hV _ _ _)
-      · exact .inl rfl
     · exact .inr (.inr (.inl ⟨rfl, rfl⟩))
     · split
-      · next b hb => exact .inr (.inl ⟨b, hb, rfl⟩)
+      · exact .inl (hV _ _ _)
       · split
-        · next b hb => exact .inr (.inr (.inr (.inl ⟨b, hb, rfl⟩)))
+        · next b hb => exact .inr (.inl ⟨b, hb, rfl⟩)
         · split
-          · next S hS => exact .inr (.inr (.inr (.inr ⟨S, hS, rfl⟩)))
-          · exact .inl rfl
+          · next b hb => exact .inr (.inr (.inr (.inl ⟨b, hb, rfl⟩)))
+          · split
+            · next S hS => exact .inr (.inr (.inr (.inr ⟨S, hS, rfl⟩)))
+            · exact .inl rfl
 
 omit [ConsensusCommittee] in
 variable [ConsensusValSerial] in
@@ -2271,10 +2969,19 @@ theorem handleMsg_grp_rec (src : ℕ) (s : Node) :
   refine ⟨fun b hb => ?_, fun o ho => ?_⟩
   · have h1 : decodeActivated (encodeCast b) = none := decodeActivated_encodeRow b
     have h2 : (s.handleMsg (src, encodeCast b)).fast.grp = s.fast.grp.recvRow src b := by
-      simp only [Node.handleMsg, h1, encodeCast]
+      simp only [encodeCast] at h1 ⊢
       have hdec := decodeRow_encodeRow hb
-      unfold encodeRow at hdec ⊢
-      split_ifs at hdec ⊢ <;> simp [decodeActivated, Fast.recv, hdec]
+      have hv := decodeVoteSome_encodeRow b
+      have hne1 : ∀ q, encodeRow b ≠ 243 :: q := fun _ => encodeRow_head_ne (by simp) (by decide) (by decide)
+      have hne2 : encodeRow b ≠ [244] := encodeRow_head_ne (by simp) (by decide) (by decide)
+      have hne3 : encodeRow b ≠ [245] := encodeRow_head_ne (by simp) (by decide) (by decide)
+      have hne4 : encodeRow b ≠ [250] := encodeRow_head_ne (by simp) (by decide) (by decide)
+      cases hp : encodeRow b with
+      | nil => rw [hp] at hdec; simp [decodeRow] at hdec
+      | cons c r =>
+        rw [hp] at h1 hdec hv hne1 hne2 hne3 hne4
+        have hc1 : c ≠ 243 := fun e => hne1 r (by rw [e])
+        simp [Node.handleMsg, h1, Fast.recv, hc1, hne2, hne3, hne4, hv, hdec]
     rw [h2]
     exact hC b _
   · have h1 : decodeActivated (encodeState o) = none := by
@@ -2282,15 +2989,23 @@ theorem handleMsg_grp_rec (src : ℕ) (s : Node) :
       | none => rfl
       | some b => exact decodeActivated_encodeBallot b
     have h2 : (s.handleMsg (src, encodeState o)).fast.grp = s.fast.grp.recvState src o := by
-      simp only [Node.handleMsg, h1]
       cases o with
-      | none => simp [encodeState, Fast.recv]
+      | none => simp [Node.handleMsg, encodeState, decodeActivated, Fast.recv]
       | some b =>
-        simp only [encodeState]
+        simp only [encodeState] at h1 ⊢
         have hdec := decodeBallot_encodeBallot (ho b rfl)
         have hrow := decodeRow_encodeBallot participants.length b
-        unfold encodeBallot at hdec hrow ⊢
-        split_ifs at hdec hrow ⊢ <;> simp [decodeActivated, Fast.recv, hrow, hdec]
+        have hv := decodeVoteSome_encodeBallot b
+        have hne1 : ∀ q, encodeBallot b ≠ 243 :: q := fun _ => encodeBallot_head_ne (by simp) (by decide)
+        have hne2 : encodeBallot b ≠ [244] := encodeBallot_head_ne (by simp) (by decide)
+        have hne3 : encodeBallot b ≠ [245] := encodeBallot_head_ne (by simp) (by decide)
+        have hne4 : encodeBallot b ≠ [250] := encodeBallot_head_ne (by simp) (by decide)
+        cases hp : encodeBallot b with
+        | nil => rw [hp] at hdec; simp [decodeBallot] at hdec
+        | cons c r =>
+          rw [hp] at h1 hdec hrow hv hne1 hne2 hne3 hne4
+          have hc1 : c ≠ 243 := fun e => hne1 r (by rw [e])
+          simp [Node.handleMsg, h1, Fast.recv, hc1, hne2, hne3, hne4, hv, hrow, hdec]
     rw [h2]
     exact hM o _
 
@@ -2303,11 +3018,20 @@ theorem handleMsg_commit_cand_rec (src : ℕ) (s : Node) (b : Ballot)
   have h1 : decodeActivated (encodeState (some b)) = none := decodeActivated_encodeBallot b
   have h2 : (s.handleMsg (src, encodeState (some b))).fast.lock =
       s.fast.lock.recvCand src b.2 := by
-    simp only [Node.handleMsg, h1, encodeState]
+    simp only [encodeState] at h1 ⊢
     have hdec := decodeBallot_encodeBallot hb
     have hrow := decodeRow_encodeBallot participants.length b
-    unfold encodeBallot at hdec hrow ⊢
-    split_ifs at hdec hrow ⊢ <;> simp [decodeActivated, Fast.recv, hrow, hdec]
+    have hv := decodeVoteSome_encodeBallot b
+    have hne1 : ∀ q, encodeBallot b ≠ 243 :: q := fun _ => encodeBallot_head_ne (by simp) (by decide)
+    have hne2 : encodeBallot b ≠ [244] := encodeBallot_head_ne (by simp) (by decide)
+    have hne3 : encodeBallot b ≠ [245] := encodeBallot_head_ne (by simp) (by decide)
+    have hne4 : encodeBallot b ≠ [250] := encodeBallot_head_ne (by simp) (by decide)
+    cases hp : encodeBallot b with
+    | nil => rw [hp] at hdec; simp [decodeBallot] at hdec
+    | cons c r =>
+      rw [hp] at h1 hdec hrow hv hne1 hne2 hne3 hne4
+      have hc1 : c ≠ 243 := fun e => hne1 r (by rw [e])
+      simp [Node.handleMsg, h1, Fast.recv, hc1, hne2, hne3, hne4, hv, hrow, hdec]
   rw [h2]
   unfold Lock.recvCand
   split_ifs with h
@@ -2332,19 +3056,52 @@ theorem handleMsg_vote_rec (src : ℕ) (s : Node) :
     · exact ⟨v, List.mem_append_right _ (List.mem_singleton_self _)⟩
   refine ⟨fun o => ?_, fun b hb => ?_⟩
   · have h1 : decodeActivated (encodeVote o) = none := by
-      cases o <;> rfl
+      cases hp : encodeVote o with
+      | nil => rfl
+      | cons c r =>
+        exact decodeActivated_of_ne fun e =>
+          encodeVote_head_ne (c := 242) (q := r) (by decide) (by decide) (by decide) (hp.trans (by rw [e]))
     have h2 : (s.handleMsg (src, encodeVote o)).fast.voteMsgs = (s.fast.recvVote src o).voteMsgs := by
-      simp only [Node.handleMsg, h1]
-      cases o <;> simp [encodeVote, Fast.recv, ConsensusValSerial.decode_encode]
+      cases o with
+      | none => simp [Node.handleMsg, encodeVote, decodeActivated, Fast.recv]
+      | some v =>
+        have hv := decodeVoteSome_encodeVote_some v
+        have hne1 : ∀ q, encodeVote (some v) ≠ 243 :: q := fun _ => encodeVote_head_ne (by simp) (by decide) (by decide)
+        have hne2 : encodeVote (some v) ≠ [244] := encodeVote_head_ne (by simp) (by decide) (by decide)
+        have hne3 : encodeVote (some v) ≠ [245] := by
+          simp only [encodeVote]
+          cases ConsensusValSerial.encode v with
+          | nil => simp
+          | cons b r =>
+            dsimp only
+            split_ifs with hb
+            · intro h; simp at h; rw [h.1] at hb; simp at hb
+            · simp
+        have hne4 : encodeVote (some v) ≠ [250] := encodeVote_head_ne (by simp) (by decide) (by decide)
+        cases hp : encodeVote (some v) with
+        | nil => rw [hp] at hv; simp [decodeVoteSome] at hv
+        | cons c r =>
+          rw [hp] at h1 hv hne1 hne2 hne3 hne4
+          have hc1 : c ≠ 243 := fun e => hne1 r (by rw [e])
+          simp [Node.handleMsg, h1, Fast.recv, hc1, hne2, hne3, hne4, hv]
     rw [h2]
     exact hC o _
   · have h1 : decodeActivated (encodeCast b) = none := decodeActivated_encodeRow b
     have h2 : (s.handleMsg (src, encodeCast b)).fast.voteMsgs =
         (s.fast.recvVote src none).voteMsgs := by
-      simp only [Node.handleMsg, h1, encodeCast]
+      simp only [encodeCast] at h1 ⊢
       have hdec := decodeRow_encodeRow hb
-      unfold encodeRow at hdec ⊢
-      split_ifs at hdec ⊢ <;> simp [decodeActivated, Fast.recv, hdec]
+      have hv := decodeVoteSome_encodeRow b
+      have hne1 : ∀ q, encodeRow b ≠ 243 :: q := fun _ => encodeRow_head_ne (by simp) (by decide) (by decide)
+      have hne2 : encodeRow b ≠ [244] := encodeRow_head_ne (by simp) (by decide) (by decide)
+      have hne3 : encodeRow b ≠ [245] := encodeRow_head_ne (by simp) (by decide) (by decide)
+      have hne4 : encodeRow b ≠ [250] := encodeRow_head_ne (by simp) (by decide) (by decide)
+      cases hp : encodeRow b with
+      | nil => rw [hp] at hdec; simp [decodeRow] at hdec
+      | cons c r =>
+        rw [hp] at h1 hdec hv hne1 hne2 hne3 hne4
+        have hc1 : c ≠ 243 := fun e => hne1 r (by rw [e])
+        simp [Node.handleMsg, h1, Fast.recv, hc1, hne2, hne3, hne4, hv, hdec]
     rw [h2]
     exact hC none _
 
@@ -3975,7 +4732,7 @@ variable [ConsensusInputConfig] [ConsensusValSerial] [ConsensusParticipant] [Con
 
 omit [ConsensusInputConfig] [ConsensusValSerial] [ConsensusParticipant] [ConsensusCommittee]
   [ConsensusNodeAssump] [AsksConfig] [TroConfig] in
-theorem decodeActivated_input (q : ByteString) : decodeActivated (2 :: q) = none := rfl
+theorem decodeActivated_input (q : ByteString) : decodeActivated (243 :: q) = none := rfl
 
 omit [ConsensusParticipant] [ConsensusCommittee] [ConsensusNodeAssump] [AsksConfig] [TroConfig] in
 theorem decodeActivated_encodeInput (v : ConsensusVal) :
@@ -3988,7 +4745,11 @@ theorem decodeActivated_encodePing : decodeActivated encodePing = none := rfl
 omit [ConsensusParticipant] [ConsensusCommittee] [ConsensusNodeAssump] [AsksConfig] [TroConfig] in
 theorem decodeActivated_encodeVote (o : Option ConsensusVal) :
     decodeActivated (encodeVote o) = none := by
-  cases o <;> rfl
+  cases hp : encodeVote o with
+  | nil => rfl
+  | cons c r =>
+    exact decodeActivated_of_ne fun e =>
+      encodeVote_head_ne (c := 242) (q := r) (by decide) (by decide) (by decide) (hp.trans (by rw [e]))
 
 /-- The messages of `J`: a send by an honest node broadcasts `<Activated, r>` for the newly
 activated rounds, its input, its ping, its vote and the messages of the group decision and of the lock, and byzantine nodes send
@@ -4258,14 +5019,14 @@ def FastProposed (st : (impl f).State) (v : ConsensusVal) : Prop :=
 and the recorded inputs and votes of honest nodes are their proposals and votes. The value of a vote is a
 valid vote and has been proposed. One input is recorded for each sender. -/
 structure FastInv (st : (impl f).State) : Prop where
-  sent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → ∀ q, msg.2 = 2 :: q →
+  sent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → ∀ q, msg.2 = 243 :: q →
     ∃ v, ((impl f).node st msg.1).proposal = some v ∧ q = ConsensusValSerial.encode v
   recv : ∀ n, ∀ e ∈ ((impl f).node st n).fast.inMsgs, nodeIsByz e.1 = false →
     ((impl f).node st e.1).proposal = some e.2
-  blankSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → msg.2 = [4] →
+  blankSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → msg.2 = [245] →
     ((impl f).node st msg.1).fast.vote = some none
-  voteSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → ∀ q, msg.2 = 5 :: q →
-    ∃ v, ((impl f).node st msg.1).fast.vote = some (some v) ∧ q = ConsensusValSerial.encode v
+  voteSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → ∀ v, decodeVoteSome msg.2 = some v →
+    ((impl f).node st msg.1).fast.vote = some (some v)
   castSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → ∀ b,
     decodeRow participants.length msg.2 = some b →
     ((impl f).node st msg.1).fast.vote = some none
@@ -4317,23 +5078,19 @@ theorem das_fastInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
       · rw [hq] at he
         simp [encodePing] at he
       · rw [hq] at he
-        cases o <;> simp [encodeVote] at he
+        exact absurd he.symm (encodeVote_head_ne (by simp) (by decide) (by decide))
       · rw [hq] at he
         simp [encodeCand] at he
       · rw [hq] at he
         cases o <;> simp [encodeMark] at he
       · rw [hq] at he
-        simp only [encodeCast, encodeRow] at he
-        split_ifs at he <;> simp at he
+        exact absurd he.symm (encodeRow_head_ne (by simp) (by decide) (by decide))
       · rw [hq] at he
         cases o with
         | none => simp [encodeState] at he
-        | some b =>
-          simp only [encodeState, encodeBallot] at he
-          split_ifs at he <;> simp at he
+        | some b => exact absurd he.symm (encodeBallot_head_ne (by simp) (by decide))
       · rw [hq] at he
-        simp only [encodeAck] at he
-        split_ifs at he <;> simp at he
+        exact absurd he.symm (encodeAck_head_ne (by simp) (by decide))
     · have hold : e ∈ ((impl f).node st n).fast.inMsgs →
           ((impl f).node st' e.1).proposal = some e.2 := fun h => hpm _ _ (ih.recv n e h hh)
       rcases step_fast hstep n with e1 | ⟨-, e1 | ⟨msg, hm, e1⟩⟩
@@ -4362,57 +5119,58 @@ theorem das_fastInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
       · rw [hq] at he
         cases o with
         | none => exact ho
-        | some v => simp [encodeVote] at he
+        | some v =>
+          exact absurd he.symm (by
+            simp only [encodeVote]
+            cases hev : ConsensusValSerial.encode v with
+            | nil => simp
+            | cons b r =>
+              dsimp only
+              split_ifs with hb
+              · intro h; simp at h; rw [h.1] at hb; simp at hb
+              · simp)
       · rw [hq] at he
         simp [encodeCand] at he
       · rw [hq] at he
         cases o <;> simp [encodeMark] at he
       · rw [hq] at he
-        simp only [encodeCast, encodeRow] at he
-        split_ifs at he <;> simp at he
+        exact absurd he.symm (encodeRow_head_ne (by simp) (by decide) (by decide))
       · rw [hq] at he
         cases o with
         | none => simp [encodeState] at he
-        | some b =>
-          simp only [encodeState, encodeBallot] at he
-          split_ifs at he <;> simp at he
+        | some b => exact absurd he.symm (encodeBallot_head_ne (by simp) (by decide))
       · rw [hq] at he
-        simp only [encodeAck] at he
-        split_ifs at he <;> simp at he
+        exact absurd he.symm (encodeAck_head_ne (by simp) (by decide))
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, hv, he⟩ | he |
           ⟨o, ho, he⟩ | ⟨v, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩
-      · obtain ⟨v, h1, h2⟩ := ih.voteSent msg hm hh q hq
-        exact ⟨v, step_vote_mono hstep h1, h2⟩
+      · exact step_vote_mono hstep (ih.voteSent msg hm hh q hq)
       · rw [hh] at hb
         cases hb
-      · rw [hq] at he
-        simp [encodeActivated] at he
-      · rw [hq] at he
-        simp [encodeInput] at he
-      · rw [hq] at he
-        simp [encodePing] at he
-      · rw [hq] at he
+      · rw [he] at hq
+        simp [encodeActivated, decodeVoteSome] at hq
+      · rw [he] at hq
+        simp [encodeInput, decodeVoteSome] at hq
+      · rw [he] at hq
+        simp [encodePing, decodeVoteSome] at hq
+      · rw [he] at hq
         cases o with
-        | none => simp [encodeVote] at he
+        | none => simp [encodeVote, decodeVoteSome] at hq
         | some v =>
-          simp only [encodeVote, List.cons.injEq, true_and] at he
-          exact ⟨v, ho, he⟩
-      · rw [hq] at he
-        simp [encodeCand] at he
-      · rw [hq] at he
-        cases o <;> simp [encodeMark] at he
-      · rw [hq] at he
-        simp only [encodeCast, encodeRow] at he
-        split_ifs at he <;> simp at he
-      · rw [hq] at he
+          rw [decodeVoteSome_encodeVote_some] at hq
+          cases hq
+          exact ho
+      · rw [he] at hq
+        simp [encodeCand, decodeVoteSome] at hq
+      · rw [he] at hq
+        cases o <;> simp [encodeMark, decodeVoteSome] at hq
+      · rw [he, encodeCast, decodeVoteSome_encodeRow] at hq
+        cases hq
+      · rw [he] at hq
         cases o with
-        | none => simp [encodeState] at he
-        | some b =>
-          simp only [encodeState, encodeBallot] at he
-          split_ifs at he <;> simp at he
-      · rw [hq] at he
-        simp only [encodeAck] at he
-        split_ifs at he <;> simp at he
+        | none => simp [encodeState, decodeVoteSome] at hq
+        | some b => rw [encodeState, decodeVoteSome_encodeBallot] at hq; cases hq
+      · rw [he, decodeVoteSome_encodeAck] at hq
+        cases hq
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, hv, he⟩ | he |
           ⟨o, ho, he⟩ | ⟨v, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, hv, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩
       · exact step_vote_mono hstep (ih.castSent msg hm hh c hc)
@@ -4424,8 +5182,8 @@ theorem das_fastInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
         simp [encodeInput, decodeRow] at hc
       · rw [he] at hc
         simp [encodePing, decodeRow] at hc
-      · rw [he] at hc
-        cases o <;> simp [encodeVote, decodeRow] at hc
+      · rw [he, decodeRow_encodeVote] at hc
+        cases hc
       · rw [he] at hc
         simp [encodeCand, decodeRow] at hc
       · rw [he] at hc
@@ -4446,14 +5204,12 @@ theorem das_fastInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
       · rw [e1, (Node.fastSend_fast _ _).2.1] at h
         exact hold h
       · rw [e1] at h
-        rcases Node.handleMsg_voteMsgs h with h | ⟨rfl, hd⟩ | ⟨q, v, rfl, hd, hv⟩ | ⟨b, hsrc, hdec, hd⟩
+        rcases Node.handleMsg_voteMsgs h with h | ⟨rfl, hd⟩ | ⟨v, hsrc, hdec, hv⟩ | ⟨b, hsrc, hdec, hd⟩
         · exact hold h
         · rw [hd]
           exact step_vote_mono hstep (ih.blankSent _ hm hh rfl)
-        · obtain ⟨w, h1, rfl⟩ := ih.voteSent _ hm hh q rfl
-          rw [ConsensusValSerial.decode_encode] at hd
-          rw [hv, ← hd]
-          exact step_vote_mono hstep h1
+        · rw [hv, ← hsrc]
+          exact step_vote_mono hstep (ih.voteSent msg hm (hsrc ▸ hh) v hdec)
         · rw [hd, ← hsrc]
           exact step_vote_mono hstep (ih.castSent msg hm (hsrc ▸ hh) b hdec)
     · rcases step_vote_new hstep h with h | ⟨h1, -, -, h2, h3⟩
@@ -4499,7 +5255,7 @@ structure GroupInv (st : (impl f).State) : Prop where
     ∃ b, ((impl f).node st msg.1).fast.grp.row = some b ∧ msg.2 = encodeRow b
   rowRecv : ∀ n, ∀ e ∈ ((impl f).node st n).fast.grp.rowMsgs, nodeIsByz e.1 = false →
     ((impl f).node st e.1).fast.grp.row = some e.2
-  noneSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → msg.2 = [10] →
+  noneSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → msg.2 = [250] →
     ((impl f).node st msg.1).fast.grp.state = some none
   stateSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → ∀ c,
     decodeBallot participants.length msg.2 = some c →
@@ -4672,8 +5428,8 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
         simp [encodeInput, decodeRow] at hc
       · rw [he] at hc
         simp [encodePing, decodeRow] at hc
-      · rw [he] at hc
-        cases o <;> simp [encodeVote, decodeRow] at hc
+      · rw [he, decodeRow_encodeVote] at hc
+        cases hc
       · rw [he] at hc
         simp [encodeCand, decodeRow] at hc
       · rw [he] at hc
@@ -4720,23 +5476,19 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
       · rw [hq] at he
         simp [encodePing] at he
       · rw [hq] at he
-        cases o <;> simp [encodeVote] at he
+        exact absurd he.symm (encodeVote_head_ne (by simp) (by decide) (by decide))
       · rw [hq] at he
         simp [encodeCand] at he
       · rw [hq] at he
         cases o <;> simp [encodeMark] at he
       · rw [hq] at he
-        simp only [encodeCast, encodeRow] at he
-        split_ifs at he <;> simp at he
+        exact absurd he.symm (encodeRow_head_ne (by simp) (by decide) (by decide))
       · rw [hq] at he
         cases o with
         | none => exact ho
-        | some v =>
-          simp only [encodeState, encodeBallot] at he
-          split_ifs at he <;> simp at he
+        | some v => exact absurd he.symm (encodeBallot_head_ne (by simp) (by decide))
       · rw [hq] at he
-        simp only [encodeAck] at he
-        split_ifs at he <;> simp at he
+        exact absurd he.symm (encodeAck_head_ne (by simp) (by decide))
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, -, he⟩ | he |
           ⟨o, -, he⟩ | ⟨v, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩ | ⟨o, ho, hos, he⟩ | ⟨b, -, he⟩
       · obtain ⟨b, h1, h1s, h2⟩ := ih.stateSent msg hm hh c hc
@@ -4749,8 +5501,8 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
         simp [encodeInput, decodeBallot] at hc
       · rw [he] at hc
         simp [encodePing, decodeBallot] at hc
-      · rw [he] at hc
-        cases o <;> simp [encodeVote, decodeBallot] at hc
+      · rw [he, decodeBallot_encodeVote] at hc
+        cases hc
       · rw [he] at hc
         simp [encodeCand, decodeBallot] at hc
       · rw [he] at hc
@@ -4799,8 +5551,8 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
         simp [encodeInput, decodeAck] at hS
       · rw [he] at hS
         simp [encodePing, decodeAck] at hS
-      · rw [he] at hS
-        cases o <;> simp [encodeVote, decodeAck] at hS
+      · rw [he, decodeAck_encodeVote] at hS
+        cases hS
       · rw [he] at hS
         simp [encodeCand, decodeAck] at hS
       · rw [he] at hS
