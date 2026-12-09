@@ -68,23 +68,71 @@ jobs:
           path: trusted/.cache/sim-objects
           key: sim-objects-${{ hashFiles('trusted/simulator/OBJECTS.json') }}
           lookup-only: true
-      # Fetch all locked .deb archives strictly from the pinned URLs in verifier/IMAGE.json.
-      # grader_image.py keeps each SHA-256-verified archive on disk and skips it on retry,
-      # so retrying recovers cleanly from transient snapshot.ubuntu.com 5xx responses.
+      # Fetch all locked .deb archives strictly from the pinned URLs in verifier/IMAGE.json
+      # with 4 concurrent workers and per-package retries/backoff so transient 5xx responses
+      # from snapshot.ubuntu.com do not abort the other packages, then run grader_image.py
+      # setup once to verify the full set and build the offline image before saving cache.
       - name: Download and verify the locked grader packages
         if: steps.packages.outputs.cache-hit != 'true'
         working-directory: trusted
         run: |
-          for attempt in $(seq 1 10); do
-            if python3 verifier/grader_image.py setup; then
-              exit 0
-            fi
-            if [[ "$attempt" -eq 10 ]]; then
-              exit 1
-            fi
-            echo "Retrying grader package setup after transient download failure (attempt $attempt/10)..." >&2
-            sleep 15
-          done
+          python3 - <<'PY'
+          from concurrent.futures import ThreadPoolExecutor
+          import hashlib, pathlib, random, subprocess, sys, tempfile, time
+
+          sys.path.insert(0, "verifier")
+          import grader_image
+
+          root = pathlib.Path(".").resolve()
+          config, _ = grader_image.load_inputs(root)
+          manifest_sha = grader_image.sha256((root / grader_image.MANIFEST).read_bytes())
+          packages_dir = root / ".cache" / "grader-packages" / manifest_sha
+          packages_dir.mkdir(parents=True, exist_ok=True)
+
+          def fetch_one(entry: dict) -> None:
+              target = packages_dir / grader_image.package_name(entry)
+              if target.exists():
+                  grader_image.check_package(target, entry)
+                  return
+              max_attempts = 15
+              for attempt in range(1, max_attempts + 1):
+                  with tempfile.TemporaryDirectory(prefix="download-", dir=packages_dir.parent) as temp:
+                      partial = pathlib.Path(temp) / "package.deb"
+                      try:
+                          proc = subprocess.run(
+                              [
+                                  "curl", "--proto", "=https", "--proto-redir", "=https", "--tlsv1.2",
+                                  "--location", "--silent", "--show-error",
+                                  "--connect-timeout", "15", "--speed-time", "20",
+                                  "--speed-limit", "1024", "--max-time", "60",
+                                  "--write-out", "%{http_code}", "--output", str(partial), entry["url"],
+                              ],
+                              capture_output=True, text=True, timeout=90,
+                          )
+                      except subprocess.TimeoutExpired:
+                          proc = None
+                      code = "" if proc is None else proc.stdout.strip()
+                      if proc is not None and proc.returncode == 0 and code == "200":
+                          data = partial.read_bytes()
+                          if len(data) == entry["size"] and hashlib.sha256(data).hexdigest() == entry["sha256"]:
+                              partial.replace(target)
+                              print(f"Verified package: {entry['name']} {entry['version']} (attempt {attempt})", flush=True)
+                              return
+                          reason = f"checksum/size mismatch ({len(data)} vs {entry['size']})"
+                      else:
+                          if code in {"403", "404"}:
+                              raise RuntimeError(f"{entry['name']}: permanent HTTP {code}")
+                          reason = "timeout" if proc is None else f"rc={proc.returncode} http={code or 'none'} {proc.stderr.strip()}"
+                  if attempt == max_attempts:
+                      raise RuntimeError(f"{entry['name']}: failed after {max_attempts} attempts ({reason})")
+                  delay = min(15.0, 2.0 * (2 ** (attempt - 1))) * random.uniform(0.8, 1.2)
+                  print(f"Retrying {entry['name']} ({attempt}/{max_attempts}: {reason}) in {delay:.1f}s", flush=True)
+                  time.sleep(delay)
+
+          with ThreadPoolExecutor(max_workers=4) as pool:
+              list(pool.map(fetch_one, config["packages"]))
+          PY
+          python3 verifier/grader_image.py setup
       - name: Save the locked grader packages
         if: steps.packages.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
