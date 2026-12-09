@@ -451,12 +451,12 @@ payload of that instance, or any other byte followed by a payload of the protoco
 the functionality instances of the TRO instances in `MvaImplWithRbcTro.withTro`. -/
 
 /-- The byte string carrying the byte string `q` of instance `i` (of ICG, or of TRO). -/
-def instFrame (i : ℕ) (q : ByteString) : ByteString := 254 :: (encodeNat i ++ q)
+def instFrame (i : ℕ) (q : ByteString) : ByteString := 0 :: (encodeNat i ++ q)
 
 /-- The instance and the byte string of a byte string, if it is framed by `instFrame`. -/
 def instPayload : ByteString → Option (ℕ × ByteString)
   | [] => none
-  | b :: r => if b = 254 then decodeNat r else none
+  | b :: r => if b = 0 then decodeNat r else none
 
 @[simp] theorem instPayload_instFrame (i : ℕ) (q : ByteString) :
     instPayload (instFrame i q) = some (i, q) := by
@@ -473,7 +473,7 @@ def instPayload : ByteString → Option (ℕ × ByteString)
     simp only [protoFrame]
     split_ifs with h
     · simp [instPayload]
-    · have hb : b ≠ 254 := fun h0 => h (.inl h0)
+    · have hb : b ≠ 0 := fun h0 => h (.inl h0)
       simp [instPayload, hb]
 
 /-- The local states of a node in the instances of a functionality implemented by the node (ICG
