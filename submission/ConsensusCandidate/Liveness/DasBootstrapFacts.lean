@@ -37,77 +37,87 @@ theorem Node.mem_rounds {s : Node} {r : ℕ} : r ∈ s.rounds ↔ s.fast.Gate �
 
 variable [ConsensusValSerial]
 
-/-- The payloads that report the vote of a node: a vote, a row, or an own-input-omitted row of at
-most all participants. -/
+/-- The payloads that report the vote of a node: a vote, a row, or a streamed row of at most all
+participants. -/
 def VotePayload (p : ByteString) : Prop :=
-  (∃ o, p = encodeVote o) ∨ (∃ b : Row, b.1.length ≤ participants.length ∧ p = encodeCast b) ∨
-    (∃ (S : List ℕ) (v : ConsensusVal) (L : List ConsensusVal),
-      S.length ≤ participants.length ∧ p = encodeCastOwn S v L) ∨
-    ∃ (S : List ℕ) (c : ℕ) (isFinal : Bool) (body : RowBody),
-      S.length ≤ participants.length ∧ nodesOfMask (maskOfNodes S) = S ∧
-      p = encodeHintRow S c isFinal body
+  (∃ o, p = encodeVote o) ∨
+    (∃ b : Row, b.1.length ≤ participants.length ∧ p = encodeCast b) ∨
+    ∃ S nc tail, S.length ≤ participants.length ∧ p = encodeStreamRow S nc tail
 
-/-- A row is reported by a payload: the given one, or a reference to the early candidate values. -/
-theorem Fast.castRow_votePayload (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast)
-    (hlen : r.1.length ≤ participants.length) (hd : VotePayload dflt) :
-    ∃ p ∈ (F.castRow nid r dflt).2, VotePayload p := by
-  rcases (Fast.castRow_spec nid r dflt F).2 with
-    ⟨-, hm⟩ | ⟨L, -, -, -, hmk, -, -, hm⟩ | ⟨P, -, -, -, -, hmk, -, -, hm⟩
-  · exact ⟨dflt, by rw [hm]; exact List.mem_singleton_self _, hd⟩
-  · exact ⟨_, by rw [hm]; exact List.mem_singleton_self _,
-      .inr (.inr (.inr ⟨_, _, _, _, hlen, hmk, rfl⟩))⟩
-  · exact ⟨_, by rw [hm]; exact List.mem_singleton_self _,
-      .inr (.inr (.inr ⟨_, _, _, _, hlen, hmk, rfl⟩))⟩
-
-/-- A new vote is reported by an outgoing message, either as a direct vote/row payload or as an
-own-proposal vote (`encodeVoteOwnFor nid`) when `proposal = some v`. -/
+/-- A new vote is reported by an outgoing message (either a standalone `VotePayload` or a compact
+self-vote once the sender's input has been sent). -/
 theorem Fast.castVote_report {F : Fast} {nid : ℕ} {proposal : Option ConsensusVal}
     {votes : List ConsensusVal} {tro : Bool}
     (hold : F.vote = none) (hnew : (F.castVote nid proposal votes tro).1.vote ≠ none) :
     (∃ p ∈ (F.castVote nid proposal votes tro).2, VotePayload p) ∨
-      (∃ v, proposal = some v ∧ encodeVoteOwnFor nid ∈ (F.castVote nid proposal votes tro).2) ∨
-      ∃ v, (F.castVote nid proposal votes tro).1.vote = some (some v) ∧ F.rowResent = false ∧
-        F.voteTicks = 0 ∧ tro = false := by
+      (F.inSent = true ∧ proposal ≠ none ∧ encodeVoteOwn ∈ (F.castVote nid proposal votes tro).2) ∨
+      (∃ idx pos c, idx < 4 ∧ pos < 8 ∧ F.grp.sentChunks[idx]? = some c ∧
+        encodeChunkVote idx pos ∈ (F.castVote nid proposal votes tro).2) := by
   unfold castVote at hnew ⊢
   rw [hold] at hnew ⊢
   dsimp only at hnew ⊢
-  split_ifs at hnew ⊢ with h1 h2 h3
-  · exact .inl ⟨_, List.mem_singleton_self _, .inl ⟨_, rfl⟩⟩
-  · cases minVal ((F.validInputs votes).map Prod.snd) with
-    | none => exact .inl ⟨_, List.mem_singleton_self _, .inl ⟨_, rfl⟩⟩
-    | some v =>
-      dsimp only at hnew ⊢
-      split_ifs at hnew ⊢ with hpn hown
-      · simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hpn
-        exact .inr (.inr ⟨v, rfl, hpn.1.1.2, hpn.1.2, by simpa using h1⟩)
-      · cases hp : proposal with
-        | none => simp [hp] at hown
-        | some pv => exact .inr (.inl ⟨pv, rfl, List.mem_singleton_self _⟩)
-      · rcases Fast.voteMsg_spec v F with hm | ⟨k, hrs, ht, -, -⟩
-        · exact .inl ⟨_, List.mem_singleton_self _, .inl ⟨_, hm⟩⟩
-        · exact .inr (.inr ⟨v, rfl, hrs, ht, by simpa using h1⟩)
-  · cases minVal ((F.validInputs votes).map Prod.snd) with
-    | none => exact .inl ⟨_, List.mem_singleton_self _, .inl ⟨_, rfl⟩⟩
-    | some v =>
-      dsimp only at hnew ⊢
-      split_ifs at hnew ⊢
-      · refine .inl (Fast.castRow_votePayload _ _ _ _ ?_ (.inr (.inr (.inl ⟨_, v, _, ?_, rfl⟩)))) <;>
-        · simp only [List.length_map]
+  by_cases h1 : tro = true
+  · simp only [if_pos h1]
+    exact .inl ⟨_, List.mem_singleton_self _, .inl ⟨_, rfl⟩⟩
+  · simp only [if_neg h1] at hnew ⊢
+    by_cases h2 : (decide ((F.validInputs votes).length = participants.length) ||
+          validatedMinimumAdvertised (F.validInputs votes) votes) = true
+    · simp only [if_pos h2]
+      cases hm : minVal ((F.validInputs votes).map Prod.snd) with
+      | none =>
+        simp only [hm]
+        exact .inl ⟨_, List.mem_singleton_self _, .inl ⟨_, rfl⟩⟩
+      | some v =>
+        simp only [hm]
+        cases proposal with
+        | none =>
+          simp only [Bool.false_eq_true, ↓reduceIte]
+          cases hfc : findChunkVal v F.grp.sentChunks with
+          | none =>
+            dsimp only
+            exact .inl ⟨_, List.mem_singleton_self _, .inl ⟨_, rfl⟩⟩
+          | some ip =>
+            dsimp only
+            obtain ⟨hi, hp, c, hc, -⟩ := findChunkVal_spec hfc
+            exact .inr (.inr ⟨ip.1, ip.2, c, hi, hp, hc, List.mem_singleton_self _⟩)
+        | some pv =>
+          split_ifs with hown
+          · rw [Bool.and_eq_true] at hown
+            exact .inr (.inl ⟨hown.1, by simp, List.mem_singleton_self _⟩)
+          · cases hfc : findChunkVal v F.grp.sentChunks with
+            | none =>
+              dsimp only
+              exact .inl ⟨_, List.mem_singleton_self _, .inl ⟨_, rfl⟩⟩
+            | some ip =>
+              dsimp only
+              obtain ⟨hi, hp, c, hc, -⟩ := findChunkVal_spec hfc
+              exact .inr (.inr ⟨ip.1, ip.2, c, hi, hp, hc, List.mem_singleton_self _⟩)
+    · simp only [if_neg h2] at hnew ⊢
+      cases hm : minVal ((F.validInputs votes).map Prod.snd) <;> simp only [hm] at hnew ⊢
+      · split_ifs at hnew ⊢
+        · exact .inl ⟨_, List.mem_singleton_self _, .inl ⟨_, rfl⟩⟩
+        · exact absurd hold hnew
+      · split_ifs at hnew ⊢
+        · refine .inl ⟨_, List.mem_singleton_self _, .inr (.inl ⟨_, ?_, rfl⟩)⟩
+          rw [List.length_map]
           exact List.length_filterMap_le _ _
-      · refine .inl (Fast.castRow_votePayload _ _ _ _ ?_ (.inr (.inl ⟨_, ?_, rfl⟩))) <;>
-        · simp only [List.length_map]
+        · refine .inl ⟨_, List.mem_singleton_self _, .inr (.inr ⟨_, _, _, ?_, rfl⟩)⟩
+          rw [List.length_map]
           exact List.length_filterMap_le _ _
-  · exact absurd hold hnew
+        · refine .inl ⟨_, List.mem_singleton_self _, .inr (.inl ⟨_, ?_, rfl⟩)⟩
+          rw [List.length_map]
+          exact List.length_filterMap_le _ _
+        · exact absurd hold hnew
 
 namespace Node
 
 omit [ConsensusCommittee] in
 /-- Handling an input ensures an input from its sender has been recorded. -/
 theorem handleMsg_input (s : Node) (src : ℕ) (v : ConsensusVal) :
-    ∃ w, (src, w) ∈ (s.handleMsg (src, encodeInput src v)).fast.inMsgs := by
-  have h : decodeActivated (encodeInput src v) = none := decodeActivated_input _
-  simp only [handleMsg, h, Fast.recv, encodeInput, ite_true, decodeInput_encodeInput]
-  change ∃ w, (src, w) ∈ (s.fast.recvInput src v).inMsgs
+    ∃ w, (src, w) ∈ (s.handleMsg (src, encodeInput v)).fast.inMsgs := by
+  have h : decodeActivated (encodeInput v) = none := decodeActivated_input _
+  rw [handleMsg, h]
+  simp only [Fast.recv, encodeInput, ConsensusValSerial.decode_encode]
   rw [Fast.recvInput_inMsgs]
   split_ifs with h
   · obtain ⟨⟨j, w⟩, he, hes⟩ := List.mem_map.1 ((inNats_iff _ _).1 h)
@@ -120,11 +130,10 @@ omit [ConsensusCommittee] in
 /-- Handling the report of a vote ensures a vote from its sender has been recorded. -/
 theorem handleMsg_votePayload (s : Node) (src : ℕ) {p : ByteString} (hp : VotePayload p) :
     ∃ o, (src, o) ∈ (s.handleMsg (src, p)).fast.voteMsgs := by
-  rcases hp with ⟨o, rfl⟩ | ⟨b, hb, rfl⟩ | ⟨S, v, L, hS, rfl⟩ | ⟨S, c, isFinal, body, hS, hmk, rfl⟩
+  rcases hp with ⟨o, rfl⟩ | ⟨b, hb, rfl⟩ | ⟨S, nc, tail, hS, rfl⟩
   · exact (handleMsg_vote_rec src s).1 o
   · exact (handleMsg_vote_rec src s).2.1 b hb
-  · exact (handleMsg_vote_rec src s).2.2 S v L hS
-  · exact handleMsg_hintRow_rec src s S c isFinal body hmk hS
+  · exact (handleMsg_vote_rec src s).2.2 S nc tail hS
 
 /-- A node with a validated advertisement sends it on its next fast send. -/
 theorem fastSend_inSent (nid : ℕ) (s : Node) (hp : s.advertisement ≠ none) :
@@ -136,7 +145,7 @@ theorem fastSend_inSent (nid : ℕ) (s : Node) (hp : s.advertisement ≠ none) :
 /-- An input flag that becomes true is justified by an emitted advertisement. -/
 theorem fastSend_input_new (nid : ℕ) (s : Node)
     (hnew : (s.fastSend nid).1.fast.inSent = true) (hold : s.fast.inSent = false) :
-    ∃ v, encodeInput nid v ∈ (s.fastSend nid).2 := by
+    ∃ v, encodeInput v ∈ (s.fastSend nid).2 := by
   have h' : (s.fixed nid).inSent = false := by
     unfold fixed
     rw [Fast.fix_fields]
@@ -148,7 +157,7 @@ theorem fastSend_input_new (nid : ℕ) (s : Node)
   | some v =>
     refine ⟨v, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
       (List.mem_append_right _ ?_)))⟩
-    change _ ∈ ((s.fixed nid).sendInput nid s.advertisement).2
+    change _ ∈ ((s.fixed nid).sendInput s.advertisement).2
     simp [Fast.sendInput, h', hp]
 
 /-- A cast vote remains present after a fast send. -/
@@ -158,28 +167,22 @@ theorem fastSend_voted (nid : ℕ) (s : Node) (h : s.fast.vote ≠ none) :
   rw [fastSend_vote_mono ho]
   simp
 
-/-- A new vote is reported by a message of the fast send (either a direct `VotePayload` or an
-own-proposal vote `encodeVoteOwnFor nid` with `inSent = true`). -/
+/-- A new vote is reported by a message of the fast send. -/
 theorem fastSend_vote_report (nid : ℕ) (s : Node)
     (hnew : (s.fastSend nid).1.fast.vote ≠ none) (hold : s.fast.vote = none) :
     (∃ p ∈ (s.fastSend nid).2, VotePayload p) ∨
-      (∃ v, s.proposal = some v ∧ (s.fastSend nid).1.fast.inSent = true ∧
-        encodeVoteOwnFor nid ∈ (s.fastSend nid).2) ∨
-      ∃ v, (s.fastSend nid).1.fast.vote = some (some v) ∧ s.fast.rowResent = false ∧
-        s.fast.voteTicks = 0 ∧ (s.troOutputs.lookup 0).isSome = false := by
-  have hfv := (fastSend_fast nid s).2.2.2.1
-  rw [hfv] at hnew
-  rcases Fast.castVote_report ((preCast_fields nid s).1.trans hold) hnew with ⟨p, hp, h⟩ | ⟨v, hp, hvo⟩ |
-    ⟨v, hv, hrs, ht, htro⟩
-  rotate_right
-  · exact .inr (.inr ⟨v, hfv.trans hv, (preCast_resent nid s).symm.trans hrs,
-      (preCast_voteTicks nid s).symm.trans ht, htro⟩)
+      ((s.fastSend nid).1.fast.inSent = true ∧ encodeVoteOwn ∈ (s.fastSend nid).2) ∨
+      (∃ idx pos c, idx < 4 ∧ pos < 8 ∧ s.fast.grp.sentChunks[idx]? = some c ∧
+        encodeChunkVote idx pos ∈ (s.fastSend nid).2) := by
+  rw [(fastSend_fast nid s).2.2.2.1] at hnew
+  rcases Fast.castVote_report ((preCast_fields nid s).1.trans hold) hnew with
+      ⟨p, hp, h⟩ | ⟨hins, -, hp⟩ | ⟨idx, pos, c, hi, hp, hc, hm⟩
   · exact .inl ⟨p, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hp)), h⟩
-  · refine .inr (.inl ⟨v, (Node.ownReference_spec.1 hp).1, ?_,
-      List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hvo))⟩)
-    rw [(fastSend_sent nid s).1]
-    unfold preCast Fast.sendInput
-    cases hfi : (s.fixed nid).inSent <;> simp [hfi, Node.advertisement_of_ownReference hp]
+  · exact .inr (.inl ⟨(fastSend_sent nid s).1.trans hins,
+      List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hp))⟩)
+  · rw [(preCast_fields nid s).2.2.2.2.2.2.1] at hc
+    exact .inr (.inr ⟨idx, pos, c, hi, hp, hc,
+      List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hm))⟩)
 
 /-- A node that has voted keeps its row, or the absence of one, at a fast send. -/
 theorem fastSend_row_voted (nid : ℕ) (s : Node) (hv : s.fast.vote ≠ none) :
@@ -188,10 +191,18 @@ theorem fastSend_row_voted (nid : ℕ) (s : Node) (hv : s.fast.vote ≠ none) :
   rw [(fastSend_fast nid s).2.2.2.2, ← (preCast_fields nid s).2.2.1]
   simp only [Fast.castVote, (preCast_fields nid s).1.trans ho]
 
+omit [ConsensusCommittee] in
 /-- Message reception keeps the row of the node. -/
 theorem handleMsg_row (msg : Message) (s : Node) :
-    (s.handleMsg msg).fast.grp.row = s.fast.grp.row :=
-  (handleMsg_grp_own msg s).1
+    (s.handleMsg msg).fast.grp.row = s.fast.grp.row := by
+  rcases handleMsg_grp msg s with e | ⟨b, -, e⟩ | ⟨S, nc, tail, -, e⟩ | ⟨idx, vals, -, e⟩ |
+      ⟨-, e⟩ | ⟨q, v, -, -, e⟩ | ⟨-, e⟩ <;> rw [e]
+  · exact ((Group.recv_fields _ _).1 _).1
+  · exact (Group.recvStreamRow_fields _ _ _ _ _).1
+  · exact (Group.recvChunk_fields _ _ _ _).1
+  · exact ((Group.recv_fields _ _).2.1 _).1
+  · exact ((Group.recv_fields _ _).2.1 _).1
+  · exact ((Group.recv_fields _ _).2.2).1
 
 omit [ConsensusCommittee] in
 theorem handleMsg_bootTicks (msg : Message) (s : Node) :
@@ -200,244 +211,45 @@ theorem handleMsg_bootTicks (msg : Message) (s : Node) :
       (F.recvVote src o).bootTicks = F.bootTicks := by
     unfold Fast.recvVote
     split_ifs <;> rfl
-  have ho (src : ℕ) (b : FullRow) :
-      (s.fast.recvOwnRow src b).bootTicks = s.fast.bootTicks := by
-    unfold Fast.recvOwnRow
-    exact hv src none s.fast
-  have hvo (src : ℕ) :
-      (s.fast.recvVoteOwn src).bootTicks = s.fast.bootTicks := by
-    unfold Fast.recvVoteOwn
-    dsimp only
-    have h1 : (if inNats src s.fast.voteOwnMsgs then s.fast
-        else { s.fast with voteOwnMsgs := s.fast.voteOwnMsgs ++ [src] }).bootTicks = s.fast.bootTicks := by
-      split_ifs <;> rfl
-    cases (if inNats src s.fast.voteOwnMsgs then s.fast
-        else { s.fast with voteOwnMsgs := s.fast.voteOwnMsgs ++ [src] }).inMsgs.find?
-        fun m => decide (m.1 = src) with
-    | none => exact h1
-    | some p => exact (hv src (some p.2) _).trans h1
-  have hi (src : ℕ) (v : ConsensusVal) :
-      (s.fast.recvInput src v).bootTicks = s.fast.bootTicks := by
-    unfold Fast.recvInput
-    dsimp only
-    split_ifs
-    · rfl
-    · exact hv src (some v) _
-    · rfl
-  have hvpn (src : ℕ) : (s.fast.recvVotePreNom src).bootTicks = s.fast.bootTicks := by
-    unfold Fast.recvVotePreNom
-    cases s.fast.preNomMsgs.find? fun e => decide (e.1 = src) with
-    | none => rfl
-    | some p => exact hv src (some p.2) s.fast
   unfold Node.handleMsg
   split
   · rfl
   · simp only [Fast.recv]
     split
-    · split_ifs
-      · exact hvpn _
-      · exact hvo _
-      · rfl
     · split
-      · split
-        · split
-          · exact hi _ _
-          · rfl
-        · rfl
-        · exact hv _ _ _
-        · split
-          · exact hv _ _ _
-          · rfl
-        · rfl
-        · split
-          · exact hv _ _ _
-          · split
-            · rfl
-            · split
-              · rfl
-              · exact (Fast.recvHints_spec _ _ _ _).1.bootTicks
+      · unfold Fast.recvInput
+        split_ifs <;> first | rfl | exact hv _ _ _
+      · rfl
+    · rfl
+    · exact hv _ _ _
+    · unfold Fast.recvVoteOwn
+      dsimp only
+      split
+      · rw [hv]; split_ifs <;> rfl
+      · split_ifs <;> rfl
+    · rfl
+    · split <;> rfl
+    · rfl
+    · split
+      · exact (Fast.recvChunkVote_fields _ _ _ _).2.2.2.2.2.2.2.2.1
       · split
         · exact hv _ _ _
         · split
-          · exact hvo _
+          · exact hv _ _ _
           · split
             · exact hv _ _ _
             · split
-              · exact ho _ _
-              · split
-                · rfl
-                · split
-                  · rfl
-                  · split_ifs
-                    · rfl
-                    · exact (Fast.recvHints_spec _ _ _ _).1.bootTicks
-
-omit [ConsensusCommittee] in
-theorem handleMsg_rowResent (msg : Message) (s : Node) :
-    (s.handleMsg msg).fast.rowResent = s.fast.rowResent := by
-  have hv (src : ℕ) (o : Option ConsensusVal) (F : Fast) :
-      (F.recvVote src o).rowResent = F.rowResent := by
-    unfold Fast.recvVote
-    split_ifs <;> rfl
-  have ho (src : ℕ) (b : FullRow) :
-      (s.fast.recvOwnRow src b).rowResent = s.fast.rowResent := by
-    unfold Fast.recvOwnRow
-    exact hv src none s.fast
-  have hvo (src : ℕ) :
-      (s.fast.recvVoteOwn src).rowResent = s.fast.rowResent := by
-    unfold Fast.recvVoteOwn
-    dsimp only
-    have h1 : (if inNats src s.fast.voteOwnMsgs then s.fast
-        else { s.fast with voteOwnMsgs := s.fast.voteOwnMsgs ++ [src] }).rowResent = s.fast.rowResent := by
-      split_ifs <;> rfl
-    cases (if inNats src s.fast.voteOwnMsgs then s.fast
-        else { s.fast with voteOwnMsgs := s.fast.voteOwnMsgs ++ [src] }).inMsgs.find?
-        fun m => decide (m.1 = src) with
-    | none => exact h1
-    | some p => exact (hv src (some p.2) _).trans h1
-  have hi (src : ℕ) (v : ConsensusVal) :
-      (s.fast.recvInput src v).rowResent = s.fast.rowResent := by
-    unfold Fast.recvInput
-    dsimp only
-    split_ifs
-    · rfl
-    · exact hv src (some v) _
-    · rfl
-  have hvpn (src : ℕ) : (s.fast.recvVotePreNom src).rowResent = s.fast.rowResent := by
-    unfold Fast.recvVotePreNom
-    cases s.fast.preNomMsgs.find? fun e => decide (e.1 = src) with
-    | none => rfl
-    | some p => exact hv src (some p.2) s.fast
-  unfold Node.handleMsg
-  split
-  · rfl
-  · simp only [Fast.recv]
-    split
-    · split_ifs
-      · exact hvpn _
-      · exact hvo _
-      · rfl
-    · split
-      · split
-        · split
-          · exact hi _ _
-          · rfl
-        · rfl
-        · exact hv _ _ _
-        · split
-          · exact hv _ _ _
-          · rfl
-        · rfl
-        · split
-          · exact hv _ _ _
-          · split
-            · rfl
-            · split
+              · exact (Fast.recvPreRowChunk_fields _ _ _ _).2.2.2.2.2.2.2.2.2.2.1
               · rfl
-              · exact (Fast.recvHints_spec _ _ _ _).1.rowResent
-      · split
-        · exact hv _ _ _
-        · split
-          · exact hvo _
-          · split
-            · exact hv _ _ _
-            · split
-              · exact ho _ _
-              · split
-                · rfl
-                · split
-                  · rfl
-                  · split_ifs
-                    · rfl
-                    · exact (Fast.recvHints_spec _ _ _ _).1.rowResent
-
-omit [ConsensusCommittee] in
-theorem handleMsg_voteTicks (msg : Message) (s : Node) :
-    (s.handleMsg msg).fast.voteTicks = s.fast.voteTicks := by
-  have hv (src : ℕ) (o : Option ConsensusVal) (F : Fast) :
-      (F.recvVote src o).voteTicks = F.voteTicks := by
-    unfold Fast.recvVote
-    split_ifs <;> rfl
-  have ho (src : ℕ) (b : FullRow) :
-      (s.fast.recvOwnRow src b).voteTicks = s.fast.voteTicks := by
-    unfold Fast.recvOwnRow
-    exact hv src none s.fast
-  have hvo (src : ℕ) :
-      (s.fast.recvVoteOwn src).voteTicks = s.fast.voteTicks := by
-    unfold Fast.recvVoteOwn
-    dsimp only
-    have h1 : (if inNats src s.fast.voteOwnMsgs then s.fast
-        else { s.fast with voteOwnMsgs := s.fast.voteOwnMsgs ++ [src] }).voteTicks = s.fast.voteTicks := by
-      split_ifs <;> rfl
-    cases (if inNats src s.fast.voteOwnMsgs then s.fast
-        else { s.fast with voteOwnMsgs := s.fast.voteOwnMsgs ++ [src] }).inMsgs.find?
-        fun m => decide (m.1 = src) with
-    | none => exact h1
-    | some p => exact (hv src (some p.2) _).trans h1
-  have hi (src : ℕ) (v : ConsensusVal) :
-      (s.fast.recvInput src v).voteTicks = s.fast.voteTicks := by
-    unfold Fast.recvInput
-    dsimp only
-    split_ifs
-    · rfl
-    · exact hv src (some v) _
-    · rfl
-  have hvpn (src : ℕ) : (s.fast.recvVotePreNom src).voteTicks = s.fast.voteTicks := by
-    unfold Fast.recvVotePreNom
-    cases s.fast.preNomMsgs.find? fun e => decide (e.1 = src) with
-    | none => rfl
-    | some p => exact hv src (some p.2) s.fast
-  unfold Node.handleMsg
-  split
-  · rfl
-  · simp only [Fast.recv]
-    split
-    · split_ifs
-      · exact hvpn _
-      · exact hvo _
-      · rfl
-    · split
-      · split
-        · split
-          · exact hi _ _
-          · rfl
-        · rfl
-        · exact hv _ _ _
-        · split
-          · exact hv _ _ _
-          · rfl
-        · rfl
-        · split
-          · exact hv _ _ _
-          · split
-            · rfl
-            · split
-              · rfl
-              · exact (Fast.recvHints_spec _ _ _ _).1.voteTicks
-      · split
-        · exact hv _ _ _
-        · split
-          · exact hvo _
-          · split
-            · exact hv _ _ _
-            · split
-              · exact ho _ _
-              · split
-                · rfl
-                · split
-                  · rfl
-                  · split_ifs
-                    · rfl
-                    · exact (Fast.recvHints_spec _ _ _ _).1.voteTicks
 
 private abbrev beforeLock (nid : ℕ) (s : Node) : Fast :=
-  (Fast.sendPing s.validVotes ((s.preCast nid).castVote nid s.ownReference s.validVotes
+  (Fast.sendPreRow nid s.advertisement s.validVotes ((s.preCast nid).castVote nid s.ownReference s.validVotes
     (s.troOutputs.lookup 0).isSome).1).1
 
 private theorem beforeLock_bootTicks (nid : ℕ) (s : Node) :
     (beforeLock nid s).bootTicks = s.fast.bootTicks := by
   unfold beforeLock
-  rw [Fast.sendPing_fields]
+  rw [Fast.sendPreRow_fields]
   dsimp only
   rw [Fast.castVote_fields]
   dsimp only
@@ -479,33 +291,6 @@ theorem fastSend_bootTicks_step (nid : ℕ) (s : Node) (h : s.fast.ReportGate) :
     omega
   · have : ¬ s.fast.bootTicks < bootDelay := fun hc => hlt (decide_eq_true hc)
     omega
-
-theorem fastSend_voteTicks (nid : ℕ) (s : Node) :
-    (s.fastSend nid).1.fast.voteTicks =
-      if s.fast.vote.isSome && decide (s.fast.voteTicks < voteResendDelay) then s.fast.voteTicks + 1
-      else s.fast.voteTicks := rfl
-
-theorem fastSend_voteTicks_mono (nid : ℕ) (s : Node) :
-    s.fast.voteTicks ≤ (s.fastSend nid).1.fast.voteTicks := by
-  rw [fastSend_voteTicks]
-  split_ifs <;> omega
-
-/-- A node that has voted for a value sends its vote again in full at its first send on the fallback
-path, and at the send that completes `voteResendDelay` sends since the vote. -/
-theorem fastSend_revote (nid : ℕ) (s : Node) {v : ConsensusVal} (hv : s.fast.vote = some (some v))
-    (hc : ((s.troOutputs.lookup 0).isSome = true ∧ s.fast.rowResent = false) ∨
-      s.fast.voteTicks + 1 = voteResendDelay) :
-    encodeVote (some v) ∈ (s.fastSend nid).2 := by
-  refine List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _
-    (List.mem_append_right _ (List.mem_append_right _ ?_))))
-  change encodeVote (some v) ∈ (if (((s.troOutputs.lookup 0).isSome && !s.fast.rowResent) ||
-    (s.fast.vote.isSome && decide (s.fast.voteTicks + 1 = voteResendDelay))) = true then
-    (s.preHint nid).revote else [])
-  rw [if_pos (by
-    rcases hc with ⟨h1, h2⟩ | h
-    · simp [h1, h2]
-    · simp [hv, h])]
-  exact Fast.revote_mem (fastSend_vote_mono hv)
 
 end Node
 end Das
