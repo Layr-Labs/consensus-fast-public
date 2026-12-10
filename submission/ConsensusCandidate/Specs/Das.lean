@@ -2623,6 +2623,32 @@ def Fast.safeNo0Gate (nid : ℕ) (c : List (ℕ × ConsensusVal)) : Bool :=
       decide (participants.length * w1Max < kHon m.1 nid * (inputBaseBytes + inputPadFor m.1 m.2))).length
     decide (3 ≤ cntNid) && decide (1 ≤ cntN)
 
+/-- The row that the node would cast now is short (at most two payload bytes: a reference to its early
+candidate values without late values) and the node is not the stub of its quorum. Such a row is not
+needed first by any member that commits on rows (the stub's row and the rows with late values
+start those members' four processing steps), while at a member that commits on positive votes it
+would be processed before the votes it is waiting for. -/
+def Fast.rowHold (nid : ℕ) (proposal : Option ConsensusVal) (votes : List ConsensusVal)
+    (c : List (ℕ × ConsensusVal)) (F : Fast) : Bool :=
+  let S := c.map Prod.fst
+  inNats nid (rowKeep S) &&
+    match minVal (c.map Prod.snd) with
+    | some v =>
+      let ownMatch :=
+        match proposal with
+        | some pv => inNats nid (rowFull S) &&
+            bytesEqual (ConsensusValSerial.encode pv) (ConsensusValSerial.encode v)
+        | none => false
+      let out :=
+        if ownMatch then
+          let e := ConsensusValSerial.encode v
+          let L_strict := sortByHead16 (votes.filter fun w => lexLt (ConsensusValSerial.encode w) e)
+          (F.castRow nid (S, .full (v :: L_strict)) (encodeCastOwn S v L_strict)).2
+        else
+          (F.castRow nid (S, rowBody nid S v votes) (encodeCast (S, rowBody nid S v votes))).2
+      out.all fun m => decide (m.length ≤ 2)
+    | none => false
+
 /-- Cast the vote: for the smallest input once the inputs of all participants are there and valid
 (or an order-certified early-vote set is known, or the local validated minimum is already advertised);
 a row if the node has the valid inputs of a quorum and either its ping or early-candidate self-delivery
@@ -2656,7 +2682,9 @@ def Fast.castVote (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
     else
       let S := c.map Prod.fst
       let rowGate :=
-        inNats nid F.pingMsgs || F.selfGate nid c.length ||
+        inNats nid F.pingMsgs ||
+          (F.selfGate nid c.length &&
+            (inNats nid F.hint1Recv || !F.rowHold nid proposal votes c)) ||
           Fast.safeNo0Gate nid c ||
           decide (participants.length ≤ F.inMsgs.length) ||
           F.inMsgs.any fun m => !isValid votes m.2
