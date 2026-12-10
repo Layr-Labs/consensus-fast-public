@@ -1820,18 +1820,33 @@ def decodeAck (n : ℕ) : ByteString → Option (List ℕ)
       some (unpackQuorum5 (tag.toNat - 232))
     else none
 
+/-- Body of an early-candidate chunk: empty body omits the value list (`encodeNat (2 * off)`),
+combinadic-eligible sorted 64-byte lists (`1..40` values) use `encodeNat (2 * off + 1) ++ payload`,
+and all other lists fall back to `encodeNat (2 * off) ++ encodeRowValues vals`. -/
+def encodeHintBody (off : ℕ) (vals : List ConsensusVal) : ByteString :=
+  if vals.isEmpty then encodeNat (2 * off)
+  else
+    match encodeComb16Vals vals with
+    | some payload => encodeNat (2 * off + 1) ++ payload
+    | none => encodeNat (2 * off) ++ encodeRowValues vals
+
+/-- Parse the body of an early-candidate chunk. -/
+def decodeHintBody (budget : ℕ) (q : ByteString) : Option (ℕ × List ConsensusVal) :=
+  (decodeNat q).bind fun m =>
+    if m.1 % 2 = 1 then (decodeComb16Vals m.2).map fun v => (m.1 / 2, v)
+    else if m.2.isEmpty then some (m.1 / 2, [])
+    else (decodeRowValues budget m.2).map fun v => (m.1 / 2, v)
+
 /-- The payload carrying early candidate values `vals`, which follow the `off` values sent before.
 When `isFinal = true`, uses tag `253 :: 22` to close the sender's early candidate stream. -/
 def encodeHint (isFinal : Bool) (off : ℕ) (vals : List ConsensusVal) : ByteString :=
-  if isFinal then 253 :: 22 :: (encodeNat off ++ encodeRowValues vals)
-  else 253 :: 17 :: (encodeNat off ++ encodeRowValues vals)
+  if isFinal then 253 :: 22 :: encodeHintBody off vals
+  else 253 :: 17 :: encodeHintBody off vals
 
 /-- Parse early candidate values, returning `(isFinal, off, vals)`. -/
 def decodeHint : ByteString → Option (Bool × ℕ × List ConsensusVal)
-  | 253 :: 17 :: q =>
-    (decodeNat q).bind fun m => (decodeRowValues q.length m.2).map fun v => (false, m.1, v)
-  | 253 :: 22 :: q =>
-    (decodeNat q).bind fun m => (decodeRowValues q.length m.2).map fun v => (true, m.1, v)
+  | 253 :: 17 :: q => (decodeHintBody q.length q).map fun p => (false, p.1, p.2)
+  | 253 :: 22 :: q => (decodeHintBody q.length q).map fun p => (true, p.1, p.2)
   | _ => none
 
 /-- The payload casting a hint-backed row `(S, body)` referencing the sender's early candidate
@@ -2290,7 +2305,7 @@ def Fast.castRow (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) : Fast × 
     if inNats nid (rowFull r.1) && !F.hintOut.isEmpty && (nodesOfMask (maskOfNodes r.1) == r.1) &&
         !F.rowResent then
       let late := L.filter fun w => !isValid F.hintOut w
-      let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.head? == some nid)
+      let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.head? == some nid || r.1.getLast? == some nid)
       ({ F with vote := some none, grp := { F.grp with row := some (r.1, .full (F.hintOut ++ late)) } },
         [encodeHintRow r.1 F.hintOut.length isFinal (.full late)])
     else ({ F with vote := some none, grp := { F.grp with row := some r } }, [dflt])
@@ -2318,11 +2333,14 @@ def Fast.voteMsg (v : ConsensusVal) (F : Fast) : ByteString :=
     | none => encodeVote (some v)
   else encodeVote (some v)
 
-/-- Whether a list of natural numbers is monotonically non-decreasing. -/
-def isMono : List ℕ → Bool
+/-- Whether a list of `(arrivalTime, senderId)` pairs is strictly increasing in arrival order
+(breaking equal arrival times by strictly increasing sender ID). -/
+def isMonoArrival : List (ℕ × ℕ) → Bool
   | [] => true
   | [_] => true
-  | a :: b :: l => decide (a ≤ b) && isMono (b :: l)
+  | a :: b :: l =>
+    (decide (a.1 < b.1) || (decide (a.1 = b.1) && decide (a.2 < b.2))) &&
+      isMonoArrival (b :: l)
 
 /-- Unordered pairs of distinct elements from `l`. -/
 def unorderedPairs : List ℕ → List (ℕ × ℕ)
@@ -2355,14 +2373,19 @@ def noneBelow (c : List (ℕ × ConsensusVal)) (votes : List ConsensusVal) (p : 
     votes.all fun w => isValid (c.map Prod.snd) w || decide (inputPad w < p) ||
       !lexLt (ConsensusValSerial.encode w) (ConsensusValSerial.encode u)
 
-/-- Check one copy-index assignment `(kOf)` against observed arrival order `peerPads`: if monotone,
-tighten `acc` with the implied lower bound on `inputPad` of `miss`. -/
+/-- Check one copy-index assignment `(kOf)` against observed arrival order `peerPads`: if consistent
+with arrival order (including sender-ID tie-breaking), tighten `acc` with the implied lower bound
+on `inputPad` of `miss`. -/
 def checkArrivalWorld (peerPads : List (ℕ × ℕ)) (miss : ℕ) (kOf : ℕ → ℕ) (acc : Option ℕ) :
     Option ℕ :=
-  let obsT := peerPads.map fun mp => kOf mp.1 * (inputBaseBytes + mp.2)
-  if isMono obsT then
-    let tLast := obsT.getD (obsT.length - 1) 0
-    let lb := ceilDiv tLast (kOf miss) - inputBaseBytes
+  let obs := peerPads.map fun mp => (kOf mp.1 * (inputBaseBytes + mp.2), mp.1)
+  if isMonoArrival obs then
+    let last := obs.getD (obs.length - 1) (0, 0)
+    let km := kOf miss
+    let lb :=
+      if km = 0 then 0
+      else if miss < last.2 then (last.1 / km + 1) - inputBaseBytes
+      else ceilDiv last.1 km - inputBaseBytes
     updateOptMin acc lb
   else acc
 
@@ -2393,8 +2416,8 @@ def Fast.earlyVote (nid : ℕ) (c : List (ℕ × ConsensusVal)) (votes : List Co
             let acc1 :=
               allPeers.foldl (fun acc f1 =>
                 let honT := (peerPads.filter fun mp => mp.1 != f1).map fun mp =>
-                  kHon mp.1 nid * (inputBaseBytes + mp.2)
-                if !isMono honT then acc
+                  (kHon mp.1 nid * (inputBaseBytes + mp.2), mp.1)
+                if !isMonoArrival honT then acc
                 else
                   (List.range (kHon f1 nid)).foldl (fun a dk =>
                     let kf1 := dk + 1
@@ -2405,8 +2428,8 @@ def Fast.earlyVote (nid : ℕ) (c : List (ℕ × ConsensusVal)) (votes : List Co
                 let f1 := fp.1
                 let f2 := fp.2
                 let honT := (peerPads.filter fun mp => mp.1 != f1 && mp.1 != f2).map fun mp =>
-                  kHon mp.1 nid * (inputBaseBytes + mp.2)
-                if !isMono honT then acc
+                  (kHon mp.1 nid * (inputBaseBytes + mp.2), mp.1)
+                if !isMonoArrival honT then acc
                 else
                   let hLt := (participants.filter fun j =>
                     decide (j < nid) && j != f1 && j != f2).length
@@ -2881,9 +2904,9 @@ def Fast.hintStep (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
       decide (votes.length = c3) || decide (votes.length = c4)
   if decide (0 < n) && atChunk && decide (F.hintSeen < votes.length) && F.vote.isNone &&
       !F.hintFinalSent then
-    let fresh := hintCands proposal (votes.take (votes.length - F.hintSeen))
+    let fresh := sortByHead16 (hintCands proposal (votes.take (votes.length - F.hintSeen)))
     if votes.length = c4 then
-      let emit := if lateNode then (sortByHead16 fresh).take hintFinalCap else fresh
+      let emit := if lateNode then fresh.take hintFinalCap else fresh
       if !F.hintOut.isEmpty || !emit.isEmpty then
         ((F.hintOut ++ emit, votes.length, F.hintCount + 1, true),
           [encodeHint true F.hintOut.length emit])

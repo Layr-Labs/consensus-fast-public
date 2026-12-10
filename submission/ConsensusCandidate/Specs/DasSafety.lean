@@ -3733,16 +3733,53 @@ theorem _root_.Das.encodeCastOwn_decode {n : ℕ} {S : List ℕ} {v : ConsensusV
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
+private theorem decodeHintBody_encodeHintBody (off : ℕ) (vals : List ConsensusVal) :
+    decodeHintBody (encodeHintBody off vals).length (encodeHintBody off vals) = some (off, vals) := by
+  unfold encodeHintBody
+  split_ifs with hempty
+  · have hnil : vals = [] := List.isEmpty_iff.1 hempty
+    subst hnil
+    have hnat := Serialize.decodeNat_encodeNat (2 * off) []
+    rw [List.append_nil] at hnat
+    have hmod : ¬ (2 * off) % 2 = 1 := by omega
+    have hdiv : (2 * off) / 2 = off := by omega
+    simp only [decodeHintBody, hnat, Option.bind_some, hmod, ite_false, List.isEmpty_nil, ite_true,
+      hdiv]
+  · cases hc : encodeComb16Vals vals with
+    | none =>
+      have h1 : vals.length ≤ (Serialize.encodeNat (2 * off) ++ encodeRowValues vals).length := by
+        have := rowValues_length_le vals
+        simp only [List.length_append]
+        omega
+      have hne_rv : (encodeRowValues vals).isEmpty = false := by
+        have hlen := rowValues_length_le vals
+        have hne : vals ≠ [] := by
+          intro h; rw [h] at hempty; simp at hempty
+        rw [List.isEmpty_eq_false_iff]
+        intro he
+        rw [he] at hlen
+        cases vals with
+        | nil => exact hne rfl
+        | cons _ _ => simp at hlen
+      have hmod : ¬ (2 * off) % 2 = 1 := by omega
+      have hdiv : (2 * off) / 2 = off := by omega
+      simp only [decodeHintBody, Serialize.decodeNat_encodeNat, Option.bind_some, hmod, ite_false,
+        hne_rv, Bool.false_eq_true, rowValues_decode_encode vals h1, Option.map_some, hdiv]
+    | some payload =>
+      have hmod : (2 * off + 1) % 2 = 1 := by omega
+      have hdiv : (2 * off + 1) / 2 = off := by omega
+      have hdec := decodeComb16Vals_encodeComb16Vals hc
+      simp only [decodeHintBody, Serialize.decodeNat_encodeNat, Option.bind_some, hmod, ite_true,
+        hdec, Option.map_some, hdiv]
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
 theorem _root_.Das.decodeHint_encodeHint (isFinal : Bool) (off : ℕ) (vals : List ConsensusVal) :
     decodeHint (encodeHint isFinal off vals) = some (isFinal, off, vals) := by
-  have h1 : vals.length ≤ (Serialize.encodeNat off ++ encodeRowValues vals).length := by
-    have := rowValues_length_le vals
-    simp only [List.length_append]
-    omega
   unfold encodeHint
   cases isFinal <;>
-    simp only [ite_true, ite_false, Bool.false_eq_true, decodeHint, Serialize.decodeNat_encodeNat,
-      Option.bind_some, rowValues_decode_encode vals h1, Option.map_some]
+    simp only [ite_true, ite_false, Bool.false_eq_true, decodeHint,
+      decodeHintBody_encodeHintBody, Option.map_some]
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
