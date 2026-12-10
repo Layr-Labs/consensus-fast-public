@@ -1335,17 +1335,17 @@ theorem decodeActivated_encodeActivated (r : ℕ) : decodeActivated (encodeActiv
   rw [List.append_nil] at this
   simp [decodeActivated, encodeActivated, this]
 
-/-- Convex piecewise-linear value-monotone padding length (`0..165` bytes) derived from the leading
-byte `b` of the encoded value: gentler slope `(b * 125) / 256` for `b < 170` keeps low/medium
-values compact so `Fast.earlyVote` rejects Copy-B worlds at participant `1`, while steeper slope
-`73 + ((b - 150) * 183) / 106` for `150 ≤ b` widens high-value separation for `Fast.safeNo0Gate`,
-`Fast.earlyVote`, and `Fast.earlyVoteMulti` while keeping input downlink completion before Chunk-1. -/
+/-- Convex piecewise-linear value-monotone padding length (`0..254` bytes) derived from the leading
+byte `b` of the encoded value: gentle slope `(b * 125) / 256` for `b < 130` preserves `Fast.earlyVote`
+against Copy-B worlds, while steeper slope `62 + ((b - 130) * 194) / 126` for `130 ≤ b` widens
+high-value separation for `Fast.safeNo0Gate`, `Fast.earlyVote`, and `Fast.earlyVoteMulti` while
+keeping input downlink completion before Chunk-1. -/
 def inputPad (v : ConsensusVal) : ℕ :=
   match ConsensusValSerial.encode v with
   | b :: _ =>
     let x := b.toNat
-    if x < 150 then (x * 125) / 256
-    else 73 + ((x - 150) * 183) / 106
+    if x < 130 then (x * 125) / 256
+    else 62 + ((x - 130) * 194) / 126
   | [] => 0
 
 /-- Maximum input padding length for participant `0`, bounding participant `0`'s wire size at
@@ -1354,16 +1354,16 @@ first `n - 2` inputs before their own Chunk-1 self-delivery. -/
 def inputPadCap0 : ℕ := 15
 
 /-- Maximum input padding length for participant `1`, bounding participant `1`'s wire size at
-`inputBaseBytes + inputPadCap1` (`200 B`) so peers can certify participant `1`'s absence from the
+`inputBaseBytes + inputPadCap1` (`190 B`) so peers can certify participant `1`'s absence from the
 first `n - 2` inputs via exact arrival-order analysis while keeping low/medium values unclipped
 for `Fast.earlyVote`. -/
-def inputPadCap1 : ℕ := 62
+def inputPadCap1 : ℕ := 52
 
 /-- Maximum input padding length for participant `2`, bounding participant `2`'s wire size at
-`inputBaseBytes + inputPadCap2` (`229 B`, satisfying `2 * 229 = 458 < 459 = 3 * 153`) so
+`inputBaseBytes + inputPadCap2` (`212 B`, satisfying `2 * 212 = 424 < 459 = 3 * 153`) so
 participant `1`'s `Fast.earlyVote` rejects Copy-B worlds for participant `2` while peers can also
 certify participant `2`'s absence in `Fast.safeNo0Gate`. -/
-def inputPadCap2 : ℕ := 91
+def inputPadCap2 : ℕ := 74
 
 /-- Maximum value of `inputPad` across all leading bytes `0..255`. -/
 def inputPadMax : ℕ := 254
@@ -2003,13 +2003,13 @@ def decodeHintRow (n : ℕ) : ByteString → Option (List ℕ × Option ℕ × R
   | _ => none
 
 /-- The payload voting for the early candidate value of index `k` of the sender (1 byte `[k]` for
-`k < 83`, or fallback `253 :: 19 :: encodeNat k`). -/
+`k < 80`, or fallback `253 :: 19 :: encodeNat k`). -/
 def encodeHintVote (k : ℕ) : ByteString :=
-  if k < 83 then [k.toUInt8] else 253 :: 19 :: encodeNat k
+  if k < 80 then [k.toUInt8] else 253 :: 19 :: encodeNat k
 
 /-- Parse a vote that refers to an early candidate value. -/
 def decodeHintVote : ByteString → Option ℕ
-  | [b] => if b.toNat < 83 then some b.toNat else none
+  | [b] => if b.toNat < 80 then some b.toNat else none
   | 253 :: 19 :: q => (decodeNat q).map Prod.fst
   | _ => none
 
@@ -2023,14 +2023,14 @@ def hintIndex (v : ConsensusVal) : List ConsensusVal → Option ℕ
 /-- The 0-byte payload acknowledging a commit for the sender's Hop-2 row quorum or voted value. -/
 def encodeRowAck : ByteString := []
 
-/-- Participants (`4` and `5`) whose 0-byte `[]` payload is reserved for own-proposal positive
-votes (`encodeVoteOwnFor`), sending `[254]` for compact commit acknowledgments (`encodeRowAckFor`)
-while keeping critical-path `0, 2, 3` commit acknowledgments at 0 bytes (`71 B` wire). -/
+/-- Participants (`4`, `5`, and `6`) whose 0-byte `[]` payload is reserved for own-proposal positive
+votes (`encodeVoteOwnFor`), sending un-escaped `[80]` (`72 B` wire) for compact commit acknowledgments
+(`encodeRowAckFor`) while keeping critical-path `0, 2, 3` commit acknowledgments at 0 bytes (`71 B`). -/
 def isZeroVoteOwn (nid : ℕ) : Bool :=
-  decide (nid = 4) || decide (nid = 5)
+  decide (nid = 4) || decide (nid = 5) || decide (nid = 6)
 
 /-- Compact own-proposal positive vote payload: `[]` (`71 B` wire) for `isZeroVoteOwn` senders
-(`4, 5`), and `[126]` (`72 B` wire) for all other senders. -/
+(`4, 5, 6`), and `[126]` (`72 B` wire) for all other senders. -/
 def encodeVoteOwnFor (nid : ℕ) : ByteString :=
   if isZeroVoteOwn nid then [] else encodeVoteOwn
 
@@ -2039,41 +2039,43 @@ any sender, or `[]` from an `isZeroVoteOwn` sender). -/
 def isVoteOwn (src : ℕ) (p : ByteString) : Bool :=
   (p == encodeVoteOwn) || (isZeroVoteOwn src && p.isEmpty)
 
-/-- Compact commit acknowledgment payload: `[254]` (`72 B` wire) for participant `1` (whose 0-byte
-`[]` payload is reserved for `encodeVotePreNom`) and `isZeroVoteOwn` senders (`4, 5`), and `[]`
-(`71 B` wire) for all other senders (keeping `0, 2, 3` critical-path `row_ack` at `71 B`). -/
+/-- Compact commit acknowledgment payload: un-escaped 1-byte `[80]` (`72 B` wire) for participant `1`
+(whose 0-byte `[]` payload is reserved for `encodeVotePreNom`) and `isZeroVoteOwn` senders
+(`4, 5, 6`), and `[]` (`71 B` wire) for all other senders (keeping `0, 2, 3` critical-path `row_ack`
+at `71 B`). -/
 def encodeRowAckFor (nid : ℕ) : ByteString :=
-  if nid = 1 || isZeroVoteOwn nid then [254] else []
+  if nid = 1 || isZeroVoteOwn nid then [80] else []
 
-/-- Whether payload `p` from sender `src` is a compact row-ack (`[254]` from any sender, or `[]`
+/-- Whether payload `p` from sender `src` is a compact row-ack (`[80]` from any sender, or `[]`
 from any sender other than participant `1` and `isZeroVoteOwn` senders). -/
 def isRowAck (src : ℕ) (p : ByteString) : Bool :=
-  (p == [254]) || (decide (src ≠ 1) && !isZeroVoteOwn src && p.isEmpty)
+  (p == [80]) || (decide (src ≠ 1) && !isZeroVoteOwn src && p.isEmpty)
 
 /-- The 0-byte (`71 B` wire) positive vote payload sent by participant `1` when its vote equals its
 earlier pre-nominated value. -/
 def encodeVotePreNom : ByteString := []
 
-/-- Pre-nomination payload carrying value `v` directly (`254 :: encode v`, or `[253, 23]` when
-`encode v` is empty so `[254]` remains exclusively `RowAck`). -/
+/-- Pre-nomination payload carrying value `v` directly (`251 :: encode v`, un-escaped `136 B` wire,
+or `[253, 23]` when `encode v` is empty). -/
 def encodePreNomVal (v : ConsensusVal) : ByteString :=
   match ConsensusValSerial.encode v with
   | [] => [253, 23]
-  | b :: r => 254 :: b :: r
+  | b :: r => 251 :: b :: r
 
 /-- Parse a direct pre-nomination payload. -/
 def decodePreNomVal : ByteString → Option ConsensusVal
   | [253, 23] => ConsensusValSerial.decode []
-  | 254 :: b :: r => ConsensusValSerial.decode (b :: r)
+  | 251 :: b :: r => ConsensusValSerial.decode (b :: r)
   | _ => none
 
-/-- Pre-nomination payload referencing index `k` of the sender's early-candidate hint stream. -/
-def encodePreNomHint (k : ℕ) : ByteString := 255 :: encodeNat k
+/-- Pre-nomination payload referencing index `k` of the sender's early-candidate hint stream
+(`252 :: encodeNat k`, un-escaped `73 B` wire for `k < 128`). -/
+def encodePreNomHint (k : ℕ) : ByteString := 252 :: encodeNat k
 
 /-- Parse a hint-indexed pre-nomination payload. -/
 def decodePreNomHint : ByteString → Option ℕ
-  | 255 :: q =>
-    match decodeNat q with
+  | 252 :: b :: r =>
+    match decodeNat (b :: r) with
     | some (k, []) => some k
     | _ => none
   | _ => none
@@ -2092,9 +2094,15 @@ theorem decodePreNomVal_encodePreNomVal (v : ConsensusVal) :
 omit [ConsensusInputConfig] [ConsensusValSerial] in
 theorem decodePreNomHint_encodePreNomHint (k : ℕ) :
     decodePreNomHint (encodePreNomHint k) = some k := by
-  have := decodeNat_encodeNat k []
-  rw [List.append_nil] at this
-  simp [decodePreNomHint, encodePreNomHint, this]
+  have hdec := decodeNat_encodeNat k []
+  rw [List.append_nil] at hdec
+  have hne : encodeNat k ≠ [] := by unfold encodeNat; split_ifs <;> simp
+  unfold encodePreNomHint
+  cases he : encodeNat k with
+  | nil => exact absurd he hne
+  | cons b r =>
+    rw [he] at hdec
+    simp [decodePreNomHint, hdec]
 
 /-- Record the commit acknowledgment of `src`, unless one is recorded already. -/
 def Group.recvAck (src : ℕ) (S : List ℕ) (G : Group) : Group :=
@@ -2344,7 +2352,7 @@ def Fast.recv (n src : ℕ) (p : ByteString) (F : Fast) : Fast :=
                 match decodeAck n (b :: q) with
                 | some S => { F with grp := F.grp.recvAck src S }
                 | none =>
-                  if b = 254 && q.isEmpty then { F with grp := F.grp.recvRowAck src }
+                  if b = 80 && q.isEmpty then { F with grp := F.grp.recvRowAck src }
                   else F.recvHints n src (b :: q)
 
 /-- `a` is before `b` in the order of the encodings. -/
@@ -2473,7 +2481,7 @@ def Fast.castRow (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) : Fast × 
     if inNats nid (rowFull r.1) && !F.hintOut.isEmpty && (nodesOfMask (maskOfNodes r.1) == r.1) &&
         !F.rowResent then
       let late := L.filter fun w => !isValid F.hintOut w
-      let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.head? == some nid || r.1.getLast? == some nid)
+      let isFinal := F.hintFinalSent && !late.isEmpty
       ({ F with vote := some none, grp := { F.grp with row := some (r.1, .full (F.hintOut ++ late)) } },
         [encodeHintRow r.1 F.hintOut.length isFinal (.full late)])
     else ({ F with vote := some none, grp := { F.grp with row := some r } }, [dflt])
@@ -3334,7 +3342,7 @@ def Fast.preNomStep (nid : ℕ) (votes : List ConsensusVal) (F : Fast) :
       match minVal (c.map Prod.snd) with
       | some u =>
         let cVals := c.map Prod.snd
-        let pLast := ((c.filter fun m => m.1 != 0 && m.1 != 1).map fun m => inputPad m.2).foldl max 0
+        let pLast := ((c.filter fun m => m.1 != 0 && m.1 != 1).map fun m => inputPadFor m.1 m.2).foldl max 0
         let bs4Defer :=
           inNats 0 (c.map Prod.fst) &&
             !votes.all fun w => isValid cVals w ||

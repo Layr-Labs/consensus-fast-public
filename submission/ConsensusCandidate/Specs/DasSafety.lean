@@ -5334,20 +5334,20 @@ theorem handleMsg_hintRow_rec (src : ℕ) (s : Node) (S : List ℕ) (c : ℕ) (i
       ⟨idx, ps, -, hlt, -, -, -, heq⟩ | ⟨late, -, heq⟩ | ⟨ps, -, heq⟩
   · have hne253 : (83 + idx).toUInt8 ≠ 253 := toUInt8_ne_const (by omega) (by simp; omega)
     have hne126 : (83 + idx).toUInt8 ≠ 126 := toUInt8_ne_const (by omega) (by simp; omega)
-    have hne254 : (83 + idx).toUInt8 ≠ 254 := toUInt8_ne_const (by omega) (by simp; omega)
+    have hne80 : (83 + idx).toUInt8 ≠ 80 := toUInt8_ne_const (by omega) (by simp; omega)
     have hr : s.fast.recv participants.length src (encodeHintRow S c isFinal body) =
         s.fast.recvHints participants.length src (encodeHintRow S c isFinal body) := by
       rw [heq] at hvs hrow hown hbal hack ⊢
-      simp only [Fast.recv, hne253, hne126, hne254, hvs, hrow, hown, hbal, hack, ite_false,
+      simp only [Fast.recv, hne253, hne126, hne80, hvs, hrow, hown, hbal, hack, ite_false,
         List.isEmpty_nil, decide_false, Bool.false_and, Bool.and_false, Bool.false_eq_true]
     rw [hr]; exact Fast.recvHints_vote hdh hd
   · have hne253 : (104 + idx).toUInt8 ≠ 253 := toUInt8_ne_const (by omega) (by simp; omega)
     have hne126 : (104 + idx).toUInt8 ≠ 126 := toUInt8_ne_const (by omega) (by simp; omega)
-    have hne254 : (104 + idx).toUInt8 ≠ 254 := toUInt8_ne_const (by omega) (by simp; omega)
+    have hne80 : (104 + idx).toUInt8 ≠ 80 := toUInt8_ne_const (by omega) (by simp; omega)
     have hr : s.fast.recv participants.length src (encodeHintRow S c isFinal body) =
         s.fast.recvHints participants.length src (encodeHintRow S c isFinal body) := by
       rw [heq] at hvs hrow hown hbal hack ⊢
-      simp only [Fast.recv, hne253, hne126, hne254, hvs, hrow, hown, hbal, hack, ite_false,
+      simp only [Fast.recv, hne253, hne126, hne80, hvs, hrow, hown, hbal, hack, ite_false,
         List.isEmpty_nil, decide_false, Bool.false_and, Bool.and_false, Bool.false_eq_true]
     rw [hr]; exact Fast.recvHints_vote hdh hd
   · have hne253 : idx.toUInt8 ≠ 253 := toUInt8_ne_const (by omega) (by simp; omega)
@@ -7847,7 +7847,11 @@ theorem _root_.Das.PreNomMsg.decodeAck {nid : ℕ} {p : ByteString} {F : Fast} (
     (h : PreNomMsg nid p F) : decodeAck n p = none := by
   rcases h with ⟨-, ⟨u, -, rfl⟩ | ⟨u, k, -, -, rfl⟩ | ⟨u, -, -, rfl⟩⟩
   · unfold encodePreNomVal; split <;> rfl
-  · unfold encodePreNomHint; cases Serialize.encodeNat k <;> rfl
+  · unfold encodePreNomHint
+    have hne : Serialize.encodeNat k ≠ [] := by unfold Serialize.encodeNat; split_ifs <;> simp
+    cases he : Serialize.encodeNat k with
+    | nil => exact absurd he hne
+    | cons _ _ => rfl
   · rfl
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
@@ -8335,9 +8339,9 @@ private theorem decodeHintRow_of_ge125_ne253 {n : ℕ} {b : UInt8} {q : ByteStri
 omit [ConsensusInputConfig] [ConsensusValSerial] [ConsensusParticipant] [ConsensusCommittee] [ConsensusNodeAssump] [AsksConfig] [TroConfig] in
 private theorem decodeHintVote_of_ge125_ne253 {b : UInt8} {q : ByteString}
     (h1 : ¬ b.toNat < 125) (h2 : b ≠ 253) : decodeHintVote (b :: q) = none := by
-  have h83 : ¬ b.toNat < 83 := by omega
+  have h80 : ¬ b.toNat < 80 := by omega
   cases q with
-  | nil => simp only [decodeHintVote, h83, ite_false]
+  | nil => simp only [decodeHintVote, h80, ite_false]
   | cons b1 r =>
     unfold decodeHintVote
     split
@@ -8429,7 +8433,7 @@ private theorem decodeHintVote_encodeAck (S : List ℕ) : decodeHintVote (encode
   | some idx =>
     have hlt : idx < 21 := List.mem_range.1 (List.mem_of_find?_eq_some hp)
     have hto := toUInt8_toNat_lt' (show 232 + idx < 256 by omega)
-    have hnl : ¬ (232 + idx).toUInt8.toNat < 83 := by omega
+    have hnl : ¬ (232 + idx).toUInt8.toNat < 80 := by omega
     simp only [decodeHintVote, hnl, ite_false]
 
 omit [ConsensusParticipant] [ConsensusCommittee] [ConsensusNodeAssump] [AsksConfig] [TroConfig] in
@@ -8696,13 +8700,13 @@ structure PreNomInv (st : (impl f).State) : Prop where
 
 theorem das_preNomInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : PreNomInv st := by
   have hdVal_other : ∀ {p : ByteString}, decodePreNomVal p ≠ none →
-      (p = [253, 23]) ∨ (∃ b r, p = 254 :: b :: r) := by
+      (p = [253, 23]) ∨ (∃ b r, p = 251 :: b :: r) := by
     intro p hp
     match p with
     | [] => simp [decodePreNomVal] at hp
     | [a] => simp [decodePreNomVal] at hp
     | 253 :: 23 :: [] => exact .inl rfl
-    | 254 :: b :: r => exact .inr ⟨b, r, rfl⟩
+    | 251 :: b :: r => exact .inr ⟨b, r, rfl⟩
     | 253 :: b :: r =>
       cases r with
       | nil =>
@@ -8711,8 +8715,8 @@ theorem das_preNomInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) 
         · exfalso; apply hp; unfold decodePreNomVal; simp [h23]
       | cons c cs => exfalso; apply hp; simp [decodePreNomVal]
     | a :: b :: r =>
-      by_cases h254 : a = 254
-      · subst h254; exact .inr ⟨b, r, rfl⟩
+      by_cases h251 : a = 251
+      · subst h251; exact .inr ⟨b, r, rfl⟩
       · by_cases h253 : a = 253
         · subst h253
           cases r with
@@ -8722,27 +8726,31 @@ theorem das_preNomInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) 
             · exfalso; apply hp; unfold decodePreNomVal; simp [h23]
           | cons c cs => exfalso; apply hp; simp [decodePreNomVal]
         · exfalso; apply hp
-          cases r <;> (unfold decodePreNomVal; simp [h253, h254])
-  have hdHint_255 : ∀ {p : ByteString} {k : ℕ}, decodePreNomHint p = some k → ∃ q, p = 255 :: q := by
+          cases r <;> (unfold decodePreNomVal; simp [h253, h251])
+  have hdHint_252 : ∀ {p : ByteString} {k : ℕ}, decodePreNomHint p = some k →
+      ∃ b r, p = 252 :: b :: r := by
     intro p k hk
     cases p with
     | nil => simp [decodePreNomHint] at hk
     | cons a as =>
-      by_cases h255 : a = 255
-      · subst h255; exact ⟨as, rfl⟩
-      · unfold decodePreNomHint at hk; simp [h255] at hk
-  have hne254_255 : ∀ (p : ByteString), (p = [253, 23] ∨ (∃ b r, p = 254 :: b :: r)) →
+      cases as with
+      | nil => simp [decodePreNomHint] at hk
+      | cons b r =>
+        by_cases h252 : a = 252
+        · subst h252; exact ⟨b, r, rfl⟩
+        · unfold decodePreNomHint at hk; simp [h252] at hk
+  have hne251_252 : ∀ (p : ByteString), (p = [253, 23] ∨ (∃ b r, p = 251 :: b :: r)) →
       decodeVoteSome p = none ∧ decodeRow participants.length p = none ∧
       decodeOwnRow participants.length p = none ∧ decodeBallot participants.length p = none ∧
       decodeAck participants.length p = none := by
     rintro p (rfl | ⟨b, r, rfl⟩) <;>
       exact ⟨by simp [decodeVoteSome], by simp [decodeRow], by simp [decodeOwnRow],
         by simp [decodeBallot], by simp [decodeAck]⟩
-  have h255_none : ∀ (q : ByteString),
-      decodeVoteSome (255 :: q) = none ∧ decodeRow participants.length (255 :: q) = none ∧
-      decodeOwnRow participants.length (255 :: q) = none ∧
-      decodeBallot participants.length (255 :: q) = none ∧
-      decodeAck participants.length (255 :: q) = none := fun q =>
+  have h252_none : ∀ (b : UInt8) (r : ByteString),
+      decodeVoteSome (252 :: b :: r) = none ∧ decodeRow participants.length (252 :: b :: r) = none ∧
+      decodeOwnRow participants.length (252 :: b :: r) = none ∧
+      decodeBallot participants.length (252 :: b :: r) = none ∧
+      decodeAck participants.length (252 :: b :: r) = none := fun b r =>
     ⟨by simp [decodeVoteSome], by simp [decodeRow], by simp [decodeOwnRow],
       by simp [decodeBallot], by simp [decodeAck]⟩
   induction hval with
@@ -8755,7 +8763,7 @@ theorem das_preNomInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) 
     refine ⟨fun msg hm hh v hc => ?_, fun msg hm hh k hc => ?_, fun n e h hh => ?_,
       fun msg hm hh h0 hnil => ?_⟩
     -- 1. valSent
-    · have hp : msg.2 = [253, 23] ∨ ∃ b r, msg.2 = 254 :: b :: r := hdVal_other (by simp [hc])
+    · have hp : msg.2 = [253, 23] ∨ ∃ b r, msg.2 = 251 :: b :: r := hdVal_other (by simp [hc])
       rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨w, -, he⟩ | he |
           ⟨o, -, he⟩ | ⟨w, -, -, he⟩ | ⟨w, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩ |
           ⟨S, w, L, -, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩ |
@@ -8769,38 +8777,41 @@ theorem das_preNomInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) 
         | none => rw [he] at hc; simp [encodeVote, decodePreNomVal] at hc
         | some w =>
           have hdec := decodeVoteSome_encodeVote_some w
-          rw [← he, (hne254_255 _ hp).1] at hdec; cases hdec
+          rw [← he, (hne251_252 _ hp).1] at hdec; cases hdec
       · rw [he, decodePreNomVal_encodeVoteOwnFor] at hc; cases hc
       · rw [he] at hc; simp [encodeCand, decodePreNomVal] at hc
       · rw [he] at hc; cases o <;> simp [encodeMark, decodePreNomVal] at hc
       · have hdec := decodeRow_encodeRow (n := b.1.length) (b := b) (Nat.le_refl _)
         rw [encodeCast] at he; rw [← he] at hdec
-        rcases hp with h23 | ⟨c, cs, h254⟩ <;> ((first | rw [h23] at hdec | rw [h254] at hdec); simp [decodeRow] at hdec)
+        rcases hp with h23 | ⟨c, cs, h251⟩ <;> ((first | rw [h23] at hdec | rw [h251] at hdec); simp [decodeRow] at hdec)
       · rcases encodeCastOwn_decode (n := S.length) (v := w) (L := L) (Nat.le_refl _) with ⟨hdec, -⟩ | ⟨-, hdec⟩
         · rw [← he] at hdec
-          rcases hp with h23 | ⟨c, cs, h254⟩ <;> ((first | rw [h23] at hdec | rw [h254] at hdec); simp [decodeOwnRow] at hdec)
+          rcases hp with h23 | ⟨c, cs, h251⟩ <;> ((first | rw [h23] at hdec | rw [h251] at hdec); simp [decodeOwnRow] at hdec)
         · rw [← he] at hdec
-          rcases hp with h23 | ⟨c, cs, h254⟩ <;> ((first | rw [h23] at hdec | rw [h254] at hdec); simp [decodeRow] at hdec)
+          rcases hp with h23 | ⟨c, cs, h251⟩ <;> ((first | rw [h23] at hdec | rw [h251] at hdec); simp [decodeRow] at hdec)
       · cases o with
         | none => rw [he] at hc; simp [encodeState, decodePreNomVal] at hc
         | some b =>
           have hdec := decodeBallot_encodeBallot (n := b.1.length) (b := b) (Nat.le_refl _)
           rw [encodeState] at he; rw [← he] at hdec
-          rcases hp with h23 | ⟨c, cs, h254⟩ <;> ((first | rw [h23] at hdec | rw [h254] at hdec); simp [decodeBallot] at hdec)
+          rcases hp with h23 | ⟨c, cs, h251⟩ <;> ((first | rw [h23] at hdec | rw [h251] at hdec); simp [decodeBallot] at hdec)
       · rcases he with he | ⟨-, he⟩
         · have hdec := decodeAck_encodeAck (n := b.1.length) (S := b.1) (Nat.le_refl _)
           rw [← he] at hdec
-          rcases hp with h23 | ⟨c, cs, h254⟩ <;> ((first | rw [h23] at hdec | rw [h254] at hdec); simp [decodeAck] at hdec)
+          rcases hp with h23 | ⟨c, cs, h251⟩ <;> ((first | rw [h23] at hdec | rw [h251] at hdec); simp [decodeAck] at hdec)
         · rw [he, decodePreNomVal_encodeRowAckFor] at hc; cases hc
       · rw [he, decodePreNomVal_encodeHintRow] at hc; cases hc
       · rw [he, decodePreNomVal_encodeHint] at hc; cases hc
       · rw [heK, decodePreNomVal_encodeHintVote] at hc; cases hc
       · rcases hpn with ⟨-, ⟨u, hu, he⟩ | ⟨u, k, -, -, he⟩ | ⟨u, -, -, he⟩⟩
         · rw [he, decodePreNomVal_encodePreNomVal] at hc; cases hc; exact hu
-        · rw [he] at hc; simp [encodePreNomHint, decodePreNomVal] at hc
+        · rw [he] at hc; unfold encodePreNomHint at hc
+          cases Serialize.encodeNat k with
+          | nil => simp [decodePreNomVal] at hc
+          | cons a as => cases as <;> simp [decodePreNomVal] at hc
         · rw [he] at hc; simp [encodeVotePreNom, decodePreNomVal] at hc
     -- 2. hintSent
-    · obtain ⟨q255, hq255⟩ := hdHint_255 hc
+    · obtain ⟨b252, r252, hq252⟩ := hdHint_252 hc
       rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨w, -, he⟩ | he |
           ⟨o, -, he⟩ | ⟨w, -, -, he⟩ | ⟨w, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩ |
           ⟨S, w, L, -, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩ |
@@ -8817,23 +8828,23 @@ theorem das_preNomInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) 
         | none => rw [he] at hc; simp [encodeVote, decodePreNomHint] at hc
         | some w =>
           have hdec := decodeVoteSome_encodeVote_some w
-          rw [← he, hq255, (h255_none q255).1] at hdec; cases hdec
+          rw [← he, hq252, (h252_none b252 r252).1] at hdec; cases hdec
       · rw [he, decodePreNomHint_encodeVoteOwnFor] at hc; cases hc
       · rw [he] at hc; simp [encodeCand, decodePreNomHint] at hc
       · rw [he] at hc; cases o <;> simp [encodeMark, decodePreNomHint] at hc
       · have hdec := decodeRow_encodeRow (n := b.1.length) (b := b) (Nat.le_refl _)
-        rw [encodeCast] at he; rw [← he, hq255] at hdec; simp [decodeRow] at hdec
+        rw [encodeCast] at he; rw [← he, hq252] at hdec; simp [decodeRow] at hdec
       · rcases encodeCastOwn_decode (n := S.length) (v := w) (L := L) (Nat.le_refl _) with ⟨hdec, -⟩ | ⟨-, hdec⟩
-        · rw [← he, hq255] at hdec; simp [decodeOwnRow] at hdec
-        · rw [← he, hq255] at hdec; simp [decodeRow] at hdec
+        · rw [← he, hq252] at hdec; simp [decodeOwnRow] at hdec
+        · rw [← he, hq252] at hdec; simp [decodeRow] at hdec
       · cases o with
         | none => rw [he] at hc; simp [encodeState, decodePreNomHint] at hc
         | some b =>
           have hdec := decodeBallot_encodeBallot (n := b.1.length) (b := b) (Nat.le_refl _)
-          rw [encodeState] at he; rw [← he, hq255] at hdec; simp [decodeBallot] at hdec
+          rw [encodeState] at he; rw [← he, hq252] at hdec; simp [decodeBallot] at hdec
       · rcases he with he | ⟨-, he⟩
         · have hdec := decodeAck_encodeAck (n := b.1.length) (S := b.1) (Nat.le_refl _)
-          rw [← he, hq255] at hdec; simp [decodeAck] at hdec
+          rw [← he, hq252] at hdec; simp [decodeAck] at hdec
         · rw [he, decodePreNomHint_encodeRowAckFor] at hc; cases hc
       · rw [he, decodePreNomHint_encodeHintRow] at hc; cases hc
       · rw [he, decodePreNomHint_encodeHint] at hc; cases hc
@@ -10091,7 +10102,7 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
               have hvn := (ih.row _ _ hrb).1
               rw [hv] at hvn; cases hvn
     -- 9b. rowAckSent
-    · have hira : msg.2 = [254] ∨ msg.2 = [] := by
+    · have hira : msg.2 = [80] ∨ msg.2 = [] := by
         simp only [isRowAck, Bool.or_eq_true, beq_iff_eq, Bool.and_eq_true, List.isEmpty_iff] at hq
         exact hq.imp id And.right
       rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, -, he⟩ | he |
@@ -10101,8 +10112,8 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
       rotate_right
       · rw [hpn.not_isRowAck] at hq; cases hq
       rotate_right
-      · rcases hira with h254 | hnil
-        · rw [h254] at heK; exact absurd heK.symm (encodeHintVote_ne_254 kK)
+      · rcases hira with h80 | hnil
+        · rw [h80] at heK; exact absurd heK.symm (encodeHintVote_ne_80 kK)
         · rw [hnil] at heK; exact absurd heK.symm (encodeHintVote_ne_rowAck kK)
       · obtain ⟨b, h1, h2⟩ := ih.rowAckSent msg hm hh hq
         exact ⟨b, (M _).2.1 _ h1, h2.imp (fun ⟨r, hr, hrb⟩ => ⟨r, (M _).1 _ hr, hrb⟩)
@@ -10140,8 +10151,8 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
           rcases hira with h254 | hnil <;> ((first | rw [h254] at hdec | rw [hnil] at hdec); simp [decodeAck] at hdec)
         · exact ⟨b, hb, hcond.imp (fun ⟨r, hr, hrb⟩ => ⟨r, (M _).1 _ hr, hrb⟩)
             (fun hv => step_vote_mono hstep hv)⟩
-      · rcases hira with h254 | hnil
-        · rw [h254] at he; exact absurd he.symm (encodeHintRow_ne_254 _ _ _ _)
+      · rcases hira with h80 | hnil
+        · rw [h80] at he; exact absurd he.symm (encodeHintRow_ne_80 _ _ _ _)
         · rw [hnil] at he; exact absurd he.symm (encodeHintRow_ne_rowAck _ _ _ _)
       · rcases pre with ⟨isF, preL⟩
         cases isF <;> rcases hira with h254 | hnil <;> ((first | rw [h254] at he | rw [hnil] at he); simp [encodeHint] at he)

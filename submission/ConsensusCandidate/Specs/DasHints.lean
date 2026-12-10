@@ -609,7 +609,7 @@ theorem Fast.castRow_spec (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) :
         (∃ L, F.rowResent = false ∧ r.2 = RowBody.full L ∧ nid ∈ rowFull r.1 ∧
           nodesOfMask (maskOfNodes r.1) = r.1 ∧ F.hintOut ≠ [] ∧
           let late := L.filter fun w => !isValid F.hintOut w
-          let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.head? == some nid || r.1.getLast? == some nid)
+          let isFinal := F.hintFinalSent && !late.isEmpty
           (F.castRow nid r dflt).1.grp.row = some (r.1, RowBody.full (F.hintOut ++ late)) ∧
           (F.castRow nid r dflt).2 = [encodeHintRow r.1 F.hintOut.length isFinal (.full late)]) ∨
         (∃ P, F.rowResent = false ∧ r.2 = RowBody.pref P ∧ nid ∈ rowKeep r.1 ∧ nid ∉ rowFull r.1 ∧
@@ -682,7 +682,7 @@ theorem Fast.mem_castRow {nid : ℕ} {r : Row} {dflt : ByteString} {F : Fast} {p
     exact .inl ⟨hr, List.mem_singleton.1 h⟩
   · rw [hm] at h
     refine .inr ⟨.full (L.filter fun w => !isValid F.hintOut w),
-      F.hintFinalSent && (!(L.filter fun w => !isValid F.hintOut w).isEmpty || r.1.head? == some nid || r.1.getLast? == some nid),
+      F.hintFinalSent && !(L.filter fun w => !isValid F.hintOut w).isEmpty,
       hmk, hne, ?_, hr, List.mem_singleton.1 h⟩
     intro hf
     simp only [Bool.and_eq_true] at hf
@@ -698,7 +698,7 @@ theorem Fast.castRow_new {nid : ℕ} {r : Row} {dflt : ByteString} {F : Fast} {b
     (b = r ∧ (F.castRow nid r dflt).2 = [dflt]) ∨
       (∃ L, F.rowResent = false ∧ r.2 = RowBody.full L ∧ nodesOfMask (maskOfNodes r.1) = r.1 ∧
         let late := L.filter fun w => !isValid F.hintOut w
-        let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.head? == some nid || r.1.getLast? == some nid)
+        let isFinal := F.hintFinalSent && !late.isEmpty
         b = (r.1, RowBody.full (F.hintOut ++ late)) ∧
         (F.castRow nid r dflt).2 = [encodeHintRow r.1 F.hintOut.length isFinal (.full late)]) ∨
       (∃ P, F.rowResent = false ∧ r.2 = RowBody.pref P ∧ nodesOfMask (maskOfNodes r.1) = r.1 ∧
@@ -1071,8 +1071,8 @@ theorem encodeHintRow_cases (S : List ℕ) (c : ℕ) (isFinal : Bool) (body : Ro
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 theorem encodeHintVote_cases (k : ℕ) :
-    (k < 83 ∧ encodeHintVote k = [k.toUInt8]) ∨
-    (83 ≤ k ∧ encodeHintVote k = 253 :: 19 :: Serialize.encodeNat k) := by
+    (k < 80 ∧ encodeHintVote k = [k.toUInt8]) ∨
+    (80 ≤ k ∧ encodeHintVote k = 253 :: 19 :: Serialize.encodeNat k) := by
   unfold encodeHintVote
   split_ifs with h
   · exact .inl ⟨h, rfl⟩
@@ -1529,7 +1529,7 @@ theorem Fast.resend_mem {F : Fast} {b : Row} (hb : F.grp.row = some b) (hv : F.v
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 theorem decodeHintVote_some {p : ByteString} {k : ℕ} (hd : decodeHintVote p = some k) :
-    (∃ b, b.toNat < 83 ∧ p = [b]) ∨ (∃ q, p = 253 :: 19 :: q) := by
+    (∃ b, b.toNat < 80 ∧ p = [b]) ∨ (∃ q, p = 253 :: 19 :: q) := by
   unfold decodeHintVote at hd
   split at hd
   · split_ifs at hd with h
@@ -1721,8 +1721,8 @@ theorem encodeHintVote_ne_rowAck (k : ℕ) : encodeHintVote k ≠ encodeRowAck :
 
 variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
-theorem encodeHintRow_ne_254 (S : List ℕ) (c : ℕ) (isFinal : Bool) (body : RowBody) :
-    encodeHintRow S c isFinal body ≠ [254] := by
+theorem encodeHintRow_ne_80 (S : List ℕ) (c : ℕ) (isFinal : Bool) (body : RowBody) :
+    encodeHintRow S c isFinal body ≠ [80] := by
   rcases encodeHintRow_cases S c isFinal body with
     ⟨idx, -, hlt, -, -, h⟩ | ⟨idx, -, hlt, -, -, h⟩ | ⟨idx, -, -, -, -, h⟩ |
     ⟨idx, v, -, -, -, -, -, h⟩ | ⟨idx, late, payload, -, -, -, -, -, -, h⟩ |
@@ -1743,7 +1743,7 @@ theorem encodeHintRow_ne_254 (S : List ℕ) (c : ℕ) (isFinal : Bool) (body : R
   · simp
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
-theorem encodeHintVote_ne_254 (k : ℕ) : encodeHintVote k ≠ [254] := by
+theorem encodeHintVote_ne_80 (k : ℕ) : encodeHintVote k ≠ [80] := by
   rcases encodeHintVote_cases k with ⟨hlt, h⟩ | ⟨-, h⟩ <;> rw [h]
   · intro heq
     have := congrArg UInt8.toNat (List.cons.inj heq).1
@@ -1763,10 +1763,10 @@ theorem decodePreNomHint_encodeHint [ConsensusValSerial] (isFinal : Bool) (off :
 
 variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
-theorem decodePreNomVal_of_lt {b : UInt8} {r : ByteString} (h : b.toNat < 253) :
+theorem decodePreNomVal_of_lt {b : UInt8} {r : ByteString} (h : b.toNat < 251) :
     decodePreNomVal (b :: r) = none := by
   have h1 : b ≠ 253 := fun heq => by rw [heq] at h; simp at h
-  have h2 : b ≠ 254 := fun heq => by rw [heq] at h; simp at h
+  have h2 : b ≠ 251 := fun heq => by rw [heq] at h; simp at h
   cases r with
   | nil => simp [decodePreNomVal]
   | cons c cs =>
@@ -1775,10 +1775,12 @@ theorem decodePreNomVal_of_lt {b : UInt8} {r : ByteString} (h : b.toNat < 253) :
     | cons d ds => unfold decodePreNomVal; simp [h2]
 
 omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
-theorem decodePreNomHint_of_lt {b : UInt8} {r : ByteString} (h : b.toNat < 255) :
+theorem decodePreNomHint_of_lt {b : UInt8} {r : ByteString} (h : b.toNat < 252) :
     decodePreNomHint (b :: r) = none := by
-  have h1 : b ≠ 255 := fun heq => by rw [heq] at h; simp at h
-  unfold decodePreNomHint; simp [h1]
+  have h1 : b ≠ 252 := fun heq => by rw [heq] at h; simp at h
+  cases r with
+  | nil => simp [decodePreNomHint]
+  | cons c cs => unfold decodePreNomHint; simp [h1]
 
 variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
