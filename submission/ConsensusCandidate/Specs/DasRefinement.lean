@@ -80,7 +80,9 @@ theorem das_refine_mva_init [ConsensusAssump] : DasRefineMva f (Das.impl f).init
     · obtain ⟨n, hn, -⟩ := quorum_exists_honest honest_set_quorum
       exact absurd (h n ((honest_set_correct n).1 hn).1) (by simp [Node.init])
     · obtain ⟨n, hn, -⟩ := quorum_exists_honest h.1
-      rcases h.2.2 n hn with h0 | h0 <;> simp [Node.init] at h0
+      rcases h.2 with ⟨c, hc, -, -⟩ | hrow
+      · simp [Node.init] at hc
+      · rcases hrow.2.2 n hn with h0 | h0 <;> simp [Node.init] at h0
     · obtain ⟨n, hn, -⟩ := quorum_exists_honest honest_set_quorum
       exact absurd (h n ((honest_set_correct n).1 hn).1) (by simp [Node.init])
     · obtain ⟨n, hn, -⟩ := quorum_exists_honest h
@@ -450,7 +452,10 @@ theorem das_sure_mono {st st' : (Das.impl f).State} (hval : (Das.impl f).sem.Val
       rw [((das_groupInv (valid_reach_valid hval hr)).row nid b hb).1]
       simp
     exact ih.imp (fun h n hn => step_voteMsgs_mono hs nid (h n hn))
-      (Or.imp (fun ⟨b, h1, h2⟩ => ⟨b, h1, h2.1,
+      (Or.imp (fun ⟨b, h1, h2⟩ => ⟨b, h1, h2.1, h2.2.imp
+        (fun ⟨c, hc, hv, hsub⟩ => ⟨c, M.2.1 _ hc, hv, List.Subset.trans hsub
+          (Group.commitSenders_mono M.2.2.2.2.2.2.2 M.2.2.2.2.2.1 M.2.2.2.1)⟩)
+        (fun h2 => ⟨h2.1,
         h2.2.1.imp (fun ⟨R, hR, ⟨Q, hQ, hRK, h5⟩, h6⟩ => ⟨R, List.Subset.trans hR M.2.2.1,
           ⟨Q, hQ, hRK, fun j hj => (h5 j hj).imp (fun hv => step_voteMsgs_mono hs nid hv) id⟩, h6⟩)
           (Or.imp
@@ -464,7 +469,7 @@ theorem das_sure_mono {st st' : (Das.impl f).State} (hval : (Das.impl f).sem.Val
                 ha.imp (fun h0 => M.2.2.2.2.2.2.2 h0) (fun h0 => M.2.2.2.2.2.1 h0)⟩)⟩)),
         fun j hj => (h2.2.2 j hj).imp
           (fun ⟨c, h0, hcq, hc2⟩ => ⟨c, M.2.2.2.1 h0, hcq, hc2⟩)
-          (Or.imp (fun h0 => M.2.2.2.2.2.1 h0) (fun hra => M.2.2.2.2.2.2.2 hra))⟩)
+          (Or.imp (fun h0 => M.2.2.2.2.2.1 h0) (fun hra => M.2.2.2.2.2.2.2 hra))⟩)⟩)
       (Or.imp (fun h n hn => (step_lock_mono hs nid).2.2.2.1 (h n hn)) fun h =>
         is_quorum_superset h (Lock.marks_mono (step_lock_mono hs nid).2.2.2.2 _)))
 
