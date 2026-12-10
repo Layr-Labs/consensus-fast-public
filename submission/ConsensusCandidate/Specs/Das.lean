@@ -1705,10 +1705,23 @@ def decodePrefixes : ByteString → Option (List ByteString)
       if m.1 ≤ q.length then decodeLenPrefixed m.1 m.2 else none
   | _ => none
 
+/-- Whether participant `nid` uses the late `[n, 2n, 3n, 4n]` early-hint schedule (`{0, 1, 2, 3, 6}`
+for `n = 7`), covering `S[0]` and `S[1]` (copy #6 senders) plus `node 6`, while the remaining
+participants (`{4, 5}`) emit chunks 3 and 4 slightly earlier (`[n, 2n, 3n - 1, 4n - 2]`, uncapped)
+to stagger Chunk-4 arrivals and reduce Hop-2 hint CPU contention. -/
+def isLateHintNode (nid n : ℕ) : Bool :=
+  decide (nid ≤ n / 2) || decide (nid + 1 = n)
+
+/-- Whether a canonical quorum `c` assigns the 1-byte (`72 B` wire) stub role to its last member
+(`n - 1`): enabled whenever the last participant is present and either node `0` is absent or `c[2]`
+is already on the late-hint schedule (so moving `c[2]` into `rowFull` adds no early-hint node). -/
+def useLastStub (c : List ℕ) (n : ℕ) : Bool :=
+  inNats (n - 1) c && (!inNats 0 c || isLateHintNode (c.getD 2 0) n)
+
 /-- Payload tail for a `packQuorum5` combinadic row: omits the 1-byte `[0]` stub suffix (`72 B`
-wire) when `l` is empty on a canonical quorum without node `0` containing node `6`. -/
+wire) when `l` is empty on a canonical 5-of-7 quorum using the last-member stub (`useLastStub`). -/
 def rowCombTail (S : List ℕ) (l : List ConsensusVal) (payload : ByteString) : ByteString :=
-  if l.isEmpty && !inNats 0 S && inNats 6 S then [] else payload
+  if l.isEmpty && useLastStub S 7 then [] else payload
 
 /-- The encoding of a row:
 - `RowBody.full l`: uses a 3-way quorum tag (`127..189`) plus mod-3 combinadic 16-bit prefix
@@ -2267,23 +2280,15 @@ first; the short payload comes from them. -/
 def stateFull (S : List ℕ) : List ℕ :=
   (canonNodes S).drop ((canonNodes S).length - fullStateSize)
 
-/-- Whether participant `nid` uses the late `[n, 2n, 3n, 4n]` early-hint schedule (`{0, 1, 2, 3, 6}`
-for `n = 7`), covering `S[0]` and `S[1]` (copy #6 senders) plus `node 6`, while the remaining
-participants (`{4, 5}`) emit chunks 3 and 4 slightly earlier (`[n, 2n, 3n - 1, 4n - 2]`, uncapped)
-to stagger Chunk-4 arrivals and reduce Hop-2 hint CPU contention. -/
-def isLateHintNode (nid n : ℕ) : Bool :=
-  decide (nid ≤ n / 2) || decide (nid + 1 = n)
-
 /-- Non-stub members of `S` (`f + 2` members in `StandardConfig f`, guaranteeing at least two
 honest non-stub row senders whenever `1 ≤ f`). When `S` has `fullRowSize + 1` members (e.g. 5 of 7):
-if node `0` is absent and the last participant (`n - 1`) is present, the last participant takes the
-1-byte (`72 B` wire) stub role so its critical-path row transmission never carries late values;
-otherwise the middle member (`S[2]`) takes the 2-byte (`73 B` wire) stub role to avoid preempting
-early positive votes. -/
+if `useLastStub c participants.length` holds, the last participant (`n - 1`) takes the 1-byte
+(`72 B` wire) stub role so its critical-path row transmission never carries late values; otherwise
+the middle member (`S[2]`) takes the 2-byte (`73 B` wire) stub role. -/
 def rowKeep (S : List ℕ) : List ℕ :=
   let c := canonNodes S
   if c.length = fullRowSize + 1 && 2 < c.length then
-    if !inNats 0 c && inNats (participants.length - 1) c then
+    if useLastStub c participants.length then
       c.dropLast
     else
       c.take 2 ++ c.drop 3
@@ -2291,16 +2296,15 @@ def rowKeep (S : List ℕ) : List ℕ :=
     c.drop (c.length - fullRowSize)
 
 /-- Full-value members of `rowKeep S` (`f + 1` members in `StandardConfig f`, guaranteeing at least
-one honest full sender). When `rowKeep S` has `fullStateSize + 1` members: on quorums where the
-last participant is the stub (`0 ∉ S` and `n - 1 ∈ S`), assigns the compact prefix role
-(`rowKeep \ rowFull`) to `k[2]` if `k[2]` uses the early-hint schedule (`!isLateHintNode`), or to
-`k.getLast?` otherwise, maximizing late-schedule coverage inside `rowFull S`; on all other quorums
-drops `k[2]` (`S[3]`). -/
+one honest full sender). When `rowKeep S` has `fullStateSize + 1` members: on quorums using the
+last-member stub (`useLastStub`), assigns the compact prefix role (`rowKeep \ rowFull`) to `k[2]`
+if `k[2]` uses the early-hint schedule (`!isLateHintNode`), or to `k.getLast?` otherwise,
+maximizing late-schedule coverage inside `rowFull S`; on all other quorums drops `k[2]` (`S[3]`). -/
 def rowFull (S : List ℕ) : List ℕ :=
   let k := rowKeep S
   if k.length = fullStateSize + 1 && 2 < k.length then
     let c := canonNodes S
-    if !inNats 0 c && inNats (participants.length - 1) c then
+    if useLastStub c participants.length then
       if !isLateHintNode (k.getD 2 0) participants.length then
         k.take 2 ++ k.drop 3
       else
@@ -2903,18 +2907,29 @@ def hintCands (proposal : Option ConsensusVal) (l : List ConsensusVal) : List Co
     let e := ConsensusValSerial.encode pv
     l.filter fun w => !lexLt e (ConsensusValSerial.encode w)
 
-/-- Chunk thresholds for early candidate broadcast (`[n, 2n, 3n, 4n]` for `isLateHintNode` and
-`[n, 2n, 3n - 1, 4n - 2]` otherwise). -/
+/-- Chunk thresholds for early candidate broadcast (`[n, 2n, 3n, 4n + 1]` for the last participant
+`nid + 1 = n`, `[n, 2n, 3n, 4n]` for other `isLateHintNode` members, and `[n, 2n, 3n - 1, 4n - 2]`
+otherwise). -/
 def hintC1 (n : ℕ) : ℕ := n
 def hintC2 (_late : Bool) (n : ℕ) : ℕ := 2 * n
 def hintC3 (late : Bool) (n : ℕ) : ℕ := if late then 3 * n else 3 * n - 1
-def hintC4 (late : Bool) (n : ℕ) : ℕ := if late then hintChunks * n else hintChunks * n - 2
+def hintC4 (nid : ℕ) (late : Bool) (n : ℕ) : ℕ :=
+  if nid + 1 = n then hintChunks * n + 1
+  else if late then hintChunks * n
+  else hintChunks * n - 2
 
-/-- Broadcast early candidate values across staggered chunks (`[11, 19, 27]` with final cap
-`hintFinalCap` for `isLateHintNode nid 7`, and `[11, 18, 25]` uncapped otherwise).
-Returns `(hintOut, hintSeen, hintCount, hintFinalSent)` and the payloads to send. Emits
-unconditionally at `c2` (when `hintOut` is non-empty, giving a distinct `off > 0` second
-self-delivery) and at the final chunk `c4` (closing `hintFinalSent`). -/
+/-- Cap applied to the final early-hint chunk: `hintFinalCap - 1` (`5`) for the last participant
+(which emits at `4n + 1`), `hintFinalCap` (`6`) for other late-schedule nodes, and uncapped for
+early-schedule nodes. -/
+def hintFinalTake (nid n : ℕ) (fresh : List ConsensusVal) : List ConsensusVal :=
+  if nid + 1 = n then fresh.take (hintFinalCap - 1)
+  else if isLateHintNode nid n then fresh.take hintFinalCap
+  else fresh
+
+/-- Broadcast early candidate values across staggered chunks. Returns
+`(hintOut, hintSeen, hintCount, hintFinalSent)` and the payloads to send. Emits unconditionally at
+`c2` (when `hintOut` is non-empty, giving a distinct `off > 0` second self-delivery) and at the
+final chunk `c4` (closing `hintFinalSent`). -/
 def Fast.hintStep (nid : ℕ) (proposal : Option ConsensusVal) (votes : List ConsensusVal) (F : Fast) :
     (List ConsensusVal × ℕ × ℕ × Bool) × List ByteString :=
   let n := participants.length
@@ -2922,7 +2937,7 @@ def Fast.hintStep (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
   let c1 := hintC1 n
   let c2 := hintC2 lateNode n
   let c3 := hintC3 lateNode n
-  let c4 := hintC4 lateNode n
+  let c4 := hintC4 nid lateNode n
   let atChunk :=
     decide (votes.length = c1) || decide (votes.length = c2) ||
       decide (votes.length = c3) || decide (votes.length = c4)
@@ -2930,7 +2945,7 @@ def Fast.hintStep (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
       !F.hintFinalSent then
     let fresh := sortByHead16 (hintCands proposal (votes.take (votes.length - F.hintSeen)))
     if votes.length = c4 then
-      let emit := if lateNode then fresh.take hintFinalCap else fresh
+      let emit := hintFinalTake nid n fresh
       if !F.hintOut.isEmpty || !emit.isEmpty then
         ((F.hintOut ++ emit, votes.length, F.hintCount + 1, true),
           [encodeHint true F.hintOut.length emit])

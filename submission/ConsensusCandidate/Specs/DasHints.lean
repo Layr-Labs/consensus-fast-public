@@ -679,6 +679,15 @@ private theorem mem_sortByHead16_hints {l : List ConsensusVal} {z : ConsensusVal
     · exact List.mem_cons_self
     · exact List.mem_cons_of_mem a (ih hz)
 
+omit [ConsensusParticipant] [ConsensusCommittee] in
+private theorem hintFinalTake_subset (nid n : ℕ) (fresh : List ConsensusVal) :
+    hintFinalTake nid n fresh ⊆ fresh := by
+  unfold hintFinalTake
+  split_ifs
+  · exact List.take_subset _ _
+  · exact List.take_subset _ _
+  · exact List.Subset.refl _
+
 variable [ConsensusValSerial] in
 /-- A step of the early broadcast: nothing, or new candidate values among the valid votes, sent by a node
 that has not voted and has not yet emitted its final chunk. -/
@@ -692,46 +701,8 @@ theorem Fast.hintStep_spec (nid : ℕ) (proposal : Option ConsensusVal) (votes :
         (F.hintStep nid proposal votes).1.2.2.2 = isFinal ∧
         (F.hintStep nid proposal votes).2 = [encodeHint isFinal F.hintOut.length emit] := by
   unfold Fast.hintStep
-  cases hln : isLateHintNode nid participants.length <;>
-    simp only [hln, Bool.false_eq_true, ite_true, ite_false] <;>
-    split_ifs with h1 h2 h3 h4 h5
-  · have hv : F.vote = none := by
-      simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h1
-      exact h1.1.2
-    have hnf : F.hintFinalSent = false := by
-      simp only [Bool.and_eq_true, Bool.not_eq_true'] at h1
-      exact h1.2
-    refine .inr ⟨true, _, hv, hnf, ?_, ?_, rfl, rfl, rfl, rfl⟩
-    · exact fun x hx => List.take_subset _ _ (hintCands_subset _ _ (mem_sortByHead16_hints hx))
-    · intro hne
-      simp only [hne, List.isEmpty_nil, Bool.not_true, Bool.false_or, Bool.not_eq_true',
-        List.isEmpty_eq_false_iff] at h3
-      exact h3
-  · exact .inl ⟨rfl, rfl⟩
-  · have hv : F.vote = none := by
-      simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h1
-      exact h1.1.2
-    have hnf : F.hintFinalSent = false := by
-      simp only [Bool.and_eq_true, Bool.not_eq_true'] at h1
-      exact h1.2
-    refine .inr ⟨false, _, hv, hnf, ?_, ?_, rfl, rfl, rfl, rfl⟩
-    · exact fun x hx => List.take_subset _ _ (hintCands_subset _ _ (mem_sortByHead16_hints hx))
-    · intro hne
-      simp only [hne, List.isEmpty_nil, Bool.not_true, Bool.and_false] at h4
-      cases h4
-  · have hv : F.vote = none := by
-      simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h1
-      exact h1.1.2
-    have hnf : F.hintFinalSent = false := by
-      simp only [Bool.and_eq_true, Bool.not_eq_true'] at h1
-      exact h1.2
-    refine .inr ⟨false, _, hv, hnf, ?_, ?_, rfl, rfl, rfl, rfl⟩
-    · exact fun x hx => List.take_subset _ _ (hintCands_subset _ _ (mem_sortByHead16_hints hx))
-    · intro _
-      simp only [Bool.not_eq_true', List.isEmpty_eq_false_iff] at h5
-      exact h5
-  · exact .inl ⟨rfl, rfl⟩
-  · exact .inl ⟨rfl, rfl⟩
+  dsimp only
+  split_ifs with h1 h2 h3 h4 h5
   · have hv : F.vote = none := by
       simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h1
       exact h1.1.2
@@ -740,7 +711,7 @@ theorem Fast.hintStep_spec (nid : ℕ) (proposal : Option ConsensusVal) (votes :
       exact h1.2
     refine .inr ⟨true, _, hv, hnf, ?_, ?_, rfl, rfl, rfl, rfl⟩
     · intro x hx
-      exact List.take_subset _ _ (hintCands_subset _ _ (mem_sortByHead16_hints (List.take_subset _ _ hx)))
+      exact List.take_subset _ _ (hintCands_subset _ _ (mem_sortByHead16_hints (hintFinalTake_subset _ _ _ hx)))
     · intro hne
       simp only [hne, List.isEmpty_nil, Bool.not_true, Bool.false_or, Bool.not_eq_true',
         List.isEmpty_eq_false_iff] at h3
