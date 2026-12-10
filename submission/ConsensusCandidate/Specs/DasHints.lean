@@ -817,9 +817,7 @@ omit [ConsensusParticipant] [ConsensusCommittee] in
 theorem hintFinalTake_subset (nid n : ℕ) (fresh : List ConsensusVal) :
     hintFinalTake nid n fresh ⊆ fresh := by
   unfold hintFinalTake
-  split_ifs
-  · exact List.take_subset _ _
-  · exact List.Subset.refl _
+  exact List.take_subset _ _
 
 variable [ConsensusValSerial] in
 /-- A step of the early broadcast: nothing, or new candidate values among the valid votes, sent by a node

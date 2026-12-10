@@ -1335,17 +1335,17 @@ theorem decodeActivated_encodeActivated (r : ℕ) : decodeActivated (encodeActiv
   rw [List.append_nil] at this
   simp [decodeActivated, encodeActivated, this]
 
-/-- Convex piecewise-linear value-monotone padding length (`0..165` bytes) derived from the leading
-byte `b` of the encoded value: gentler slope `(b * 125) / 256` for `b < 170` keeps low/medium
+/-- Convex piecewise-linear value-monotone padding length (`0..254` bytes) derived from the leading
+byte `b` of the encoded value: gentler slope `(b * 125) / 256` for `b < 150` keeps low/medium
 values compact so `Fast.earlyVote` rejects Copy-B worlds at participant `1`, while steeper slope
-`83 + ((b - 170) * 83) / 86` for `170 ≤ b` widens high-value separation for `Fast.safeNo0Gate`
-and `Fast.earlyVote` while keeping input downlink completion before Chunk-1. -/
+`73 + ((b - 150) * 183) / 106` for `150 ≤ b` widens high-value separation against capped
+participants `{0, 1}` for `Fast.safeNo0Gate` and `Fast.earlyVote`. -/
 def inputPad (v : ConsensusVal) : ℕ :=
   match ConsensusValSerial.encode v with
   | b :: _ =>
     let x := b.toNat
-    if x < 170 then (x * 125) / 256
-    else 83 + ((x - 170) * 83) / 86
+    if x < 150 then (x * 125) / 256
+    else 73 + ((x - 150) * 183) / 106
   | [] => 0
 
 /-- Maximum input padding length for participant `0`, bounding participant `0`'s wire size at
@@ -1354,13 +1354,13 @@ first `n - 2` inputs before their own Chunk-1 self-delivery. -/
 def inputPadCap0 : ℕ := 15
 
 /-- Maximum input padding length for participant `1`, bounding participant `1`'s wire size at
-`inputBaseBytes + inputPadCap1` (`190 B`) so peers can certify participant `1`'s absence from the
+`inputBaseBytes + inputPadCap1` (`200 B`) so peers can certify participant `1`'s absence from the
 first `n - 2` inputs via exact arrival-order analysis while keeping low/medium values unclipped
 for `Fast.earlyVote`. -/
-def inputPadCap1 : ℕ := 52
+def inputPadCap1 : ℕ := 62
 
 /-- Maximum value of `inputPad` across all leading bytes `0..255`. -/
-def inputPadMax : ℕ := 165
+def inputPadMax : ℕ := 254
 
 /-- Per-sender value-monotone input padding length: participants `0` and `1` cap `inputPad v` at
 `inputPadCap0` and `inputPadCap1` respectively while retaining exact value-monotone slope on
@@ -1700,9 +1700,10 @@ def decodeRowValues (budget : ℕ) (bytes : ByteString) : Option (List Consensus
         else none
     else none
 
-/-- Prefix width (in bytes) carried by a compact prefix row (`RowPrefix`). 6 bytes (48 bits)
-gives `< 4e-12` collision probability across 32 valid votes and ensures `2 + 6 * k ≠ 64`. -/
-def prefWidth : ℕ := 6
+/-- Prefix width (in bytes) carried by a compact prefix row (`RowPrefix`). 4 bytes (32 bits)
+keeps `2 + 4 * k` strictly disjoint from 64- and 65-byte positive votes (`62 % 4 = 2 ≠ 0`) while
+saving 2 bytes per late prefix value on prefix rows. -/
+def prefWidth : ℕ := 4
 
 /-- Compact prefix of a consensus value (up to `prefWidth` leading bytes of its encoding). -/
 def valPrefix (v : ConsensusVal) : ByteString :=
@@ -3140,34 +3141,39 @@ def hintCands (proposal : Option ConsensusVal) (l : List ConsensusVal) : List Co
     let e := ConsensusValSerial.encode pv
     l.filter fun w => !lexLt e (ConsensusValSerial.encode w)
 
-/-- Staggered four-chunk thresholds `(c1, c2, c3, c4)` giving `[n, 2n-1, 3n-2, 4n-2]` (capped) to
-pre-nominating participant `1` and penultimate participant `n - 2` (which enters `rowFull` on
-`{n-3, n-2, n-1}` quorums), `[n, 2n-1, 3n-2, 4n-4]` (uncapped) to inner early participants
-`n/2 < nid < n - 2`, `[n, 2n, 3n, 4n]` to participant `0`, `[n, 2n, 3n, 4n-1]` to inner late
-participants `1 < nid ≤ n/2`, and `[n, 2n, 3n, 4n+1]` to the last participant `nid + 1 = n` when
-`4 ≤ n` (falling back to `[n, 2n, 3n, 4n]` for smaller committees). -/
-def hintC1 (n : ℕ) : ℕ := n
+/-- Per-node staggered early-candidate chunk thresholds `(c1, c2, c3, c4)`:
+- `c1`: `n + 1` for the highest two participants (`n ≤ nid + 2`, i.e. `{5, 6}` for `n = 7`) so
+  high-copy inputs with `inputPadMax = 254` finish downlink before Chunk-1 self-delivery, and `n`
+  for lower-ID participants (`{0..4}`) so peers begin draining hints immediately.
+- Inner early participants (`!isLateHintNode`, i.e. `{4}` for `n = 7`, which never take `rowFull`)
+  use a 3-chunk schedule `[n, 2n, 3n + 1]` (`c3 = c4 = 22`, capped at `hintFinalCap`) freeing one
+  full Hop-2 CPU slot (`40 us`) at every peer.
+- Remaining participants use 4-chunk capped schedules: `[n, 2n-1, 3n-2, 4n-2]` (`nid = 1`),
+  `[n+1, 2n-1, 3n-2, 4n-2]` (`nid = n - 2`), `[n, 2n, 3n, 4n]` (`nid = 0, n/2 - 1`),
+  `[n, 2n, 3n, 4n-1]` (`nid = n/2`), and `[n+1, 2n, 3n, 4n+1]` (`nid = n - 1`). -/
+def hintC1 (nid n : ℕ) : ℕ :=
+  if 4 ≤ n && decide (n ≤ nid + 2) then n + 1 else n
 def hintC2 (nid n : ℕ) : ℕ :=
-  if 4 ≤ n && (decide (nid = 1) || decide (nid + 2 = n) || !isLateHintNode nid n) then
-    2 * n - 1
-  else 2 * n
+  if 4 ≤ n && (decide (nid = 1) || decide (nid + 2 = n)) then 2 * n - 1 else 2 * n
 def hintC3 (nid n : ℕ) : ℕ :=
   if 4 ≤ n then
-    if decide (nid = 1) || decide (nid + 2 = n) || !isLateHintNode nid n then 3 * n - 2 else 3 * n
+    if decide (nid = 1) || decide (nid + 2 = n) then 3 * n - 2
+    else if !isLateHintNode nid n then 3 * n + 1
+    else 3 * n
   else 3 * n
 def hintC4 (nid n : ℕ) : ℕ :=
   if 4 ≤ n then
     if nid = 0 then hintChunks * n
     else if nid = 1 || nid + 2 = n then hintChunks * n - 2
-    else if !isLateHintNode nid n then hintChunks * n - 4
+    else if !isLateHintNode nid n then 3 * n + 1
     else if nid + 1 = n then hintChunks * n + 1
     else if nid + 1 = n / 2 then hintChunks * n
     else hintChunks * n - 1
   else hintChunks * n
 
-/-- Final-chunk slice emitted by `nid` (`hintFinalCap` for `isLateHintNode`, uncapped otherwise). -/
-def hintFinalTake (nid n : ℕ) (fresh : List ConsensusVal) : List ConsensusVal :=
-  if isLateHintNode nid n then fresh.take hintFinalCap else fresh
+/-- Final-chunk slice emitted by `nid` (capped at `hintFinalCap` values). -/
+def hintFinalTake (_nid _n : ℕ) (fresh : List ConsensusVal) : List ConsensusVal :=
+  fresh.take hintFinalCap
 
 /-- Broadcast early candidate values across staggered chunks. Returns
 `(hintOut, hintSeen, hintCount, hintFinalSent)` and the payloads to send. Emits unconditionally at
@@ -3176,7 +3182,7 @@ final chunk `c4` (closing `hintFinalSent`). -/
 def Fast.hintStep (nid : ℕ) (proposal : Option ConsensusVal) (votes : List ConsensusVal) (F : Fast) :
     (List ConsensusVal × ℕ × ℕ × Bool) × List ByteString :=
   let n := participants.length
-  let c1 := hintC1 n
+  let c1 := hintC1 nid n
   let c2 := hintC2 nid n
   let c3 := hintC3 nid n
   let c4 := hintC4 nid n
