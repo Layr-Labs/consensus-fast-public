@@ -572,7 +572,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
       · rw [hq] at he; simp [encodeInput] at he
       · rw [hq] at he; simp [encodePing] at he
       · rw [hq] at he; exact absurd he.symm (encodeVote_ne_253 (by decide) (by decide))
-      · rw [hq] at he; exact absurd he.symm encodeVoteOwnFor_ne_253
+      · rw [hq] at he; simp [encodeVoteOwn] at he
       · rw [hq] at he
         simp only [encodeCand, List.cons.injEq, true_and] at he
         exact ⟨v, hv, he⟩
@@ -624,7 +624,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
       · rw [hq] at he; simp [encodeInput] at he
       · rw [hq] at he; simp [encodePing] at he
       · rw [hq] at he; exact absurd he.symm (encodeVote_ne_253 (by decide) (by decide))
-      · rw [hq] at he; exact absurd he.symm encodeVoteOwnFor_ne_253
+      · rw [hq] at he; simp [encodeVoteOwn] at he
       · rw [hq] at he; simp [encodeCand] at he
       · rw [hq] at he
         cases o with
@@ -656,7 +656,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
       · rw [hq] at he; simp [encodeInput] at he
       · rw [hq] at he; simp [encodePing] at he
       · rw [hq] at he; exact absurd he.symm (encodeVote_ne_253 (by decide) (by decide))
-      · rw [hq] at he; exact absurd he.symm encodeVoteOwnFor_ne_253
+      · rw [hq] at he; simp [encodeVoteOwn] at he
       · rw [hq] at he; simp [encodeCand] at he
       · rw [hq] at he
         cases o with
@@ -879,8 +879,11 @@ theorem das_rowKeep_props (f : ℕ) [StandardConfig f] {S : List ℕ} (hq : IsQu
     unfold rowKeep
     dsimp only
     rw [das_fullRowSize_eq f]
-    split_ifs with hc
+    split_ifs with hc _
     · rw [List.length_dropLast]
+      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
+      omega
+    · rw [List.length_append, List.length_take, List.length_drop]
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
       omega
     · rw [List.length_drop]
@@ -911,11 +914,14 @@ theorem das_rowFull_weak_quorum (f : ℕ) [StandardConfig f] {S : List ℕ} (hq 
     unfold rowFull
     dsimp only
     rw [das_fullStateSize_eq f]
-    split_ifs with hc _
+    split_ifs with hc _ _
     · rw [List.length_append, List.length_take, List.length_drop]
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
       omega
     · rw [List.length_dropLast]
+      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
+      omega
+    · rw [List.length_append, List.length_take, List.length_drop]
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
       omega
     · rw [List.length_drop]
