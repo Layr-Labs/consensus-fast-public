@@ -2220,7 +2220,7 @@ theorem sendMid_bootstrap (n : ℕ) (st : (Net f).State) :
 are recorded. -/
 structure BootstrapNet (st : (Net f).State) : Prop where
   inputSent : ∀ n, (dnode f st n).fast.inSent = true → ∃ v,
-    (n, dasPayload (encodeInput v)) ∈ st.sent
+    (n, dasPayload (encodeInput n v)) ∈ st.sent
   pingSent : ∀ n, (dnode f st n).fast.pingSent = true → (n, dasPayload encodePing) ∈ st.sent
   hintCountZero : ∀ n, (dnode f st n).fast.hintCount = 0 ↔ (dnode f st n).fast.hintOut = []
   hint0Sent : ∀ n, 1 ≤ (dnode f st n).fast.hintCount → ∃ isFinal vals,
@@ -2233,7 +2233,7 @@ structure BootstrapNet (st : (Net f).State) : Prop where
         (n, dasPayload encodeVoteOwn) ∈ st.sent) ∨
       ∃ v, (dnode f st n).fast.vote = some (some v) ∧
         (dnode f st n).fast.voteTicks < voteResendDelay ∧ (dnode f st n).fast.rowResent = false
-  inputRecv : ∀ n src v, (n, (src, dasPayload (encodeInput v))) ∈ st.delivered →
+  inputRecv : ∀ n src v, (n, (src, dasPayload (encodeInput src v))) ∈ st.delivered →
     ∃ w, (src, w) ∈ (dnode f st n).fast.inMsgs
   pingRecv : ∀ n src, (n, (src, dasPayload encodePing)) ∈ st.delivered →
     src ∈ (dnode f st n).fast.pingMsgs

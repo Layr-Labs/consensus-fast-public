@@ -104,8 +104,8 @@ namespace Node
 omit [ConsensusCommittee] in
 /-- Handling an input ensures an input from its sender has been recorded. -/
 theorem handleMsg_input (s : Node) (src : ℕ) (v : ConsensusVal) :
-    ∃ w, (src, w) ∈ (s.handleMsg (src, encodeInput v)).fast.inMsgs := by
-  have h : decodeActivated (encodeInput v) = none := decodeActivated_input _
+    ∃ w, (src, w) ∈ (s.handleMsg (src, encodeInput src v)).fast.inMsgs := by
+  have h : decodeActivated (encodeInput src v) = none := decodeActivated_input _
   simp only [handleMsg, h, Fast.recv, encodeInput, ite_true, decodeInput_encodeInput]
   change ∃ w, (src, w) ∈ (s.fast.recvInput src v).inMsgs
   rw [Fast.recvInput_inMsgs]
@@ -136,7 +136,7 @@ theorem fastSend_inSent (nid : ℕ) (s : Node) (hp : s.advertisement ≠ none) :
 /-- An input flag that becomes true is justified by an emitted advertisement. -/
 theorem fastSend_input_new (nid : ℕ) (s : Node)
     (hnew : (s.fastSend nid).1.fast.inSent = true) (hold : s.fast.inSent = false) :
-    ∃ v, encodeInput v ∈ (s.fastSend nid).2 := by
+    ∃ v, encodeInput nid v ∈ (s.fastSend nid).2 := by
   have h' : (s.fixed nid).inSent = false := by
     unfold fixed
     rw [Fast.fix_fields]
@@ -148,7 +148,7 @@ theorem fastSend_input_new (nid : ℕ) (s : Node)
   | some v =>
     refine ⟨v, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
       (List.mem_append_right _ ?_)))⟩
-    change _ ∈ ((s.fixed nid).sendInput s.advertisement).2
+    change _ ∈ ((s.fixed nid).sendInput nid s.advertisement).2
     simp [Fast.sendInput, h', hp]
 
 /-- A cast vote remains present after a fast send. -/
