@@ -3837,7 +3837,7 @@ theorem _root_.Das.decodeRow_encodeRow {n : ℕ} {b : Row} (h : b.1.length ≤ n
         have hmod : ((127 + idx * 3 + rem).toUInt8.toNat - 127) % 3 = rem := by omega
         dsimp only
         unfold rowCombTail
-        by_cases hstub : (l.isEmpty && !inNats 0 S && inNats 6 S) = true
+        by_cases hstub : (l.isEmpty && inNats 6 S && (!inNats 0 S || !(inNats 4 S && inNats 5 S))) = true
         · rw [if_pos hstub]
           have hl : l = [] :=
             List.isEmpty_iff.mp ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp hstub).1).1
