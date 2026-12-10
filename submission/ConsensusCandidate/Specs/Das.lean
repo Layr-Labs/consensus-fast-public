@@ -2623,22 +2623,37 @@ def Fast.earlyVote (nid : ℕ) (c : List (ℕ × ConsensusVal)) (votes : List Co
             | none => false
   else false
 
+/-- Maximum wire byte size of an `encodeInput` datagram sent by participant `nid`. -/
+def inputWireMax (nid : ℕ) : ℕ :=
+  inputBaseBytes +
+    (if nid = 0 then inputPadCap0
+     else if nid = 1 then inputPadCap1
+     else if nid = 2 then inputPadCap2
+     else inputPadMax)
+
 /-- Check one copy-index assignment `kOf` against observed arrival order `peerPads` for multiple
-missing participants: if consistent with arrival order (including sender-ID tie-breaking), marks
-`found = true` and tightens each missing participant's implied lower bound on `inputPad`. -/
+missing participants: if consistent with arrival order (including sender-ID tie-breaking) and every
+missing participant can still be in flight within its `inputWireMax` bound, marks `found = true`
+and tightens each missing participant's implied lower bound on `inputPad`. -/
 def checkArrivalWorldMulti (peerPads : List (ℕ × ℕ)) (kOf : ℕ → ℕ)
     (acc : Bool × List (ℕ × Option ℕ)) : Bool × List (ℕ × Option ℕ) :=
   let obs := peerPads.map fun mp => (kOf mp.1 * (inputBaseBytes + mp.2), mp.1)
   if isMonoArrival obs then
     let last := obs.getD (obs.length - 1) (0, 0)
-    (true, acc.2.map fun mlb =>
+    let feas := acc.2.all fun mlb =>
       let miss := mlb.1
-      let km := kOf miss
-      let lb :=
-        if km = 0 then 0
-        else if miss < last.2 then (last.1 / km + 1) - inputBaseBytes
-        else ceilDiv last.1 km - inputBaseBytes
-      (miss, updateOptMin mlb.2 lb))
+      let mt := kOf miss * inputWireMax miss
+      if miss < last.2 then decide (last.1 < mt) else decide (last.1 ≤ mt)
+    if !feas then acc
+    else
+      (true, acc.2.map fun mlb =>
+        let miss := mlb.1
+        let km := kOf miss
+        let lb :=
+          if km = 0 then 0
+          else if miss < last.2 then (last.1 / km + 1) - inputBaseBytes
+          else ceilDiv last.1 km - inputBaseBytes
+        (miss, updateOptMin mlb.2 lb))
   else acc
 
 /-- Non-monotone multi-missing early positive vote gate for `3 ≤ c.length < n - 1` (`n = 7, f = 2`):
@@ -2724,14 +2739,6 @@ inputs are present, or the first hint chunk otherwise. -/
 def Fast.selfGate (nid cLen : ℕ) (F : Fast) : Bool :=
   if cLen + 1 == participants.length then inNats nid F.hint1Recv
   else inNats nid F.hint0Recv
-
-/-- Maximum wire byte size of an `encodeInput` datagram sent by participant `nid`. -/
-def inputWireMax (nid : ℕ) : ℕ :=
-  inputBaseBytes +
-    (if nid = 0 then inputPadCap0
-     else if nid = 1 then inputPadCap1
-     else if nid = 2 then inputPadCap2
-     else inputPadMax)
 
 /-- Check whether one copy-index assignment `kOf` is consistent with observed arrival order
 `peerWires` and still allows every missing participant in `missing` to arrive after the last
@@ -3324,8 +3331,10 @@ def Fast.hintStep (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
 announces the current minimum input `u` once (as a compact hint index when `u ∈ hintOut`, or a
 direct value payload otherwise), enabling a 0-byte (`71 B` wire) positive vote when `u` matches the
 final vote while keeping participant `0`'s `row_ack` at `71 B`. When `c.length = 3` and participant
-`0` is already recorded, defers by one step to `c.length = 4` if any unrecorded valid vote smaller
-than `u` lies in the same `inputPad` bucket as the highest-padded `2..6` peer recorded so far. -/
+`0` is already recorded, defers by one step to `c.length = 4` only when an unrecorded valid vote
+smaller than `u` can still arrive at or above `pLast` (computed with capped `inputPadFor`) and both
+`u` and every such candidate lie in `hintOut`, guaranteeing any deferred `c = 4` pre-nomination
+emits a compact `73 B` `encodePreNomHint` rather than a `136 B` `encodePreNomVal`. -/
 def Fast.preNomStep (nid : ℕ) (votes : List ConsensusVal) (F : Fast) :
     Option ConsensusVal × List ByteString :=
   if decide (nid = 1) && F.vote.isNone && F.preNomOut.isNone then
@@ -3334,20 +3343,14 @@ def Fast.preNomStep (nid : ℕ) (votes : List ConsensusVal) (F : Fast) :
       match minVal (c.map Prod.snd) with
       | some u =>
         let cVals := c.map Prod.snd
-        let pLast := ((c.filter fun m => m.1 != 0 && m.1 != 1).map fun m => inputPad m.2).foldl max 0
+        let pLast := ((c.filter fun m => m.1 != 0 && m.1 != 1).map fun m => inputPadFor m.1 m.2).foldl max 0
+        let candW := votes.filter fun w => !isValid cVals w &&
+          lexLt (ConsensusValSerial.encode w) (ConsensusValSerial.encode u) &&
+          decide (pLast ≤ inputPad w)
         let bs4Defer :=
-          inNats 0 (c.map Prod.fst) &&
-            !votes.all fun w => isValid cVals w ||
-              !lexLt (ConsensusValSerial.encode w) (ConsensusValSerial.encode u) ||
-              decide (inputPad w < pLast)
-        let sc4Defer :=
-          isValid F.hintOut u &&
-            votes.any (fun w => !isValid cVals w &&
-              lexLt (ConsensusValSerial.encode w) (ConsensusValSerial.encode u)) &&
-            votes.all fun w => isValid cVals w ||
-              !lexLt (ConsensusValSerial.encode w) (ConsensusValSerial.encode u) ||
-              isValid F.hintOut w
-        let ready := !(decide (c.length = 3) && (bs4Defer || sc4Defer))
+          inNats 0 (c.map Prod.fst) && !candW.isEmpty &&
+            isValid F.hintOut u && candW.all (fun w => isValid F.hintOut w)
+        let ready := !(decide (c.length = 3) && bs4Defer)
         if ready then
           let pkt :=
             match hintIndex u F.hintOut with
