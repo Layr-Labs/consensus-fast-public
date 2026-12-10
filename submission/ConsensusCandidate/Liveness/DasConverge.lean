@@ -1140,7 +1140,9 @@ theorem das_netInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : N
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, hr, he, hn'⟩ | ⟨v, -, he⟩ | he |
           ⟨o, -, he⟩ | ⟨v, -, -, he⟩ | ⟨v, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩ |
           ⟨S, v, L, -, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩ |
-          ⟨S'', late, -, -, hvH, he⟩ | ⟨pre, fresh, -, he⟩ | ⟨vK, kK, hvK, hkK, heK⟩
+          ⟨S'', late, -, -, hvH, he⟩ | ⟨pre, fresh, -, he⟩ | ⟨vK, kK, hvK, hkK, heK⟩ | hpn
+      rotate_right
+      · rw [hpn.decodeActivated] at hρ; cases hρ
       rotate_right
       · rw [heK, decodeActivated_encodeHintVote] at hρ; cases hρ
       · exact le_trans (ih.sent msg hm hh ρ hρ) (hact _)
@@ -1173,8 +1175,8 @@ theorem das_netInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : N
       · rcases he with he | ⟨-, he⟩
         · rw [he, decodeActivated_encodeAck] at hρ
           cases hρ
-        · rw [he] at hρ
-          simp [encodeRowAck, decodeActivated] at hρ
+        · rw [he, decodeActivated_encodeRowAckFor] at hρ
+          cases hρ
       · rw [he, decodeActivated_encodeHintRow] at hρ
         cases hρ
       · rw [he, decodeActivated_encodeHint] at hρ

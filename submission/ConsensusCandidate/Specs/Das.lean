@@ -364,6 +364,10 @@ structure Fast where
   rowResent : Bool
   /-- The number of sends since the node voted, up to `voteResendDelay`. -/
   voteTicks : ℕ
+  /-- Value pre-nominated early by participant `0`, enabling a 0-byte (`71 B` wire) positive vote. -/
+  preNomOut : Option ConsensusVal
+  /-- Pre-nominated values received from peers, as `(sender, value)`. -/
+  preNomMsgs : List (ℕ × ConsensusVal)
 
 /-- Local-step delay after the report gate before starting the fallback RBC/TRO rounds. -/
 def bootDelay : ℕ := 40
@@ -413,7 +417,7 @@ namespace Node
 
 /-- Port of `das_node_init_state`. -/
 def init : Node := ⟨[], none, ∅, ∅, ∅, ∅, 0, 0, [], false, ⟨[], false, false, [], none, [], [],
-  ⟨none, [], [], none, [], [], [], false⟩, ⟨none, [], none, [], none⟩, 0, [], 0, 0, false, [], [], [], [], [], false, 0⟩⟩
+  ⟨none, [], [], none, [], [], [], false⟩, ⟨none, [], none, [], none⟩, 0, [], 0, 0, false, [], [], [], [], [], false, 0, none, []⟩⟩
 
 /-- The decision of round `r`. -/
 def decision (s : Node) (r : ℕ) : Decision := (s.decisions.lookup r).getD .undecided
@@ -1331,12 +1335,12 @@ theorem decodeActivated_encodeActivated (r : ℕ) : decodeActivated (encodeActiv
   rw [List.append_nil] at this
   simp [decodeActivated, encodeActivated, this]
 
-/-- Value-monotone padding length (0..22 bytes) derived from the leading byte of the encoded value,
-ordering simultaneous equal-slot input transmissions by value while keeping `6 * (138 + 22) < 7 * 138`
-so adjacent uplink slots never overlap. -/
+/-- Value-monotone padding length (0..113 bytes) derived from the leading byte of the encoded value,
+ordering simultaneous equal-slot input transmissions by value while keeping 5-peer downlink
+completion before Chunk-1 under first-step (`t = 40 us`) input advertisement. -/
 def inputPad (v : ConsensusVal) : ℕ :=
   match ConsensusValSerial.encode v with
-  | b :: _ => (b.toNat * 76) / 256
+  | b :: _ => (b.toNat * 114) / 256
   | [] => 0
 
 /-- The payload carrying the sender's input, with a leading padding-length byte and zero padding. -/
@@ -1980,6 +1984,62 @@ def hintIndex (v : ConsensusVal) : List ConsensusVal → Option ℕ
 /-- The 0-byte payload acknowledging a commit for the sender's Hop-2 row quorum or voted value. -/
 def encodeRowAck : ByteString := []
 
+/-- Compact commit acknowledgment payload: `[254]` (`72 B` wire) for participant `0` (whose 0-byte
+`[]` payload is reserved for `encodeVotePreNom`), and `[]` (`71 B` wire) for all other senders. -/
+def encodeRowAckFor (nid : ℕ) : ByteString :=
+  if nid = 0 then [254] else []
+
+/-- Whether payload `p` from sender `src` is a compact row-ack (`[254]` from any sender, or `[]`
+from any sender other than participant `0`). -/
+def isRowAck (src : ℕ) (p : ByteString) : Bool :=
+  (p == [254]) || (decide (src ≠ 0) && p.isEmpty)
+
+/-- The 0-byte (`71 B` wire) positive vote payload sent by participant `0` when its vote equals its
+earlier pre-nominated value. -/
+def encodeVotePreNom : ByteString := []
+
+/-- Pre-nomination payload carrying value `v` directly (`254 :: encode v`, or `[253, 23]` when
+`encode v` is empty so `[254]` remains exclusively `RowAck`). -/
+def encodePreNomVal (v : ConsensusVal) : ByteString :=
+  match ConsensusValSerial.encode v with
+  | [] => [253, 23]
+  | b :: r => 254 :: b :: r
+
+/-- Parse a direct pre-nomination payload. -/
+def decodePreNomVal : ByteString → Option ConsensusVal
+  | [253, 23] => ConsensusValSerial.decode []
+  | 254 :: b :: r => ConsensusValSerial.decode (b :: r)
+  | _ => none
+
+/-- Pre-nomination payload referencing index `k` of the sender's early-candidate hint stream. -/
+def encodePreNomHint (k : ℕ) : ByteString := 255 :: encodeNat k
+
+/-- Parse a hint-indexed pre-nomination payload. -/
+def decodePreNomHint : ByteString → Option ℕ
+  | 255 :: q =>
+    match decodeNat q with
+    | some (k, []) => some k
+    | _ => none
+  | _ => none
+
+theorem decodePreNomVal_encodePreNomVal (v : ConsensusVal) :
+    decodePreNomVal (encodePreNomVal v) = some v := by
+  unfold encodePreNomVal
+  cases he : ConsensusValSerial.encode v with
+  | nil =>
+    simp only [decodePreNomVal]
+    rw [← he, ConsensusValSerial.decode_encode]
+  | cons b r =>
+    simp only [decodePreNomVal]
+    rw [← he, ConsensusValSerial.decode_encode]
+
+omit [ConsensusInputConfig] [ConsensusValSerial] in
+theorem decodePreNomHint_encodePreNomHint (k : ℕ) :
+    decodePreNomHint (encodePreNomHint k) = some k := by
+  have := decodeNat_encodeNat k []
+  rw [List.append_nil] at this
+  simp [decodePreNomHint, encodePreNomHint, this]
+
 /-- Record the commit acknowledgment of `src`, unless one is recorded already. -/
 def Group.recvAck (src : ℕ) (S : List ℕ) (G : Group) : Group :=
   if inNats src (G.ackMsgs.map Prod.fst) then G else { G with ackMsgs := G.ackMsgs ++ [(src, S)] }
@@ -2142,7 +2202,26 @@ def Fast.recvHintVote (src k : ℕ) (F : Fast) : Fast :=
   | some v => F.recvVote src (some v)
   | none => F
 
-/-- Handle early candidate values and the rows and votes that refer to them, among `n` nodes. -/
+/-- Record the first pre-nominated value of `src`, unless one is recorded already. -/
+def Fast.recvPreNom (src : ℕ) (v : ConsensusVal) (F : Fast) : Fast :=
+  if inNats src (F.preNomMsgs.map Prod.fst) then F
+  else { F with preNomMsgs := F.preNomMsgs ++ [(src, v)] }
+
+/-- Record the pre-nominated value of `src` referencing its early candidate at index `k`. -/
+def Fast.recvPreNomHint (src k : ℕ) (F : Fast) : Fast :=
+  match F.hintMsgs.findSome? fun e => if e.1 = src then e.2[k]? else none with
+  | some v => F.recvPreNom src v
+  | none => F
+
+/-- Record a 0-byte pre-nominated positive vote from `src` if `src`'s pre-nominated value is already
+recorded. If reordered before pre-nomination, dropped safely because the sender revotes in full. -/
+def Fast.recvVotePreNom (src : ℕ) (F : Fast) : Fast :=
+  match F.preNomMsgs.find? fun e => decide (e.1 = src) with
+  | some (_, v) => F.recvVote src (some v)
+  | none => F
+
+/-- Handle early candidate values, pre-nominations, and the rows and votes that refer to them,
+among `n` nodes. -/
 def Fast.recvHints (n src : ℕ) (p : ByteString) (F : Fast) : Fast :=
   match decodeHint p with
   | some h => F.recvHint src h.1 h.2.1 h.2.2
@@ -2152,12 +2231,18 @@ def Fast.recvHints (n src : ℕ) (p : ByteString) (F : Fast) : Fast :=
     | none =>
       match decodeHintVote p with
       | some k => F.recvHintVote src k
-      | none => F
+      | none =>
+        match decodePreNomVal p with
+        | some v => F.recvPreNom src v
+        | none =>
+          match decodePreNomHint p with
+          | some k => F.recvPreNomHint src k
+          | none => F
 
 /-- Handle the messages of the fast choice, among `n` nodes. -/
 def Fast.recv (n src : ℕ) (p : ByteString) (F : Fast) : Fast :=
   match p with
-  | [] => { F with grp := F.grp.recvRowAck src }
+  | [] => if src = 0 then F.recvVotePreNom src else { F with grp := F.grp.recvRowAck src }
   | b :: q =>
     if b = 253 then
       match q with
@@ -2199,7 +2284,9 @@ def Fast.recv (n src : ℕ) (p : ByteString) (F : Fast) : Fast :=
               | none =>
                 match decodeAck n (b :: q) with
                 | some S => { F with grp := F.grp.recvAck src S }
-                | none => F.recvHints n src (b :: q)
+                | none =>
+                  if b = 254 && q.isEmpty then { F with grp := F.grp.recvRowAck src }
+                  else F.recvHints n src (b :: q)
 
 /-- `a` is before `b` in the order of the encodings. -/
 def lexLt : ByteString → ByteString → Bool
@@ -2493,6 +2580,12 @@ def validatedMinimumAdvertised (c : List (ℕ × ConsensusVal)) (votes : List Co
     | some v => isValid (c.map Prod.snd) v
     | none => false
 
+/-- Self-delivery hint gate for row casting: wait for the second hint chunk when `n - 1` valid
+inputs are present, or the first hint chunk otherwise. -/
+def Fast.selfGate (nid cLen : ℕ) (F : Fast) : Bool :=
+  if cLen + 1 == participants.length then inNats nid F.hint1Recv
+  else inNats nid F.hint0Recv
+
 /-- Cast the vote: for the smallest input once the inputs of all participants are there and valid
 (or an order-certified early-vote set is known, or the local validated minimum is already advertised);
 a row if the node has the valid inputs of a quorum and either its ping or early-candidate self-delivery
@@ -2510,17 +2603,23 @@ def Fast.castVote (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
         validatedMinimumAdvertised c votes then
       match minVal (c.map Prod.snd) with
       | some v =>
+        let preNomMatch :=
+          decide (nid = 0) && !F.rowResent && decide (F.voteTicks = 0) &&
+            match F.preNomOut with
+            | some u => bytesEqual (ConsensusValSerial.encode u) (ConsensusValSerial.encode v)
+            | none => false
         let ownMatch :=
           match proposal with
           | some pv => bytesEqual (ConsensusValSerial.encode pv) (ConsensusValSerial.encode v)
           | none => false
-        if ownMatch then ({ F with vote := some (some v) }, [encodeVoteOwn])
+        if preNomMatch then ({ F with vote := some (some v) }, [encodeVotePreNom])
+        else if ownMatch then ({ F with vote := some (some v) }, [encodeVoteOwn])
         else ({ F with vote := some (some v) }, [F.voteMsg v])
       | none => ({ F with vote := some none }, [encodeVote none])
     else
       let S := c.map Prod.fst
       let rowGate :=
-        inNats nid F.pingMsgs || inNats nid F.hint0Recv ||
+        inNats nid F.pingMsgs || F.selfGate nid c.length ||
           decide (participants.length ≤ F.inMsgs.length) ||
           F.inMsgs.any fun m => !isValid votes m.2
       if F.ready votes && rowGate then
@@ -2661,10 +2760,11 @@ def Fast.fix (nid : ℕ) (tro : Bool) (F : Fast) : Fast × List ByteString :=
     match F.commit nid with
     | some b =>
       if !tro && !F.grp.stateSent then
+        let rowAck := encodeRowAckFor nid
         let msg :=
           match F.grp.row with
-          | some r => if decide (r.1 = b.1) then encodeRowAck else encodeAck b.1
-          | none => if hasVotedFor b.2 F.vote then encodeRowAck else encodeAck b.1
+          | some r => if decide (r.1 = b.1) then rowAck else encodeAck b.1
+          | none => if hasVotedFor b.2 F.vote then rowAck else encodeAck b.1
         ({ F with grp := { F.grp with state := some (some b), stateSent := false } }, [msg])
       else
         ({ F with grp := { F.grp with state := some (some b), stateSent := true } }, [encodeState (some b)])
@@ -2809,11 +2909,15 @@ def Fast.sendInput (proposal : Option ConsensusVal) (F : Fast) : Fast × List By
   | _, _ => (F, [])
 
 /-- Advertise the application proposal once locally validated. A multi-member committee may begin
-with the oldest locally validated value while the application proposal is awaiting validation. -/
+with the oldest locally validated value immediately on first-step validation (`t = 40 us`) even
+before `IN_PROPOSE` arrives, gaining `+40 us` of Hop-1 input headroom. -/
 def Node.advertisement (s : Node) : Option ConsensusVal :=
-  s.proposal.bind fun v =>
+  match s.proposal with
+  | some v =>
     if v ∈ s.validVotes then some v
     else if 1 < participants.length then s.validVotes.getLast? else none
+  | none =>
+    if 1 < participants.length then s.validVotes.getLast? else none
 
 /-- A wire input was locally validated, and only a multi-member committee permits an advertisement
 different from the application proposal. -/
@@ -2825,8 +2929,12 @@ theorem Node.advertisement_origin {s : Node} {v : ConsensusVal}
     (h : s.advertisement = some v) : s.AdvertisementOrigin v := by
   unfold Node.advertisement at h
   rcases hp : s.proposal with _ | p
-  · simp [hp] at h
-  · simp only [hp, Option.bind_some] at h
+  · simp only [hp] at h
+    by_cases hm : 1 < participants.length
+    · rw [if_pos hm] at h
+      exact ⟨List.mem_of_getLast? h, .inr ⟨hm, h⟩⟩
+    · simp [hm] at h
+  · simp only [hp] at h
     by_cases hv : p ∈ s.validVotes
     · rw [if_pos hv] at h
       have hvalue := Option.some.inj h
@@ -2890,9 +2998,9 @@ def Fast.sendPing (votes : List ConsensusVal) (F : Fast) : Fast × List ByteStri
 (emitted at multiples of `participants.length` up to `hintChunks * participants.length`). -/
 def hintChunks : ℕ := 4
 
-/-- Maximum number of values emitted in the final early candidate chunk (`vl = 4 * n`) by
-late-schedule nodes (`isLateHintNode`), balancing late-row coverage against Hop-2 CPU headroom. -/
-def hintFinalCap : ℕ := 6
+/-- Maximum number of values emitted in the final early candidate chunk by capped nodes
+(`isLateHintNode`), balancing late-row coverage against Hop-2 CPU headroom. -/
+def hintFinalCap : ℕ := 5
 
 /-- The valid votes of `l` that are not larger than the advertisement: the candidates for the
 smallest commonly validated value. -/
@@ -2903,26 +3011,39 @@ def hintCands (proposal : Option ConsensusVal) (l : List ConsensusVal) : List Co
     let e := ConsensusValSerial.encode pv
     l.filter fun w => !lexLt e (ConsensusValSerial.encode w)
 
-/-- Chunk thresholds for early candidate broadcast (`[n, 2n, 3n, 4n]` for `isLateHintNode` and
-`[n, 2n, 3n - 1, 4n - 2]` otherwise). -/
+/-- Staggered four-chunk thresholds `(c1, c2, c3, c4)` giving early schedule `[n, 2n-1, 3n-2, 4n-3]`
+to participant `0` and middle participants `n/2 < nid < n - 1`, `[n, 2n, 3n, 4n-1]` to inner late
+participants `0 < nid ≤ n/2`, and `[n, 2n, 3n, 4n+1]` to the last participant `nid + 1 = n` when
+`4 ≤ n` (falling back to `[n, 2n, 3n, 4n]` for smaller committees). -/
 def hintC1 (n : ℕ) : ℕ := n
-def hintC2 (_late : Bool) (n : ℕ) : ℕ := 2 * n
-def hintC3 (late : Bool) (n : ℕ) : ℕ := if late then 3 * n else 3 * n - 1
-def hintC4 (late : Bool) (n : ℕ) : ℕ := if late then hintChunks * n else hintChunks * n - 2
+def hintC2 (nid n : ℕ) : ℕ :=
+  if 4 ≤ n && (decide (nid = 0) || !isLateHintNode nid n) then 2 * n - 1 else 2 * n
+def hintC3 (nid n : ℕ) : ℕ :=
+  if 4 ≤ n then
+    if decide (nid = 0) || !isLateHintNode nid n then 3 * n - 2 else 3 * n
+  else 3 * n
+def hintC4 (nid n : ℕ) : ℕ :=
+  if 4 ≤ n then
+    if decide (nid = 0) || !isLateHintNode nid n then hintChunks * n - 3
+    else if nid + 1 = n then hintChunks * n + 1
+    else hintChunks * n - 1
+  else hintChunks * n
 
-/-- Broadcast early candidate values across staggered chunks (`[11, 19, 27]` with final cap
-`hintFinalCap` for `isLateHintNode nid 7`, and `[11, 18, 25]` uncapped otherwise).
-Returns `(hintOut, hintSeen, hintCount, hintFinalSent)` and the payloads to send. Emits
-unconditionally at `c2` (when `hintOut` is non-empty, giving a distinct `off > 0` second
-self-delivery) and at the final chunk `c4` (closing `hintFinalSent`). -/
+/-- Final-chunk slice emitted by `nid` (`hintFinalCap` for `isLateHintNode`, uncapped otherwise). -/
+def hintFinalTake (nid n : ℕ) (fresh : List ConsensusVal) : List ConsensusVal :=
+  if isLateHintNode nid n then fresh.take hintFinalCap else fresh
+
+/-- Broadcast early candidate values across staggered chunks. Returns
+`(hintOut, hintSeen, hintCount, hintFinalSent)` and the payloads to send. Emits unconditionally at
+`c2` (when `hintOut` is non-empty, giving a distinct `off > 0` second self-delivery) and at the
+final chunk `c4` (closing `hintFinalSent`). -/
 def Fast.hintStep (nid : ℕ) (proposal : Option ConsensusVal) (votes : List ConsensusVal) (F : Fast) :
     (List ConsensusVal × ℕ × ℕ × Bool) × List ByteString :=
   let n := participants.length
-  let lateNode := isLateHintNode nid n
   let c1 := hintC1 n
-  let c2 := hintC2 lateNode n
-  let c3 := hintC3 lateNode n
-  let c4 := hintC4 lateNode n
+  let c2 := hintC2 nid n
+  let c3 := hintC3 nid n
+  let c4 := hintC4 nid n
   let atChunk :=
     decide (votes.length = c1) || decide (votes.length = c2) ||
       decide (votes.length = c3) || decide (votes.length = c4)
@@ -2930,7 +3051,7 @@ def Fast.hintStep (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
       !F.hintFinalSent then
     let fresh := sortByHead16 (hintCands proposal (votes.take (votes.length - F.hintSeen)))
     if votes.length = c4 then
-      let emit := if lateNode then fresh.take hintFinalCap else fresh
+      let emit := hintFinalTake nid n fresh
       if !F.hintOut.isEmpty || !emit.isEmpty then
         ((F.hintOut ++ emit, votes.length, F.hintCount + 1, true),
           [encodeHint true F.hintOut.length emit])
@@ -2943,6 +3064,26 @@ def Fast.hintStep (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
         [encodeHint false F.hintOut.length fresh])
     else ((F.hintOut, F.hintSeen, F.hintCount, F.hintFinalSent), [])
   else ((F.hintOut, F.hintSeen, F.hintCount, F.hintFinalSent), [])
+
+/-- Early pre-nomination by participant `0` once 3 valid inputs are recorded (before casting a vote):
+announces the current minimum input `u` once (as a compact hint index when `u ∈ hintOut`, or a
+direct value payload otherwise), enabling a 0-byte (`71 B` wire) positive vote when `u` matches the
+final vote. -/
+def Fast.preNomStep (nid : ℕ) (votes : List ConsensusVal) (F : Fast) :
+    Option ConsensusVal × List ByteString :=
+  if decide (nid = 0) && F.vote.isNone && F.preNomOut.isNone then
+    let c := F.validInputs votes
+    if decide (3 ≤ c.length) then
+      match minVal (c.map Prod.snd) with
+      | some u =>
+        let pkt :=
+          match hintIndex u F.hintOut with
+          | some k => encodePreNomHint k
+          | none => encodePreNomVal u
+        (some u, [pkt])
+      | none => (F.preNomOut, [])
+    else (F.preNomOut, [])
+  else (F.preNomOut, [])
 
 /-- The value that the node takes from the TRO output of round `0`: the value it has voted for, if there
 is one. -/
@@ -3002,14 +3143,15 @@ def Node.fastSend (nid : ℕ) (s : Node) : Node × List ByteString :=
   let boot := p3.1.vote.isSome && isQuorumB (p3.1.voters fun _ => true)
   let ticks := if boot && decide (p3.1.bootTicks < bootDelay) then p3.1.bootTicks + 1 else p3.1.bootTicks
   let ph := p3.1.hintStep nid s.advertisement s.validVotes
+  let ppn := p3.1.preNomStep nid s.validVotes
   let pr := if tro && !s.fast.rowResent then p3.1.resend else []
   let resent := s.fast.rowResent || tro
   let pv := if (tro && !s.fast.rowResent) ||
       (s.fast.vote.isSome && decide (s.fast.voteTicks + 1 = voteResendDelay)) then p3.1.revote else []
   let vt := if s.fast.vote.isSome && decide (s.fast.voteTicks < voteResendDelay) then s.fast.voteTicks + 1
     else s.fast.voteTicks
-  ({ s with fast := { p3.1 with lock := p4.1, bootTicks := ticks, hintOut := ph.1.1, hintSeen := ph.1.2.1, hintCount := ph.1.2.2.1, hintFinalSent := ph.1.2.2.2, rowResent := resent, voteTicks := vt } },
-    p0.2 ++ p1.2 ++ p2.2 ++ p3.2 ++ (lockPackets ++ (ph.2 ++ (pr ++ pv))))
+  ({ s with fast := { p3.1 with lock := p4.1, bootTicks := ticks, hintOut := ph.1.1, hintSeen := ph.1.2.1, hintCount := ph.1.2.2.1, hintFinalSent := ph.1.2.2.2, rowResent := resent, voteTicks := vt, preNomOut := ppn.1 } },
+    p0.2 ++ p1.2 ++ p2.2 ++ p3.2 ++ (lockPackets ++ (ph.2 ++ (ppn.2 ++ (pr ++ pv)))))
 
 /-- Service the activated rounds once the node has voted, has the votes of a quorum, and has waited
 `bootDelay` send steps so the fast path can finish without contention. -/
