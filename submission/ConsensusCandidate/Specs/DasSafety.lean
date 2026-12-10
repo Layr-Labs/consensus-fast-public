@@ -1475,19 +1475,7 @@ variable [ConsensusValSerial] in
 theorem _root_.Das.Fast.mem_sendPing {votes : List ConsensusVal} {F : Fast} {p : ByteString}
     (h : p ∈ (F.sendPing votes).2) : p = encodePing := by
   unfold Fast.sendPing at h
-  split_ifs at h
-  · exact List.mem_singleton.1 h
-  · simp at h
-
-variable [ConsensusValSerial] in
-/-- A new ping is sent. -/
-theorem _root_.Das.Fast.sendPing_new {votes : List ConsensusVal} {F : Fast}
-    (h : (F.sendPing votes).1.pingSent = true) :
-    F.pingSent = true ∨ encodePing ∈ (F.sendPing votes).2 := by
-  unfold Fast.sendPing at h ⊢
-  split_ifs at h ⊢
-  · exact .inr (List.mem_singleton_self _)
-  · exact .inl h
+  split_ifs at h <;> simp at h
 
 variable [ConsensusValSerial] in
 theorem _root_.Das.Fast.sendPing_mono {votes : List ConsensusVal} {F : Fast}
@@ -1498,22 +1486,9 @@ theorem _root_.Das.Fast.sendPing_mono {votes : List ConsensusVal} {F : Fast}
   · exact h
 
 variable [ConsensusValSerial] in
-/-- A node with the valid inputs of a quorum has either voted, broadcast two early candidate chunks,
-or sent its ping after a send. -/
 theorem _root_.Das.Fast.sendPing_ready {votes : List ConsensusVal} {F : Fast}
-    (h : F.ready votes = true) :
-    F.vote ≠ none ∨ 2 ≤ F.hintCount ∨ (F.sendPing votes).1.pingSent = true := by
-  unfold Fast.sendPing
-  split_ifs with hc
-  · exact .inr (.inr rfl)
-  · by_cases hv : F.vote = none
-    · by_cases hh : F.hintCount < 2
-      · right; right
-        have h1 : F.vote.isNone = true := Option.isNone_iff_eq_none.2 hv
-        have h2 : decide (F.hintCount < 2) = true := decide_eq_true hh
-        simpa [h, h1, h2] using hc
-      · exact .inr (.inl (Nat.le_of_not_lt hh))
-    · exact .inl hv
+    (h : F.ready votes = true) : (F.sendPing votes).1.pingSent = true := by
+  cases hp : F.pingSent <;> simp [Fast.sendPing, hp, h]
 
 variable [ConsensusValSerial] in
 theorem _root_.Das.Fast.castVote_fields (nid : ℕ) (proposal : Option ConsensusVal)
@@ -1852,11 +1827,10 @@ theorem _root_.Das.Fast.castVote_vote_new {nid : ℕ} {proposal : Option Consens
     · exact .inl h
 
 variable [ConsensusValSerial] in
-/-- A node votes or casts a row once it has the valid inputs of a quorum and its ping or both early
-candidate self-deliveries have come back. -/
+/-- A ready node casts a report after its bounded local observation window. -/
 theorem _root_.Das.Fast.castVote_ready {nid : ℕ} {proposal : Option ConsensusVal}
     {votes : List ConsensusVal} {tro : Bool} {F : Fast}
-    (hr : F.ready votes = true) (hp : nid ∈ F.pingMsgs ∨ (nid ∈ F.hint0Recv ∧ nid ∈ F.hint1Recv)) :
+    (hr : F.ready votes = true) (hp : rowWait ≤ F.bootTicks) :
     (F.castVote nid proposal votes tro).1.vote ≠ none := by
   unfold Fast.castVote
   split
@@ -1872,10 +1846,7 @@ theorem _root_.Das.Fast.castVote_ready {nid : ℕ} {proposal : Option ConsensusV
     · split
       · split_ifs <;> simp [Fast.castRow_vote]
       · simp
-    · rcases hp with hp | ⟨h0, h1'⟩
-      · simp [hr, (inNats_iff _ _).2 hp] at h3
-      · unfold Fast.selfGate at h3
-        split_ifs at h3 <;> simp [hr, (inNats_iff _ _).2 h0, (inNats_iff _ _).2 h1'] at h3
+    · simp [hr, hp] at h3
 
 variable [ConsensusValSerial] in
 /-- Handling a message changes the state of the lock only by `Lock.recv`. -/
@@ -5707,15 +5678,6 @@ theorem fastSend_pingSent_mono {nid : ℕ} {s : Node} (h : s.fast.pingSent = tru
   exact Fast.sendPing_mono ((preSend_ping nid s).1.trans h)
 
 variable [ConsensusValSerial] in
-/-- A new ping is sent. -/
-theorem fastSend_ping_new {nid : ℕ} {s : Node} (h : (s.fastSend nid).1.fast.pingSent = true) :
-    s.fast.pingSent = true ∨ encodePing ∈ (s.fastSend nid).2 := by
-  rw [(fastSend_sent nid s).2] at h
-  rcases Fast.sendPing_new h with h | h
-  · exact .inl ((preSend_ping nid s).1.symm.trans h)
-  · exact .inr (List.mem_append_left _ (List.mem_append_right _ h))
-
-variable [ConsensusValSerial] in
 /-- The lock after a send. -/
 theorem fastSend_lock (nid : ℕ) (s : Node) :
     (s.fastSend nid).1.fast.lock = (s.fast.lock.send (s.fastSend nid).1.candInput
@@ -5815,20 +5777,19 @@ theorem fastSend_vote_tro {nid : ℕ} {s : Node} (h : (s.troOutputs.lookup 0).is
     exact Fast.fix_tro.2
 
 variable [ConsensusValSerial] in
-/-- A node votes or casts a row once it has the valid inputs of a quorum and its ping or both early
-candidate self-deliveries have come back. -/
+/-- Local readiness and elapsed observation opportunities suffice to cast a report. -/
 theorem fastSend_vote_ready {nid : ℕ} {s : Node} (hr : s.fast.ready s.validVotes = true)
-    (hp : nid ∈ s.fast.pingMsgs ∨ (nid ∈ s.fast.hint0Recv ∧ nid ∈ s.fast.hint1Recv)) :
-    (s.fastSend nid).1.fast.vote ≠ none := by
+    (hp : rowWait ≤ s.fast.bootTicks) : (s.fastSend nid).1.fast.vote ≠ none := by
   rw [(fastSend_fast nid s).2.2.2.1]
   refine Fast.castVote_ready ?_ ?_
   · unfold Fast.ready at hr ⊢
     rw [(preCast_fields nid s).2.1]
     exact hr
-  · rcases hp with hp | ⟨h0, h1⟩
-    · exact .inl (by rw [(preCast_fields nid s).2.2.2.1]; exact hp)
-    · exact .inr ⟨by rw [(preCast_hint nid s).2.2.2.2.2.2.1]; exact h0,
-        by rw [(preCast_hint nid s).2.2.2.2.2.2.2.1]; exact h1⟩
+  · unfold preCast
+    rw [Fast.sendInput_fields]
+    dsimp only
+    rw [fixed, Fast.fix_fields]
+    exact hp
 
 omit [ConsensusCommittee] in
 theorem _root_.Das.Fast.mem_backers [ConsensusValSerial] {F : Fast} {v : ConsensusVal} {j : ℕ} :
@@ -5962,28 +5923,12 @@ theorem fastSend_hintOut (nid : ℕ) (s : Node) :
 
 variable [ConsensusValSerial] in
 theorem fastSend_ping_ready {nid : ℕ} {s : Node} (h : s.fast.ready s.validVotes = true) :
-    (s.fastSend nid).1.fast.vote ≠ none ∨ 2 ≤ (s.fastSend nid).1.fast.hintCount ∨
-      (s.fastSend nid).1.fast.pingSent = true := by
-  have h1 : (((s.preCast nid).castVote nid s.ownReference s.validVotes
-      (s.troOutputs.lookup 0).isSome).1.ready s.validVotes) = true := by
-    unfold Fast.ready at h ⊢
-    rw [(preSend_ping nid s).2]
-    exact h
-  rcases Fast.sendPing_ready h1 with hv | hh | hp
-  · left
-    rw [(fastSend_fast nid s).2.2.2.1]
-    exact hv
-  · right; left
-    obtain ⟨-, -, -, -, -, hle⟩ := fastSend_hintOut nid s
-    have hpre : (((s.preCast nid).castVote nid s.ownReference s.validVotes
-        (s.troOutputs.lookup 0).isSome).1).hintCount = s.fast.hintCount := by
-      rw [Fast.castVote_fields]
-      exact (preCast_hint nid s).2.2.1
-    rw [hpre] at hh
-    omega
-  · right; right
-    rw [(fastSend_sent nid s).2]
-    exact hp
+    (s.fastSend nid).1.fast.pingSent = true := by
+  rw [(fastSend_sent nid s).2]
+  apply Fast.sendPing_ready
+  unfold Fast.ready at h ⊢
+  rw [(preSend_ping nid s).2]
+  exact h
 
 variable [ConsensusValSerial] in
 /-- When `hintCount` increases from `0` (with empty `hintOut`), an offset-`0` hint is emitted and

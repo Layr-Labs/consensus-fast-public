@@ -445,8 +445,9 @@ private theorem beforeLock_bootTicks (nid : ℕ) (s : Node) :
 
 theorem fastSend_bootTicks (nid : ℕ) (s : Node) :
     (s.fastSend nid).1.fast.bootTicks =
-      if ((s.fastSend nid).1.fast.vote.isSome &&
-          isQuorumB ((s.fastSend nid).1.fast.voters fun _ => true)) &&
+      if (((s.fastSend nid).1.fast.vote.isSome &&
+          isQuorumB ((s.fastSend nid).1.fast.voters fun _ => true)) ||
+          ((s.fastSend nid).1.fast.pingSent && decide (s.fast.bootTicks < rowWait))) &&
           decide (s.fast.bootTicks < bootDelay) then
         s.fast.bootTicks + 1
       else s.fast.bootTicks := by
@@ -470,11 +471,22 @@ theorem fastSend_bootTicks_step (nid : ℕ) (s : Node) (h : s.fast.ReportGate) :
   have hboot : ((s.fastSend nid).1.fast.vote.isSome &&
       isQuorumB ((s.fastSend nid).1.fast.voters fun _ => true)) = true := by
     simp [Option.isSome_iff_ne_none, isQuorumB_eq, hG.1, hG.2]
-  rw [hboot, Bool.true_and]
+  rw [hboot, Bool.true_or, Bool.true_and]
   split_ifs with hlt
   · have := of_decide_eq_true hlt
     omega
   · have : ¬ s.fast.bootTicks < bootDelay := fun hc => hlt (decide_eq_true hc)
+    omega
+
+theorem fastSend_observe_step (nid : ℕ) (s : Node) (h : s.fast.ready s.validVotes = true) :
+    min (s.fast.bootTicks + 1) rowWait ≤ (s.fastSend nid).1.fast.bootTicks := by
+  have hcap : rowWait ≤ bootDelay := Nat.min_le_left _ _
+  by_cases ht : s.fast.bootTicks < rowWait
+  · have ht' : s.fast.bootTicks < bootDelay := lt_of_lt_of_le ht hcap
+    have ha := Node.fastSend_ping_ready (nid := nid) h
+    rw [fastSend_bootTicks]
+    simpa [ha, ht, ht'] using Nat.min_le_left (s.fast.bootTicks + 1) rowWait
+  · have hm := fastSend_bootTicks_mono nid s
     omega
 
 theorem fastSend_voteTicks (nid : ℕ) (s : Node) :

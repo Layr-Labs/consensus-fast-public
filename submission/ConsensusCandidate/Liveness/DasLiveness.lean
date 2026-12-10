@@ -2216,12 +2216,10 @@ theorem sendMid_bootstrap (n : ℕ) (st : (Net f).State) :
   have h := sameCore_sendMid f n st
   exact ⟨h.fast.symm, h.proposal.symm, h.validVotes.symm⟩
 
-/-- The input, the ping, initial hints, and the vote of a node have been sent, and delivered ones
-are recorded. -/
+/-- The input, initial hints, and the vote of a node have been sent, and delivered messages are recorded. -/
 structure BootstrapNet (st : (Net f).State) : Prop where
   inputSent : ∀ n, (dnode f st n).fast.inSent = true → ∃ v,
     (n, dasPayload (encodeInput n v)) ∈ st.sent
-  pingSent : ∀ n, (dnode f st n).fast.pingSent = true → (n, dasPayload encodePing) ∈ st.sent
   hintCountZero : ∀ n, (dnode f st n).fast.hintCount = 0 ↔ (dnode f st n).fast.hintOut = []
   hint0Sent : ∀ n, 1 ≤ (dnode f st n).fast.hintCount → ∃ isFinal vals,
     (n, dasPayload (encodeHint isFinal 0 vals)) ∈ st.sent
@@ -2255,11 +2253,9 @@ theorem bootstrapNet_of_valid {st : (Net f).State} (hv : (Net f).sem.ValidState 
     BootstrapNet st := by
   induction hv with
   | init =>
-    refine ⟨fun n h => ?_, fun n h => ?_, fun n => ?_, fun n h => ?_, fun n h => ?_,
+    refine ⟨fun n h => ?_, fun n => ?_, fun n h => ?_, fun n h => ?_,
       fun n h => ?_, fun n src v h => ?_, fun n src h => ?_, fun n src isF vals h => ?_,
       fun n src isF off vals _ h => ?_, fun n src p hp h => ?_, fun n src h => ?_⟩
-    · change false = true at h
-      cases h
     · change false = true at h
       cases h
     · constructor <;> intro _ <;> rfl
@@ -2316,7 +2312,7 @@ theorem bootstrapNet_of_valid {st : (Net f).State} (hv : (Net f).sem.ValidState 
           exact .inr (dnode_doDeliver_das f _ _ _ _)
         · exact .inl hd
       · exact .inl hd
-    refine ⟨fun n h => ?_, fun n h => ?_, fun n => ?_, fun n h => ?_, fun n h => ?_,
+    refine ⟨fun n h => ?_, fun n => ?_, fun n h => ?_, fun n h => ?_,
       fun n h => ?_, fun n src v hd => ?_, fun n src hd => ?_, fun n src isF vals hd => ?_,
       fun n src isF off vals hoff hd => ?_, fun n src p hp hd => ?_, fun n src hd => ?_⟩
     · by_cases hb : (dnode f st n).fast.inSent = true
@@ -2329,14 +2325,6 @@ theorem bootstrapNet_of_valid {st : (Net f).State} (hv : (Net f).sem.ValidState 
           obtain ⟨v, hm⟩ := Node.fastSend_input_new n (sendMid f n st).activate.1 h
             (by rw [hB.1]; exact Bool.eq_false_iff.2 hb)
           exact ⟨v, MvaImpl.mem_sent_doSend (send_dasPayload f n _ hm)⟩
-    · by_cases hb : (dnode f st n).fast.pingSent = true
-      · exact hsent (ih.pingSent n hb)
-      · rcases step_bootstrapOut f hs n with hsame | rfl
-        · exact absurd ((congrArg (fun x => x.2.1) hsame).symm.trans h) hb
-        · rw [dnode_doSend] at h
-          have h' := Node.fastSend_ping_new h
-          rw [(sendMid_bootstrap n st).1] at h'
-          exact MvaImpl.mem_sent_doSend (send_dasPayload f n _ (h'.resolve_left hb))
     · rcases step_bootstrapOut f hs n with hsame | rfl
       · have h1 := congrArg (fun x => x.2.2.2.2.2.1) hsame
         have h2 := congrArg (fun x => x.2.2.2.2.2.2) hsame
@@ -2516,17 +2504,16 @@ theorem bootstrapNet_of_valid {st : (Net f).State} (hv : (Net f).sem.ValidState 
           · have h2 := (Prod.mk.inj hmeq).2
             simp [encodeVoteOwn] at h2
 
-/-- A validation period enables each advertisement. A second validation period after delivery
-spreads the advertised values before the ping, vote and `bootDelay` steps. -/
+/-- Two validation periods cover honest advertisements and delivery. Local sends bound observation,
+followed by a vote, its resend and delivery, and the fallback bootstrap. -/
 def bootstrapDelay (bigStep smallStep voteDelay : ℕ) : ℕ :=
-  voteDelay + smallStep + (bigStep + smallStep) + voteDelay + smallStep +
-    (bigStep + smallStep) + voteResendDelay * smallStep + (bigStep + smallStep) +
+  voteDelay + smallStep + (bigStep + smallStep) + voteDelay + bootDelay * smallStep +
+    smallStep + voteResendDelay * smallStep + (bigStep + smallStep) +
     bootDelay * smallStep
 
 include RT in
-/-- Honest proposals and their validation open the gates of all honest nodes without RBC or TRO. With the
-valid inputs of a quorum, a node sends its ping. Once the ping is back, the node votes at its next send.
-Then the votes of all honest nodes, a quorum, are delivered, and `bootDelay` send steps open the gate. -/
+/-- After validation of a quorum of advertisements, bounded local sends suffice for each honest node
+to cast a vote. Delivery of a quorum of votes and subsequent sends open the fallback gate. -/
 theorem phase_bootstrap (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
     {voteDelay : ℕ} (hmva : BoundedEventual m (MvaSpread f) voteDelay) :
     BoundedEventual m (fun s s' => AllProp f s → AllGate f s')
@@ -2586,74 +2573,69 @@ theorem phase_bootstrap (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
           exact ⟨u, hvv, by simp [bytesEqual_eq]⟩⟩, rfl⟩
       simpa only [Fast.ready, isQuorumB_eq, decide_eq_true_eq] using hin)
     cDelivered hmva
-  have cQ := bounded_eventual_bounded_eventual hfair.sgt
-    (C := fun s s5 => AllProp f s → ∀ n, n ∈ participants → nodeIsByz n = false →
-      (dnode f s5 n).fast.ready (dnode f s5 n).validVotes = true ∧
-        ((dnode f s5 n).fast.vote ≠ none ∨ 2 ≤ (dnode f s5 n).fast.hintCount ∨
-          (dnode f s5 n).fast.pingSent = true))
-    (fun s s4 s5 hv hr1 hr2 hA hB hp n hn1 hn2 => by
-      have hv4 := valid_reach_valid hv hr1
-      obtain ⟨t, hst, hts⟩ := hB n hn1 hn2
-      have hvt := valid_reach_valid hv4 hst
-      have hvs := MvaImplWithRbcIcg.valid_doSend (J := (impl f).troX f) hvt hn1 hn2
-      have hm := sendMid_bootstrap n t
-      have hrt := dnode_ready_mono RT hv4 hst n (hA hp n hn1 hn2)
-      have hq := Node.fastSend_ping_ready (nid := n) (s := (sendMid f n t).activate.1)
-        (by simpa only [hm.1, hm.2.2] using hrt)
-      rw [← dnode_doSend] at hq
-      have hhcMono : (dnode f ((Net f).doSend n t) n).fast.hintCount ≤
-          (dnode f s5 n).fast.hintCount := by
-        obtain ⟨sJ, sJ', -, hrJ, e, e'⟩ := dnode_reach RT hvs hts
-        rw [e, e']; clear e e'
-        induction hrJ with
-        | refl => exact le_rfl
-        | tail _ hst' ih' => exact le_trans ih' (step_hintCount_mono hst' n)
-      refine ⟨dnode_ready_mono RT hvt (hts.head
-        (.ofLocal (MvaImpl.LocalProbStep.send hn1 hn2) List.mem_cons_self)) n hrt, ?_⟩
-      rcases hq with hv' | hh' | hp'
-      · exact .inl ((dnode_bootstrap_mono RT hvs hts n).2.2.1 hv')
-      · exact .inr (.inl (le_trans hh' hhcMono))
-      · exact .inr (.inr ((dnode_bootstrap_mono RT hvs hts n).2.1 hp')))
-    cReady (eventually_send hfair)
+  have cObs : ∀ k, BoundedEventual m
+      (fun s s' => AllProp f s → ∀ n, n ∈ participants → nodeIsByz n = false →
+        (dnode f s' n).fast.ready (dnode f s' n).validVotes = true ∧
+          min k rowWait ≤ (dnode f s' n).fast.bootTicks)
+      (voteDelay + smallStep + (bigStep + smallStep) + voteDelay + k * smallStep) := by
+    intro k
+    induction k with
+    | zero =>
+      simpa only [Nat.zero_mul, Nat.add_zero, Nat.zero_min, Nat.zero_le, and_true] using cReady
+    | succ k ih =>
+      have hstep := bounded_eventual_bounded_eventual hfair.sgt
+        (C := fun s s' => AllProp f s → ∀ n, n ∈ participants → nodeIsByz n = false →
+          (dnode f s' n).fast.ready (dnode f s' n).validVotes = true ∧
+            min (k + 1) rowWait ≤ (dnode f s' n).fast.bootTicks)
+        (fun s s1 s2 hv hr1 hr2 hA hB hp n hn1 hn2 => by
+          have hv1 := valid_reach_valid hv hr1
+          obtain ⟨t, hst, hts⟩ := hB n hn1 hn2
+          have hvt := valid_reach_valid hv1 hst
+          have hvs := MvaImplWithRbcIcg.valid_doSend (J := (impl f).troX f) hvt hn1 hn2
+          obtain ⟨hr, ht⟩ := hA hp n hn1 hn2
+          have hready := dnode_ready_mono RT hv1 hst n hr
+          have hTt : min k rowWait ≤ (dnode f t n).fast.bootTicks :=
+            le_trans ht (dnode_bootTicks_mono RT hv1 hst n)
+          have hsT : min ((dnode f t n).fast.bootTicks + 1) rowWait ≤
+              (dnode f ((Net f).doSend n t) n).fast.bootTicks := by
+            rw [dnode_doSend]
+            have hm := sendMid_bootstrap n t
+            simpa only [hm.1] using Node.fastSend_observe_step n (sendMid f n t).activate.1
+              (by simpa only [hm.1, hm.2.2] using hready)
+          have hmono : (dnode f ((Net f).doSend n t) n).fast.bootTicks ≤
+              (dnode f s2 n).fast.bootTicks := dnode_bootTicks_mono RT hvs hts n
+          exact ⟨dnode_ready_mono RT hv1 hr2 n hr, by omega⟩)
+        ih (eventually_send hfair)
+      have heq : voteDelay + smallStep + (bigStep + smallStep) + voteDelay + (k + 1) * smallStep =
+          voteDelay + smallStep + (bigStep + smallStep) + voteDelay + k * smallStep + smallStep := by
+        rw [Nat.add_mul, Nat.one_mul, ← Nat.add_assoc]
+      rw [heq]
+      exact hstep
   have cV := bounded_eventual_bounded_eventual hfair.sgt
-    (C := fun s s4 => AllProp f s → ∀ n, n ∈ participants → nodeIsByz n = false →
-      (dnode f s4 n).fast.vote ≠ none)
-    (fun s s3 s4 hv hr1 hr2 hA hB hp n hn1 hn2 => by
-      have hv3 := valid_reach_valid hv hr1
-      obtain ⟨t, hst, hts, hdel⟩ := hB n hn1 hn2
-      have hvt := valid_reach_valid hv3 hst
+    (C := fun s s' => AllProp f s → ∀ n, n ∈ participants → nodeIsByz n = false →
+      (dnode f s' n).fast.vote ≠ none)
+    (fun s s1 s2 hv hr1 hr2 hA hB hp n hn1 hn2 => by
+      have hv1 := valid_reach_valid hv hr1
+      obtain ⟨t, hst, hts⟩ := hB n hn1 hn2
+      have hvt := valid_reach_valid hv1 hst
       have hvs := MvaImplWithRbcIcg.valid_doSend (J := (impl f).troX f) hvt hn1 hn2
-      obtain ⟨hrd, hgate⟩ := hA hp n hn1 hn2
-      rcases hgate with hvn | hhc | hps
-      · exact (dnode_bootstrap_mono RT hv3 hr2 n).2.2.1 hvn
-      · obtain ⟨isF0, vals0, hsent0⟩ := (bootstrapNet_of_valid RT hv3).hint0Sent n (by omega)
-        obtain ⟨isF1, off1, vals1, hoff1, hsent1⟩ := (bootstrapNet_of_valid RT hv3).hint1Sent n hhc
-        have hback0 := (bootstrapNet_of_valid RT hvt).hint0Recv n n isF0 vals0 (hdel _ hsent0 hn1 hn2)
-        have hback1 := (bootstrapNet_of_valid RT hvt).hint1Recv n n isF1 off1 vals1 hoff1
-          (hdel _ hsent1 hn1 hn2)
-        have hs : (dnode f ((Net f).doSend n t) n).fast.vote ≠ none := by
-          rw [dnode_doSend]
-          apply Node.fastSend_vote_ready
-          · simpa only [(sendMid_bootstrap n t).1, (sendMid_bootstrap n t).2.2] using
-              dnode_ready_mono RT hv3 hst n hrd
-          · exact .inr ⟨by simpa only [(sendMid_bootstrap n t).1] using hback0,
-              by simpa only [(sendMid_bootstrap n t).1] using hback1⟩
-        exact (dnode_bootstrap_mono RT hvs hts n).2.2.1 hs
-      · have hback := (bootstrapNet_of_valid RT hvt).pingRecv n n
-          (hdel _ ((bootstrapNet_of_valid RT hv3).pingSent n hps) hn1 hn2)
-        have hs : (dnode f ((Net f).doSend n t) n).fast.vote ≠ none := by
-          rw [dnode_doSend]
-          apply Node.fastSend_vote_ready
-          · simpa only [(sendMid_bootstrap n t).1, (sendMid_bootstrap n t).2.2] using
-              dnode_ready_mono RT hv3 hst n hrd
-          · exact .inl (by simpa only [(sendMid_bootstrap n t).1] using hback)
-        exact (dnode_bootstrap_mono RT hvs hts n).2.2.1 hs)
-    cQ (round_send hfair)
+      obtain ⟨hr, hw⟩ := hA hp n hn1 hn2
+      have hlimit : rowWait ≤ bootDelay := Nat.min_le_left _ _
+      rw [Nat.min_eq_right hlimit] at hw
+      have ht := le_trans hw (dnode_bootTicks_mono RT hv1 hst n)
+      have hm := sendMid_bootstrap n t
+      have hx : (dnode f ((Net f).doSend n t) n).fast.vote ≠ none := by
+        rw [dnode_doSend]
+        apply Node.fastSend_vote_ready
+        · simpa only [hm.1, hm.2.2] using dnode_ready_mono RT hv1 hst n hr
+        · simpa only [hm.1] using ht
+      exact (dnode_bootstrap_mono RT hvs hts n).2.2.1 hx)
+    (cObs bootDelay) (eventually_send hfair)
   have cVT : ∀ k, BoundedEventual m
       (fun s s' => AllProp f s → ∀ n, n ∈ participants → nodeIsByz n = false →
         (dnode f s' n).fast.vote ≠ none ∧ min k voteResendDelay ≤ (dnode f s' n).fast.voteTicks)
-      (voteDelay + smallStep + (bigStep + smallStep) + voteDelay + smallStep +
-        (bigStep + smallStep) + k * smallStep) := by
+      (voteDelay + smallStep + (bigStep + smallStep) + voteDelay + bootDelay * smallStep +
+        smallStep + k * smallStep) := by
     intro k
     induction k with
     | zero =>
@@ -2687,10 +2669,10 @@ theorem phase_bootstrap (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
             omega
           exact ⟨(dnode_bootstrap_mono RT hv1 hr2 n).2.2.1 hV1, hT2⟩)
         ih (eventually_send hfair)
-      have heq : voteDelay + smallStep + (bigStep + smallStep) + voteDelay + smallStep +
-          (bigStep + smallStep) + (k + 1) * smallStep =
-          voteDelay + smallStep + (bigStep + smallStep) + voteDelay + smallStep +
-          (bigStep + smallStep) + k * smallStep + smallStep := by
+      have heq : voteDelay + smallStep + (bigStep + smallStep) + voteDelay + bootDelay * smallStep +
+          smallStep + (k + 1) * smallStep =
+          voteDelay + smallStep + (bigStep + smallStep) + voteDelay + bootDelay * smallStep +
+          smallStep + k * smallStep + smallStep := by
         rw [Nat.add_mul, Nat.one_mul, ← Nat.add_assoc]
       rw [heq]
       exact hstep
@@ -2728,8 +2710,8 @@ theorem phase_bootstrap (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
   have cTicks : ∀ k, BoundedEventual m
       (fun s s' => AllProp f s → ∀ n, n ∈ participants → nodeIsByz n = false →
         (dnode f s' n).fast.ReportGate ∧ min k bootDelay ≤ (dnode f s' n).fast.bootTicks)
-      (voteDelay + smallStep + (bigStep + smallStep) + voteDelay + smallStep +
-        (bigStep + smallStep) + voteResendDelay * smallStep + (bigStep + smallStep) +
+      (voteDelay + smallStep + (bigStep + smallStep) + voteDelay + bootDelay * smallStep +
+        smallStep + voteResendDelay * smallStep + (bigStep + smallStep) +
         k * smallStep) := by
     intro k
     induction k with
@@ -2764,11 +2746,11 @@ theorem phase_bootstrap (hfair : FairNetworkTrace (Net f) m bigStep smallStep)
             omega
           exact ⟨hR2, hT2⟩)
         ih (eventually_send hfair)
-      have heq : voteDelay + smallStep + (bigStep + smallStep) + voteDelay + smallStep +
-          (bigStep + smallStep) + voteResendDelay * smallStep + (bigStep + smallStep) +
+      have heq : voteDelay + smallStep + (bigStep + smallStep) + voteDelay + bootDelay * smallStep +
+          smallStep + voteResendDelay * smallStep + (bigStep + smallStep) +
           (k + 1) * smallStep =
-          voteDelay + smallStep + (bigStep + smallStep) + voteDelay + smallStep +
-          (bigStep + smallStep) + voteResendDelay * smallStep + (bigStep + smallStep) +
+          voteDelay + smallStep + (bigStep + smallStep) + voteDelay + bootDelay * smallStep +
+          smallStep + voteResendDelay * smallStep + (bigStep + smallStep) +
           k * smallStep + smallStep := by
         rw [Nat.add_mul, Nat.one_mul, ← Nat.add_assoc]
       rw [heq]
