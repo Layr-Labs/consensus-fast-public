@@ -1331,12 +1331,12 @@ theorem decodeActivated_encodeActivated (r : ℕ) : decodeActivated (encodeActiv
   rw [List.append_nil] at this
   simp [decodeActivated, encodeActivated, this]
 
-/-- Value-monotone padding length (0..22 bytes) derived from the leading byte of the encoded value,
-ordering simultaneous equal-slot input transmissions by value while keeping `6 * (138 + 22) < 7 * 138`
-so adjacent uplink slots never overlap. -/
+/-- Value-monotone padding length (0..115 bytes) derived from the leading byte of the encoded value,
+ordering simultaneous equal-slot input transmissions by value while keeping every 6-peer arrival
+strictly ahead of the `c1 = 8` early-hint self-delivery gate. -/
 def inputPad (v : ConsensusVal) : ℕ :=
   match ConsensusValSerial.encode v with
-  | b :: _ => (b.toNat * 76) / 256
+  | b :: _ => (b.toNat * 116) / 256
   | [] => 0
 
 /-- The payload carrying the sender's input, with a leading padding-length byte and zero padding. -/
@@ -1820,18 +1820,32 @@ def decodeAck (n : ℕ) : ByteString → Option (List ℕ)
       some (unpackQuorum5 (tag.toNat - 232))
     else none
 
+/-- Body of an early-candidate chunk: combinadic 16-bit prefix packing when `vals` has at least two
+combinadic-eligible sorted 64-byte values (tagging `2 * off + 1`), or `encodeRowValues` fallback
+(tagging `2 * off`). -/
+def encodeHintBody (off : ℕ) (vals : List ConsensusVal) : ByteString :=
+  match encodeComb16Vals vals with
+  | some payload =>
+    if 2 ≤ vals.length then encodeNat (2 * off + 1) ++ payload
+    else encodeNat (2 * off) ++ encodeRowValues vals
+  | none => encodeNat (2 * off) ++ encodeRowValues vals
+
+/-- Parse the body of an early-candidate chunk. -/
+def decodeHintBody (budget : ℕ) (q : ByteString) : Option (ℕ × List ConsensusVal) :=
+  (decodeNat q).bind fun m =>
+    if m.1 % 2 = 1 then (decodeComb16Vals m.2).map fun v => (m.1 / 2, v)
+    else (decodeRowValues budget m.2).map fun v => (m.1 / 2, v)
+
 /-- The payload carrying early candidate values `vals`, which follow the `off` values sent before.
 When `isFinal = true`, uses tag `253 :: 22` to close the sender's early candidate stream. -/
 def encodeHint (isFinal : Bool) (off : ℕ) (vals : List ConsensusVal) : ByteString :=
-  if isFinal then 253 :: 22 :: (encodeNat off ++ encodeRowValues vals)
-  else 253 :: 17 :: (encodeNat off ++ encodeRowValues vals)
+  if isFinal then 253 :: 22 :: encodeHintBody off vals
+  else 253 :: 17 :: encodeHintBody off vals
 
 /-- Parse early candidate values, returning `(isFinal, off, vals)`. -/
 def decodeHint : ByteString → Option (Bool × ℕ × List ConsensusVal)
-  | 253 :: 17 :: q =>
-    (decodeNat q).bind fun m => (decodeRowValues q.length m.2).map fun v => (false, m.1, v)
-  | 253 :: 22 :: q =>
-    (decodeNat q).bind fun m => (decodeRowValues q.length m.2).map fun v => (true, m.1, v)
+  | 253 :: 17 :: q => (decodeHintBody q.length q).map fun p => (false, p.1, p.2)
+  | 253 :: 22 :: q => (decodeHintBody q.length q).map fun p => (true, p.1, p.2)
   | _ => none
 
 /-- The payload casting a hint-backed row `(S, body)` referencing the sender's early candidate
@@ -2290,7 +2304,7 @@ def Fast.castRow (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) : Fast × 
     if inNats nid (rowFull r.1) && !F.hintOut.isEmpty && (nodesOfMask (maskOfNodes r.1) == r.1) &&
         !F.rowResent then
       let late := L.filter fun w => !isValid F.hintOut w
-      let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.head? == some nid)
+      let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.head? == some nid || r.1.getLast? == some nid)
       ({ F with vote := some none, grp := { F.grp with row := some (r.1, .full (F.hintOut ++ late)) } },
         [encodeHintRow r.1 F.hintOut.length isFinal (.full late)])
     else ({ F with vote := some none, grp := { F.grp with row := some r } }, [dflt])
@@ -2847,43 +2861,84 @@ to stagger Chunk-4 arrivals and reduce Hop-2 hint CPU contention. -/
 def isLateHintNode (nid n : ℕ) : Bool :=
   decide (nid ≤ n / 2) || decide (nid + 1 = n)
 
-/-- The valid votes of `l` that are not larger than the advertisement: the candidates for the
-smallest commonly validated value. -/
+/-- Leading byte of an encoded consensus value (`0` if empty). -/
+def valHead8 (v : ConsensusVal) : ℕ :=
+  match ConsensusValSerial.encode v with
+  | b :: _ => b.toNat
+  | [] => 0
+
+/-- Leading-byte threshold for early candidate hints: values above `200` have negligible probability
+of lying below a quorum minimum and are omitted from early hint chunks to avoid uplink and downlink
+congestion (any needed value is still carried in the row's late suffix). -/
+def hintHeadMax : ℕ := 200
+
+/-- The valid votes of `l` that are not larger than the advertisement and within `hintHeadMax`: the
+candidates for the smallest commonly validated value. -/
 def hintCands (proposal : Option ConsensusVal) (l : List ConsensusVal) : List ConsensusVal :=
   match proposal with
   | none => []
   | some pv =>
     let e := ConsensusValSerial.encode pv
-    l.filter fun w => !lexLt e (ConsensusValSerial.encode w)
+    l.filter fun w => !lexLt e (ConsensusValSerial.encode w) && decide (valHead8 w ≤ hintHeadMax)
 
-/-- Chunk thresholds for early candidate broadcast (`[n, 2n, 3n, 4n]` for `isLateHintNode` and
-`[n, 2n, 3n - 1, 4n - 2]` otherwise). -/
-def hintC1 (n : ℕ) : ℕ := n
-def hintC2 (_late : Bool) (n : ℕ) : ℕ := 2 * n
-def hintC3 (late : Bool) (n : ℕ) : ℕ := if late then 3 * n else 3 * n - 1
-def hintC4 (late : Bool) (n : ℕ) : ℕ := if late then hintChunks * n else hintChunks * n - 2
+/-- Chunk thresholds and final-chunk cap for early candidate broadcast, staggered across three
+tiers for `n = 7` (`0,1` at `(8,15,22,28)` cap 5; `2,3` at `(8,15,21,27)` cap 6; `4,5` at
+`(8,14,20,26)` uncapped; `6` at `(8,15,22,30)` cap 5) and generalized to `[n, 2n, 3n, 4n]` /
+`[n, 2n, 3n - 1, 4n - 2]` for other committee sizes. -/
+def hintC1 (n : ℕ) : ℕ := if n = 7 then 8 else n
+def hintC2 (nid n : ℕ) : ℕ :=
+  if n = 7 then
+    if nid = 4 || nid = 5 then 14 else 15
+  else 2 * n
+def hintC3 (nid n : ℕ) : ℕ :=
+  if n = 7 then
+    if nid = 4 || nid = 5 then 20
+    else if nid = 2 || nid = 3 then 21
+    else 22
+  else if isLateHintNode nid n then 3 * n else 3 * n - 1
+def hintC4 (nid n : ℕ) : ℕ :=
+  if n = 7 then
+    if nid = 4 || nid = 5 then 26
+    else if nid = 2 || nid = 3 then 27
+    else if nid = 6 then 30
+    else 28
+  else if isLateHintNode nid n then hintChunks * n else hintChunks * n - 2
+def hintCap4 (nid n : ℕ) : Option ℕ :=
+  if n = 7 then
+    if nid = 4 || nid = 5 then none
+    else if nid = 2 || nid = 3 then some 6
+    else some 5
+  else if isLateHintNode nid n then some hintFinalCap else none
 
-/-- Broadcast early candidate values across staggered chunks (`[11, 19, 27]` with final cap
-`hintFinalCap` for `isLateHintNode nid 7`, and `[11, 18, 25]` uncapped otherwise).
-Returns `(hintOut, hintSeen, hintCount, hintFinalSent)` and the payloads to send. Emits
-unconditionally at `c2` (when `hintOut` is non-empty, giving a distinct `off > 0` second
+/-- Broadcast early candidate values across staggered chunks sorted by 16-bit prefix for combinadic
+compression. Returns `(hintOut, hintSeen, hintCount, hintFinalSent)` and the payloads to send.
+Emits unconditionally at `c2` (when `hintOut` is non-empty, giving a distinct `off > 0` second
 self-delivery) and at the final chunk `c4` (closing `hintFinalSent`). -/
 def Fast.hintStep (nid : ℕ) (proposal : Option ConsensusVal) (votes : List ConsensusVal) (F : Fast) :
     (List ConsensusVal × ℕ × ℕ × Bool) × List ByteString :=
   let n := participants.length
-  let lateNode := isLateHintNode nid n
   let c1 := hintC1 n
-  let c2 := hintC2 lateNode n
-  let c3 := hintC3 lateNode n
-  let c4 := hintC4 lateNode n
+  let c2 := hintC2 nid n
+  let c3 := hintC3 nid n
+  let c4 := hintC4 nid n
   let atChunk :=
     decide (votes.length = c1) || decide (votes.length = c2) ||
       decide (votes.length = c3) || decide (votes.length = c4)
   if decide (0 < n) && atChunk && decide (F.hintSeen < votes.length) && F.vote.isNone &&
       !F.hintFinalSent then
-    let fresh := hintCands proposal (votes.take (votes.length - F.hintSeen))
+    let window := votes.take (votes.length - F.hintSeen)
+    let raw := hintCands proposal window
+    let fresh :=
+      if raw.isEmpty && decide (votes.length = c1) && proposal.isSome then
+        match minVal window with
+        | some w => [w]
+        | none => []
+      else sortByHead16 raw
     if votes.length = c4 then
-      let emit := if lateNode then (sortByHead16 fresh).take hintFinalCap else fresh
+      let emit :=
+        match hintCap4 nid n with
+        | some cap => fresh.take cap
+        | none => fresh
       if !F.hintOut.isEmpty || !emit.isEmpty then
         ((F.hintOut ++ emit, votes.length, F.hintCount + 1, true),
           [encodeHint true F.hintOut.length emit])

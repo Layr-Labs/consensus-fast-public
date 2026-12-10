@@ -3733,16 +3733,40 @@ theorem _root_.Das.encodeCastOwn_decode {n : ℕ} {S : List ℕ} {v : ConsensusV
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
+private theorem decodeHintBody_encodeHintBody (off : ℕ) (vals : List ConsensusVal) :
+    decodeHintBody (encodeHintBody off vals).length (encodeHintBody off vals) = some (off, vals) := by
+  unfold encodeHintBody
+  have hfallback :
+      decodeHintBody (Serialize.encodeNat (2 * off) ++ encodeRowValues vals).length
+        (Serialize.encodeNat (2 * off) ++ encodeRowValues vals) = some (off, vals) := by
+    have h1 : vals.length ≤ (Serialize.encodeNat (2 * off) ++ encodeRowValues vals).length := by
+      have := rowValues_length_le vals
+      simp only [List.length_append]
+      omega
+    have hmod : ¬ (2 * off) % 2 = 1 := by omega
+    have hdiv : (2 * off) / 2 = off := by omega
+    simp only [decodeHintBody, Serialize.decodeNat_encodeNat, Option.bind_some, hmod, ite_false,
+      rowValues_decode_encode vals h1, Option.map_some, hdiv]
+  cases hc : encodeComb16Vals vals with
+  | none => exact hfallback
+  | some payload =>
+    dsimp only
+    split_ifs with hlen
+    · have hmod : (2 * off + 1) % 2 = 1 := by omega
+      have hdiv : (2 * off + 1) / 2 = off := by omega
+      have hdec := decodeComb16Vals_encodeComb16Vals hc
+      simp only [decodeHintBody, Serialize.decodeNat_encodeNat, Option.bind_some, hmod, ite_true,
+        hdec, Option.map_some, hdiv]
+    · exact hfallback
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
 theorem _root_.Das.decodeHint_encodeHint (isFinal : Bool) (off : ℕ) (vals : List ConsensusVal) :
     decodeHint (encodeHint isFinal off vals) = some (isFinal, off, vals) := by
-  have h1 : vals.length ≤ (Serialize.encodeNat off ++ encodeRowValues vals).length := by
-    have := rowValues_length_le vals
-    simp only [List.length_append]
-    omega
   unfold encodeHint
   cases isFinal <;>
-    simp only [ite_true, ite_false, Bool.false_eq_true, decodeHint, Serialize.decodeNat_encodeNat,
-      Option.bind_some, rowValues_decode_encode vals h1, Option.map_some]
+    simp only [ite_true, ite_false, Bool.false_eq_true, decodeHint,
+      decodeHintBody_encodeHintBody, Option.map_some]
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in

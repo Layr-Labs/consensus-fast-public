@@ -475,7 +475,7 @@ theorem Fast.castRow_spec (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) :
         (∃ L, F.rowResent = false ∧ r.2 = RowBody.full L ∧ nid ∈ rowFull r.1 ∧
           nodesOfMask (maskOfNodes r.1) = r.1 ∧ F.hintOut ≠ [] ∧
           let late := L.filter fun w => !isValid F.hintOut w
-          let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.head? == some nid)
+          let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.head? == some nid || r.1.getLast? == some nid)
           (F.castRow nid r dflt).1.grp.row = some (r.1, RowBody.full (F.hintOut ++ late)) ∧
           (F.castRow nid r dflt).2 = [encodeHintRow r.1 F.hintOut.length isFinal (.full late)]) ∨
         (∃ P, F.rowResent = false ∧ r.2 = RowBody.pref P ∧ nid ∈ rowKeep r.1 ∧ nid ∉ rowFull r.1 ∧
@@ -548,7 +548,7 @@ theorem Fast.mem_castRow {nid : ℕ} {r : Row} {dflt : ByteString} {F : Fast} {p
     exact .inl ⟨hr, List.mem_singleton.1 h⟩
   · rw [hm] at h
     refine .inr ⟨.full (L.filter fun w => !isValid F.hintOut w),
-      F.hintFinalSent && (!(L.filter fun w => !isValid F.hintOut w).isEmpty || r.1.head? == some nid),
+      F.hintFinalSent && (!(L.filter fun w => !isValid F.hintOut w).isEmpty || r.1.head? == some nid || r.1.getLast? == some nid),
       hmk, hne, ?_, hr, List.mem_singleton.1 h⟩
     intro hf
     simp only [Bool.and_eq_true] at hf
@@ -564,7 +564,7 @@ theorem Fast.castRow_new {nid : ℕ} {r : Row} {dflt : ByteString} {F : Fast} {b
     (b = r ∧ (F.castRow nid r dflt).2 = [dflt]) ∨
       (∃ L, F.rowResent = false ∧ r.2 = RowBody.full L ∧ nodesOfMask (maskOfNodes r.1) = r.1 ∧
         let late := L.filter fun w => !isValid F.hintOut w
-        let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.head? == some nid)
+        let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.head? == some nid || r.1.getLast? == some nid)
         b = (r.1, RowBody.full (F.hintOut ++ late)) ∧
         (F.castRow nid r dflt).2 = [encodeHintRow r.1 F.hintOut.length isFinal (.full late)]) ∨
       (∃ P, F.rowResent = false ∧ r.2 = RowBody.pref P ∧ nodesOfMask (maskOfNodes r.1) = r.1 ∧
@@ -680,6 +680,30 @@ private theorem mem_sortByHead16_hints {l : List ConsensusVal} {z : ConsensusVal
     · exact List.mem_cons_of_mem a (ih hz)
 
 variable [ConsensusValSerial] in
+omit [ConsensusParticipant] [ConsensusCommittee] in
+private theorem mem_of_minVal_eq_some_hints {l : List ConsensusVal} {v : ConsensusVal}
+    (h : minVal l = some v) : v ∈ l := by
+  induction l generalizing v with
+  | nil => simp [minVal] at h
+  | cons a rest ih =>
+    unfold minVal at h
+    cases hm : minVal rest with
+    | none =>
+      simp [hm] at h
+      subst h
+      exact List.mem_cons_self
+    | some w =>
+      rw [hm] at h
+      dsimp only at h
+      split_ifs at h
+      · have := Option.some.inj h
+        subst this
+        exact List.mem_cons_of_mem a (ih hm)
+      · have := Option.some.inj h
+        subst this
+        exact List.mem_cons_self
+
+variable [ConsensusValSerial] in
 /-- A step of the early broadcast: nothing, or new candidate values among the valid votes, sent by a node
 that has not voted and has not yet emitted its final chunk. -/
 theorem Fast.hintStep_spec (nid : ℕ) (proposal : Option ConsensusVal) (votes : List ConsensusVal) (F : Fast) :
@@ -692,55 +716,41 @@ theorem Fast.hintStep_spec (nid : ℕ) (proposal : Option ConsensusVal) (votes :
         (F.hintStep nid proposal votes).1.2.2.2 = isFinal ∧
         (F.hintStep nid proposal votes).2 = [encodeHint isFinal F.hintOut.length emit] := by
   unfold Fast.hintStep
-  cases hln : isLateHintNode nid participants.length <;>
-    simp only [hln, Bool.false_eq_true, ite_true, ite_false] <;>
-    split_ifs with h1 h2 h3 h4 h5
-  · have hv : F.vote = none := by
-      simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h1
-      exact h1.1.2
-    have hnf : F.hintFinalSent = false := by
-      simp only [Bool.and_eq_true, Bool.not_eq_true'] at h1
-      exact h1.2
-    refine .inr ⟨true, _, hv, hnf, ?_, ?_, rfl, rfl, rfl, rfl⟩
-    · exact fun x hx => List.take_subset _ _ (hintCands_subset _ _ hx)
-    · intro hne
-      simp only [hne, List.isEmpty_nil, Bool.not_true, Bool.false_or, Bool.not_eq_true',
-        List.isEmpty_eq_false_iff] at h3
-      exact h3
-  · exact .inl ⟨rfl, rfl⟩
-  · have hv : F.vote = none := by
-      simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h1
-      exact h1.1.2
-    have hnf : F.hintFinalSent = false := by
-      simp only [Bool.and_eq_true, Bool.not_eq_true'] at h1
-      exact h1.2
-    refine .inr ⟨false, _, hv, hnf, ?_, ?_, rfl, rfl, rfl, rfl⟩
-    · exact fun x hx => List.take_subset _ _ (hintCands_subset _ _ hx)
-    · intro hne
-      simp only [hne, List.isEmpty_nil, Bool.not_true, Bool.and_false] at h4
-      cases h4
-  · have hv : F.vote = none := by
-      simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h1
-      exact h1.1.2
-    have hnf : F.hintFinalSent = false := by
-      simp only [Bool.and_eq_true, Bool.not_eq_true'] at h1
-      exact h1.2
-    refine .inr ⟨false, _, hv, hnf, ?_, ?_, rfl, rfl, rfl, rfl⟩
-    · exact fun x hx => List.take_subset _ _ (hintCands_subset _ _ hx)
-    · intro _
-      simp only [Bool.not_eq_true', List.isEmpty_eq_false_iff] at h5
-      exact h5
-  · exact .inl ⟨rfl, rfl⟩
-  · exact .inl ⟨rfl, rfl⟩
-  · have hv : F.vote = none := by
-      simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h1
-      exact h1.1.2
-    have hnf : F.hintFinalSent = false := by
-      simp only [Bool.and_eq_true, Bool.not_eq_true'] at h1
-      exact h1.2
-    refine .inr ⟨true, _, hv, hnf, ?_, ?_, rfl, rfl, rfl, rfl⟩
+  dsimp only
+  have hfresh :
+      (if (hintCands proposal (votes.take (votes.length - F.hintSeen))).isEmpty &&
+          decide (votes.length = hintC1 participants.length) && proposal.isSome then
+        match minVal (votes.take (votes.length - F.hintSeen)) with
+        | some w => [w]
+        | none => []
+      else sortByHead16 (hintCands proposal (votes.take (votes.length - F.hintSeen)))) ⊆ votes := by
+    split_ifs
+    · cases hm : minVal (votes.take (votes.length - F.hintSeen)) with
+      | none => exact List.nil_subset _
+      | some w =>
+        intro x hx
+        rw [List.mem_singleton.1 hx]
+        exact List.take_subset _ _ (mem_of_minVal_eq_some_hints hm)
     · intro x hx
-      exact List.take_subset _ _ (hintCands_subset _ _ (mem_sortByHead16_hints (List.take_subset _ _ hx)))
+      exact List.take_subset _ _ (hintCands_subset _ _ (mem_sortByHead16_hints hx))
+  generalize
+    (if (hintCands proposal (votes.take (votes.length - F.hintSeen))).isEmpty &&
+        decide (votes.length = hintC1 participants.length) && proposal.isSome then
+      match minVal (votes.take (votes.length - F.hintSeen)) with
+      | some w => [w]
+      | none => []
+    else sortByHead16 (hintCands proposal (votes.take (votes.length - F.hintSeen)))) = fresh at hfresh ⊢
+  split_ifs with h1 h2 h3 h4 h5
+  · have hv : F.vote = none := by
+      simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h1
+      exact h1.1.2
+    have hnf : F.hintFinalSent = false := by
+      simp only [Bool.and_eq_true, Bool.not_eq_true'] at h1
+      exact h1.2
+    refine .inr ⟨true, _, hv, hnf, ?_, ?_, rfl, rfl, rfl, rfl⟩
+    · cases hintCap4 nid participants.length with
+      | none => exact hfresh
+      | some cap => exact fun x hx => hfresh (List.take_subset _ _ hx)
     · intro hne
       simp only [hne, List.isEmpty_nil, Bool.not_true, Bool.false_or, Bool.not_eq_true',
         List.isEmpty_eq_false_iff] at h3
@@ -752,22 +762,20 @@ theorem Fast.hintStep_spec (nid : ℕ) (proposal : Option ConsensusVal) (votes :
     have hnf : F.hintFinalSent = false := by
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at h1
       exact h1.2
-    refine .inr ⟨false, _, hv, hnf, ?_, ?_, rfl, rfl, rfl, rfl⟩
-    · exact fun x hx => List.take_subset _ _ (hintCands_subset _ _ hx)
-    · intro hne
-      simp only [hne, List.isEmpty_nil, Bool.not_true, Bool.and_false] at h4
-      cases h4
+    refine .inr ⟨false, _, hv, hnf, hfresh, ?_, rfl, rfl, rfl, rfl⟩
+    intro hne
+    simp only [hne, List.isEmpty_nil, Bool.not_true, Bool.and_false] at h4
+    cases h4
   · have hv : F.vote = none := by
       simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h1
       exact h1.1.2
     have hnf : F.hintFinalSent = false := by
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at h1
       exact h1.2
-    refine .inr ⟨false, _, hv, hnf, ?_, ?_, rfl, rfl, rfl, rfl⟩
-    · exact fun x hx => List.take_subset _ _ (hintCands_subset _ _ hx)
-    · intro _
-      simp only [Bool.not_eq_true', List.isEmpty_eq_false_iff] at h5
-      exact h5
+    refine .inr ⟨false, _, hv, hnf, hfresh, ?_, rfl, rfl, rfl, rfl⟩
+    intro _
+    simp only [Bool.not_eq_true', List.isEmpty_eq_false_iff] at h5
+    exact h5
   · exact .inl ⟨rfl, rfl⟩
   · exact .inl ⟨rfl, rfl⟩
 
@@ -1111,7 +1119,7 @@ theorem decodeHintRow_encodeHint (n : ℕ) (isFinal : Bool) (off : ℕ) (vals : 
     decodeHintRow n (encodeHint isFinal off vals) = none := by
   unfold encodeHint
   cases isFinal <;>
-    cases Serialize.encodeNat off ++ encodeRowValues vals <;> simp [decodeHintRow]
+    cases encodeHintBody off vals <;> simp [decodeHintRow]
 
 variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
