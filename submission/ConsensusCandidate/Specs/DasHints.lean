@@ -475,7 +475,7 @@ theorem Fast.castRow_spec (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) :
         (∃ L, F.rowResent = false ∧ r.2 = RowBody.full L ∧ nid ∈ rowFull r.1 ∧
           nodesOfMask (maskOfNodes r.1) = r.1 ∧ F.hintOut ≠ [] ∧
           let late := L.filter fun w => !isValid F.hintOut w
-          let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.head? == some nid)
+          let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.head? == some nid || (r.1.getLast? == some nid && decide (nid + 1 = participants.length)))
           (F.castRow nid r dflt).1.grp.row = some (r.1, RowBody.full (F.hintOut ++ late)) ∧
           (F.castRow nid r dflt).2 = [encodeHintRow r.1 F.hintOut.length isFinal (.full late)]) ∨
         (∃ P, F.rowResent = false ∧ r.2 = RowBody.pref P ∧ nid ∈ rowKeep r.1 ∧ nid ∉ rowFull r.1 ∧
@@ -548,7 +548,7 @@ theorem Fast.mem_castRow {nid : ℕ} {r : Row} {dflt : ByteString} {F : Fast} {p
     exact .inl ⟨hr, List.mem_singleton.1 h⟩
   · rw [hm] at h
     refine .inr ⟨.full (L.filter fun w => !isValid F.hintOut w),
-      F.hintFinalSent && (!(L.filter fun w => !isValid F.hintOut w).isEmpty || r.1.head? == some nid),
+      F.hintFinalSent && (!(L.filter fun w => !isValid F.hintOut w).isEmpty || r.1.head? == some nid || (r.1.getLast? == some nid && decide (nid + 1 = participants.length))),
       hmk, hne, ?_, hr, List.mem_singleton.1 h⟩
     intro hf
     simp only [Bool.and_eq_true] at hf
@@ -564,7 +564,7 @@ theorem Fast.castRow_new {nid : ℕ} {r : Row} {dflt : ByteString} {F : Fast} {b
     (b = r ∧ (F.castRow nid r dflt).2 = [dflt]) ∨
       (∃ L, F.rowResent = false ∧ r.2 = RowBody.full L ∧ nodesOfMask (maskOfNodes r.1) = r.1 ∧
         let late := L.filter fun w => !isValid F.hintOut w
-        let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.head? == some nid)
+        let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.head? == some nid || (r.1.getLast? == some nid && decide (nid + 1 = participants.length)))
         b = (r.1, RowBody.full (F.hintOut ++ late)) ∧
         (F.castRow nid r dflt).2 = [encodeHintRow r.1 F.hintOut.length isFinal (.full late)]) ∨
       (∃ P, F.rowResent = false ∧ r.2 = RowBody.pref P ∧ nodesOfMask (maskOfNodes r.1) = r.1 ∧
