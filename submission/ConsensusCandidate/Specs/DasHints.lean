@@ -845,9 +845,8 @@ theorem Fast.hintStep_spec (nid : ℕ) (proposal : Option ConsensusVal) (votes :
     refine .inr ⟨true, _, hv, hnf, ?_, ?_, rfl, rfl, rfl, rfl⟩
     · exact fun x hx =>
         List.take_subset _ _ (hintCands_subset _ _ (mem_sortByHead16_hints (hintFinalTake_subset _ _ _ hx)))
-    · intro hne
-      simp only [hne, List.isEmpty_nil, Bool.not_true, Bool.false_or, Bool.not_eq_true',
-        List.isEmpty_eq_false_iff] at h3
+    · intro _
+      simp only [Bool.not_eq_true', List.isEmpty_eq_false_iff] at h3
       exact h3
   · exact .inl ⟨rfl, rfl⟩
   · have hv : F.vote = none := by
@@ -1885,7 +1884,6 @@ theorem Fast.revote_mem {F : Fast} {v : ConsensusVal} (hv : F.vote = some (some 
   exact List.mem_singleton_self _
 
 variable [ConsensusValSerial] in
-omit [ConsensusCommittee] in
 /-- Spec of `Fast.preNomStep`: either no change and no message, or participant `1` sets `preNomOut`
 from `none` to `some u` and emits `encodePreNomVal u` or `encodePreNomHint k` with `hintOut[k]? = some u`. -/
 theorem Fast.preNomStep_spec (nid : ℕ) (votes : List ConsensusVal) (F : Fast) :
@@ -1902,11 +1900,7 @@ theorem Fast.preNomStep_spec (nid : ℕ) (votes : List ConsensusVal) (F : Fast) 
     | some u =>
       dsimp only
       split_ifs with hready
-      · cases hi : hintIndex u F.hintOut with
-        | none =>
-          exact .inr ⟨u, h1.1.1, h1.1.2, h1.2, rfl, .inl rfl⟩
-        | some k =>
-          exact .inr ⟨u, h1.1.1, h1.1.2, h1.2, rfl, .inr ⟨k, hintIndex_spec hi, rfl⟩⟩
+      · exact .inr ⟨u, h1.1.1, h1.1.2, h1.2, rfl, .inl rfl⟩
       · exact .inl ⟨rfl, rfl⟩
   · exact .inl ⟨rfl, rfl⟩
   · exact .inl ⟨rfl, rfl⟩
