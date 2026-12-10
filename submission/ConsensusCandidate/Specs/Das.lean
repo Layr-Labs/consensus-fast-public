@@ -2892,7 +2892,7 @@ def hintChunks : ℕ := 4
 
 /-- Maximum number of values emitted in the final early candidate chunk (`vl = 4 * n`) by
 late-schedule nodes (`isLateHintNode`), balancing late-row coverage against Hop-2 CPU headroom. -/
-def hintFinalCap : ℕ := 6
+def hintFinalCap : ℕ := 8
 
 /-- The valid votes of `l` that are not larger than the advertisement: the candidates for the
 smallest commonly validated value. -/
