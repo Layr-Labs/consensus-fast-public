@@ -560,9 +560,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, -, he⟩ | he |
           ⟨o, -, he⟩ | ⟨v, -, -, he⟩ | ⟨v, hv, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩ |
           ⟨S, v, L, -, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩ |
-          ⟨S'', late, -, -, hvH, he⟩ | ⟨pre, fresh, -, he⟩ | ⟨vK, kK, hvK, hkK, heK⟩ | hpn
-      rotate_right
-      · exact absurd hq (hpn.ne_253 (by decide))
+          ⟨S'', late, -, -, hvH, he⟩ | ⟨pre, fresh, -, he⟩ | ⟨vK, kK, hvK, hkK, heK⟩
       rotate_right
       · rw [hq] at heK; exact absurd heK.symm (encodeHintVote_ne_253 (by decide))
       · obtain ⟨v, h1, h2⟩ := ih.candSent msg hm hh q hq
@@ -585,7 +583,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
         | some b => exact absurd he.symm (encodeBallot_ne_253 (by decide) (by decide))
       · rcases he with he | ⟨-, he⟩
         · rw [hq] at he; exact absurd he.symm (encodeAck_ne_253 (by decide) (by decide))
-        · rw [hq] at he; exact absurd he.symm encodeRowAckFor_ne_253
+        · rw [hq] at he; simp [encodeRowAck] at he
       · rw [hq] at he; exact absurd he.symm (encodeHintRow_ne_253 (by decide))
       · rw [hq] at he; rcases pre with ⟨isF, preL⟩; cases isF <;> simp [encodeHint] at he
     · have hold : e ∈ ((impl f).node st n).fast.lock.candMsgs →
@@ -613,9 +611,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, -, he⟩ | he |
           ⟨o, -, he⟩ | ⟨v, -, -, he⟩ | ⟨v, -, he⟩ | ⟨o, ho, he⟩ | ⟨b, -, -, he⟩ |
           ⟨S, v, L, -, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩ |
-          ⟨S'', late, -, -, hvH, he⟩ | ⟨pre, fresh, -, he⟩ | ⟨vK, kK, hvK, hkK, heK⟩ | hpn
-      rotate_right
-      · exact absurd hq (hpn.ne_253 (by decide))
+          ⟨S'', late, -, -, hvH, he⟩ | ⟨pre, fresh, -, he⟩ | ⟨vK, kK, hvK, hkK, heK⟩
       rotate_right
       · rw [hq] at heK; exact absurd heK.symm (encodeHintVote_ne_253 (by decide))
       · exact (M _).2.1 _ (ih.blankSent msg hm hh hq)
@@ -638,15 +634,13 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
         | some b => exact absurd he.symm (encodeBallot_ne_253 (by decide) (by decide))
       · rcases he with he | ⟨-, he⟩
         · rw [hq] at he; exact absurd he.symm (encodeAck_ne_253 (by decide) (by decide))
-        · rw [hq] at he; exact absurd he.symm encodeRowAckFor_ne_253
+        · rw [hq] at he; simp [encodeRowAck] at he
       · rw [hq] at he; exact absurd he.symm (encodeHintRow_ne_253 (by decide))
       · rw [hq] at he; rcases pre with ⟨isF, preL⟩; cases isF <;> simp [encodeHint] at he
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, -, he⟩ | he |
           ⟨o, -, he⟩ | ⟨v, -, -, he⟩ | ⟨v, -, he⟩ | ⟨o, ho, he⟩ | ⟨b, -, -, he⟩ |
           ⟨S, v, L, -, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩ |
-          ⟨S'', late, -, -, hvH, he⟩ | ⟨pre, fresh, -, he⟩ | ⟨vK, kK, hvK, hkK, heK⟩ | hpn
-      rotate_right
-      · exact absurd hq (hpn.ne_253 (by decide))
+          ⟨S'', late, -, -, hvH, he⟩ | ⟨pre, fresh, -, he⟩ | ⟨vK, kK, hvK, hkK, heK⟩
       rotate_right
       · rw [hq] at heK; exact absurd heK.symm (encodeHintVote_ne_253 (by decide))
       · obtain ⟨v, h1, h2⟩ := ih.markSent msg hm hh q hq
@@ -672,7 +666,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
         | some b => exact absurd he.symm (encodeBallot_ne_253 (by decide) (by decide))
       · rcases he with he | ⟨-, he⟩
         · rw [hq] at he; exact absurd he.symm (encodeAck_ne_253 (by decide) (by decide))
-        · rw [hq] at he; exact absurd he.symm encodeRowAckFor_ne_253
+        · rw [hq] at he; simp [encodeRowAck] at he
       · rw [hq] at he; exact absurd he.symm (encodeHintRow_ne_253 (by decide))
       · rw [hq] at he; rcases pre with ⟨isF, preL⟩; cases isF <;> simp [encodeHint] at he
     · have hold : e ∈ ((impl f).node st n).fast.lock.markMsgs →
@@ -879,10 +873,7 @@ theorem das_rowKeep_props (f : ℕ) [StandardConfig f] {S : List ℕ} (hq : IsQu
     unfold rowKeep
     dsimp only
     rw [das_fullRowSize_eq f]
-    split_ifs with hc _
-    · rw [List.length_dropLast]
-      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
-      omega
+    split_ifs with hc
     · rw [List.length_append, List.length_take, List.length_drop]
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
       omega
@@ -914,13 +905,7 @@ theorem das_rowFull_weak_quorum (f : ℕ) [StandardConfig f] {S : List ℕ} (hq 
     unfold rowFull
     dsimp only
     rw [das_fullStateSize_eq f]
-    split_ifs with hc _ _
-    · rw [List.length_append, List.length_take, List.length_drop]
-      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
-      omega
-    · rw [List.length_dropLast]
-      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
-      omega
+    split_ifs with hc
     · rw [List.length_append, List.length_take, List.length_drop]
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
       omega

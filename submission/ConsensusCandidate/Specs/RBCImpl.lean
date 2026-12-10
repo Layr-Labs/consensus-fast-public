@@ -46,11 +46,17 @@ open Semantics
 
 namespace Serialize
 
-/-- Variable-length encoding of natural numbers (LEB128). -/
+/-- Variable-length encoding of natural numbers (LEB128).
+Recurse on bit length, so extraction uses a logarithmic recursion bound. -/
 def encodeNat (n : ℕ) : ByteString :=
   if n < 128 then [n.toUInt8] else (n % 128 + 128).toUInt8 :: encodeNat (n / 128)
-termination_by n
-decreasing_by omega
+termination_by n.log2
+decreasing_by
+  have hm : n / 128 ≠ 0 := by omega
+  apply (Nat.log2_lt hm).2
+  have hn := Nat.lt_log2_self (n := n)
+  rw [Nat.pow_succ] at hn
+  omega
 
 def decodeNat : ByteString → Option (ℕ × ByteString)
   | [] => none

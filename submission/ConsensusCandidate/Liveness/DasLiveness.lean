@@ -2220,7 +2220,7 @@ theorem sendMid_bootstrap (n : ℕ) (st : (Net f).State) :
 are recorded. -/
 structure BootstrapNet (st : (Net f).State) : Prop where
   inputSent : ∀ n, (dnode f st n).fast.inSent = true → ∃ v,
-    (n, dasPayload (encodeInput n v)) ∈ st.sent
+    (n, dasPayload (encodeInput v)) ∈ st.sent
   pingSent : ∀ n, (dnode f st n).fast.pingSent = true → (n, dasPayload encodePing) ∈ st.sent
   hintCountZero : ∀ n, (dnode f st n).fast.hintCount = 0 ↔ (dnode f st n).fast.hintOut = []
   hint0Sent : ∀ n, 1 ≤ (dnode f st n).fast.hintCount → ∃ isFinal vals,
@@ -2233,7 +2233,7 @@ structure BootstrapNet (st : (Net f).State) : Prop where
         (n, dasPayload encodeVoteOwn) ∈ st.sent) ∨
       ∃ v, (dnode f st n).fast.vote = some (some v) ∧
         (dnode f st n).fast.voteTicks < voteResendDelay ∧ (dnode f st n).fast.rowResent = false
-  inputRecv : ∀ n src v, (n, (src, dasPayload (encodeInput src v))) ∈ st.delivered →
+  inputRecv : ∀ n src v, (n, (src, dasPayload (encodeInput v))) ∈ st.delivered →
     ∃ w, (src, w) ∈ (dnode f st n).fast.inMsgs
   pingRecv : ∀ n src, (n, (src, dasPayload encodePing)) ∈ st.delivered →
     src ∈ (dnode f st n).fast.pingMsgs
@@ -2372,7 +2372,7 @@ theorem bootstrapNet_of_valid {st : (Net f).State} (hv : (Net f).sem.ValidState 
               (sendMid f n st).activate.1.fast.hintCount + 1 := by
             obtain ⟨-, h2, -, -, -, -, -, -, -, h5, -, -⟩ :=
               Node.fastSend_hint n (sendMid f n st).activate.1
-            rcases Fast.hintStep_spec n (sendMid f n st).activate.1.advertisement
+            rcases Fast.hintStep_spec n ((sendMid f n st).activate.1.hintCeiling n)
                 (sendMid f n st).activate.1.validVotes ((sendMid f n st).activate.1.preHint n) with
               ⟨hs0, -⟩ | ⟨_, _, _, _, _, _, _, hc, -, -⟩
             · rw [h2, hs0, h5]; exact Nat.le_succ _
