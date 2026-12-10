@@ -475,7 +475,7 @@ theorem Fast.castRow_spec (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) :
         (∃ L, F.rowResent = false ∧ r.2 = RowBody.full L ∧ nid ∈ rowFull r.1 ∧
           nodesOfMask (maskOfNodes r.1) = r.1 ∧ F.hintOut ≠ [] ∧
           let late := L.filter fun w => !isValid F.hintOut w
-          let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.head? == some nid || r.1.getLast? == some nid)
+          let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.getLast? == some nid || (!(inNats 0 r.1 && inNats 6 r.1) && r.1.head? == some nid))
           (F.castRow nid r dflt).1.grp.row = some (r.1, RowBody.full (F.hintOut ++ late)) ∧
           (F.castRow nid r dflt).2 = [encodeHintRow r.1 F.hintOut.length isFinal (.full late)]) ∨
         (∃ P, F.rowResent = false ∧ r.2 = RowBody.pref P ∧ nid ∈ rowKeep r.1 ∧ nid ∉ rowFull r.1 ∧
@@ -548,7 +548,8 @@ theorem Fast.mem_castRow {nid : ℕ} {r : Row} {dflt : ByteString} {F : Fast} {p
     exact .inl ⟨hr, List.mem_singleton.1 h⟩
   · rw [hm] at h
     refine .inr ⟨.full (L.filter fun w => !isValid F.hintOut w),
-      F.hintFinalSent && (!(L.filter fun w => !isValid F.hintOut w).isEmpty || r.1.head? == some nid || r.1.getLast? == some nid),
+      F.hintFinalSent && (!(L.filter fun w => !isValid F.hintOut w).isEmpty || r.1.getLast? == some nid ||
+        (!(inNats 0 r.1 && inNats 6 r.1) && r.1.head? == some nid)),
       hmk, hne, ?_, hr, List.mem_singleton.1 h⟩
     intro hf
     simp only [Bool.and_eq_true] at hf
@@ -564,7 +565,7 @@ theorem Fast.castRow_new {nid : ℕ} {r : Row} {dflt : ByteString} {F : Fast} {b
     (b = r ∧ (F.castRow nid r dflt).2 = [dflt]) ∨
       (∃ L, F.rowResent = false ∧ r.2 = RowBody.full L ∧ nodesOfMask (maskOfNodes r.1) = r.1 ∧
         let late := L.filter fun w => !isValid F.hintOut w
-        let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.head? == some nid || r.1.getLast? == some nid)
+        let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.getLast? == some nid || (!(inNats 0 r.1 && inNats 6 r.1) && r.1.head? == some nid))
         b = (r.1, RowBody.full (F.hintOut ++ late)) ∧
         (F.castRow nid r dflt).2 = [encodeHintRow r.1 F.hintOut.length isFinal (.full late)]) ∨
       (∃ P, F.rowResent = false ∧ r.2 = RowBody.pref P ∧ nodesOfMask (maskOfNodes r.1) = r.1 ∧
@@ -871,9 +872,9 @@ theorem encodeHintRow_cases (S : List ℕ) (c : ℕ) (isFinal : Bool) (body : Ro
     (∃ idx ps, packQuorum5 S = some idx ∧ idx < 21 ∧ c < 256 ∧ body = .pref ps ∧
       (∀ p ∈ ps, p.length = prefWidth) ∧
       encodeHintRow S c isFinal body = (21 + idx).toUInt8 :: c.toUInt8 :: ps.flatMap id) ∨
-    (∃ late, body = .full late ∧
+    (∃ late tail, body = .full late ∧ (late = [] ∨ tail = []) ∧
       encodeHintRow S c isFinal body =
-        253 :: 18 :: (Serialize.encodeNat (maskOfNodes S) ++ (Serialize.encodeNat c ++ encodeRowValues late))) ∨
+        253 :: 18 :: (Serialize.encodeNat (maskOfNodes S) ++ (Serialize.encodeNat c ++ (encodeRowValues late ++ tail)))) ∨
     (∃ ps, body = .pref ps ∧
       encodeHintRow S c isFinal body =
         253 :: 21 :: (Serialize.encodeNat (maskOfNodes S) ++ (Serialize.encodeNat c ++ encodePrefixes ps))) := by
@@ -882,13 +883,17 @@ theorem encodeHintRow_cases (S : List ℕ) (c : ℕ) (isFinal : Bool) (body : Ro
   | full late =>
     dsimp only
     cases hp : packQuorum5 S with
-    | none => exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨late, rfl, rfl⟩)))))))
+    | none => exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨late, [], rfl, .inr rfl, by simp⟩)))))))
     | some idx =>
       have hlt := (packQuorum5_lt hp).1
       cases isFinal with
       | true =>
         cases late with
-        | nil => exact .inl ⟨idx, rfl, hlt, rfl, rfl, rfl⟩
+        | nil =>
+          dsimp only
+          split_ifs
+          · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨[], List.replicate 61 0, rfl, .inl rfl, rfl⟩)))))))
+          · exact .inl ⟨idx, rfl, hlt, rfl, rfl, rfl⟩
         | cons v rest =>
           dsimp only
           cases hcb : encodeComb16Vals3 (v :: rest) with
@@ -899,9 +904,9 @@ theorem encodeHintRow_cases (S : List ℕ) (c : ℕ) (isFinal : Bool) (body : Ro
               split_ifs with hc
               · simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
                 exact .inr (.inr (.inr (.inl ⟨idx, v, rfl, hlt, hc.1, rfl, hc.2, rfl⟩)))
-              · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨[v], rfl, rfl⟩)))))))
+              · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨[v], [], rfl, .inr rfl, by simp⟩)))))))
             | cons _ _ =>
-              exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨_, rfl, rfl⟩)))))))
+              exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨_, [], rfl, .inr rfl, by simp⟩)))))))
           | some rp =>
             rcases rp with ⟨rem, payload⟩
             dsimp only
@@ -916,16 +921,16 @@ theorem encodeHintRow_cases (S : List ℕ) (c : ℕ) (isFinal : Bool) (body : Ro
                 split_ifs with hc
                 · simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
                   exact .inr (.inr (.inr (.inl ⟨idx, v, rfl, hlt, hc.1, rfl, hc.2, rfl⟩)))
-                · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨[v], rfl, rfl⟩)))))))
+                · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨[v], [], rfl, .inr rfl, by simp⟩)))))))
               | cons _ _ =>
-                exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨_, rfl, rfl⟩)))))))
+                exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨_, [], rfl, .inr rfl, by simp⟩)))))))
       | false =>
         cases late with
         | nil =>
           dsimp only
           split_ifs with hc
           · exact .inr (.inr (.inl ⟨idx, rfl, hlt, hc, rfl, rfl⟩))
-          · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨[], rfl, rfl⟩)))))))
+          · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨[], [], rfl, .inr rfl, by simp⟩)))))))
         | cons v rest =>
           cases rest with
           | nil =>
@@ -933,17 +938,17 @@ theorem encodeHintRow_cases (S : List ℕ) (c : ℕ) (isFinal : Bool) (body : Ro
             split_ifs with hc
             · simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
               exact .inr (.inr (.inr (.inl ⟨idx, v, rfl, hlt, hc.1, rfl, hc.2, rfl⟩)))
-            · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨[v], rfl, rfl⟩)))))))
+            · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨[v], [], rfl, .inr rfl, by simp⟩)))))))
           | cons w rest2 =>
             dsimp only
             cases hcb : encodeComb16Vals (v :: w :: rest2) with
-            | none => exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨_, rfl, rfl⟩)))))))
+            | none => exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨_, [], rfl, .inr rfl, by simp⟩)))))))
             | some payload =>
               dsimp only
               split_ifs with hc
               · simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
                 exact .inr (.inr (.inr (.inr (.inl ⟨idx, v :: w :: rest2, payload, rfl, hlt, hc.1, rfl, hcb, hc.2, rfl⟩))))
-              · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨_, rfl, rfl⟩)))))))
+              · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨_, [], rfl, .inr rfl, by simp⟩)))))))
   | pref ps =>
     dsimp only
     cases hp : packQuorum5 S with
@@ -1089,7 +1094,7 @@ theorem decodeHint_encodeHintRow (S : List ℕ) (c : ℕ) (isFinal : Bool) (body
     ⟨idx, -, hlt, -, -, h⟩ | ⟨idx, -, hlt, -, -, h⟩ | ⟨idx, -, hlt, -, -, h⟩ |
     ⟨idx, v, -, hlt, -, -, -, h⟩ | ⟨idx, late, payload, -, hlt, -, -, -, -, h⟩ |
     ⟨idx, rem, late, payload, -, hlt, -, -, -, hrem, -, h⟩ |
-    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
+    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, _, -, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
   · simp [decodeHint]
   · simp [decodeHint]
   · have hne := toUInt8_ne_253 (show idx < 253 by omega)
@@ -1128,7 +1133,7 @@ theorem decodeActivated_encodeHintRow (S : List ℕ) (c : ℕ) (isFinal : Bool) 
     ⟨idx, -, hlt, -, -, h⟩ | ⟨idx, -, hlt, -, -, h⟩ | ⟨idx, -, hlt, -, -, h⟩ |
     ⟨idx, v, -, hlt, -, -, -, h⟩ | ⟨idx, late, payload, -, hlt, -, -, -, -, h⟩ |
     ⟨idx, rem, late, payload, -, hlt, -, -, -, hrem, -, h⟩ |
-    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
+    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, _, -, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
   · simp [decodeActivated, toUInt8_ne_253 (show 83 + idx < 253 by omega)]
   · simp [decodeActivated, toUInt8_ne_253 (show 104 + idx < 253 by omega)]
   · simp [decodeActivated, toUInt8_ne_253 (show idx < 253 by omega)]
@@ -1156,7 +1161,7 @@ theorem decodeVoteSome_encodeHintRow (S : List ℕ) (c : ℕ) (isFinal : Bool) (
     ⟨idx, -, hlt, -, -, h⟩ | ⟨idx, -, hlt, -, -, h⟩ | ⟨idx, -, hlt, -, -, h⟩ |
     ⟨idx, v, -, hlt, -, -, hlen, h⟩ | ⟨idx, late, payload, -, hlt, -, -, -, hplen, h⟩ |
     ⟨idx, rem, late, payload, -, hlt, -, -, -, hrem, hplen, h⟩ |
-    ⟨idx, ps, -, hlt, -, -, hpw, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
+    ⟨idx, ps, -, hlt, -, -, hpw, h⟩ | ⟨late, _, -, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
   · simp [decodeVoteSome]
   · simp [decodeVoteSome]
   · have hne := toUInt8_ne_253 (show idx < 253 by omega)
@@ -1229,7 +1234,7 @@ theorem decodeRow_encodeHintRow (n : ℕ) (S : List ℕ) (c : ℕ) (isFinal : Bo
     ⟨idx, -, hlt, -, -, h⟩ | ⟨idx, -, hlt, -, -, h⟩ | ⟨idx, -, hlt, -, -, h⟩ |
     ⟨idx, v, -, hlt, -, -, -, h⟩ | ⟨idx, late, payload, -, hlt, -, -, -, -, h⟩ |
     ⟨idx, rem, late, payload, -, hlt, -, -, -, hrem, -, h⟩ |
-    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
+    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, _, -, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
   · have hto := toUInt8_toNat_lt (show 83 + idx < 256 by omega)
     have hne := toUInt8_ne_253 (show 83 + idx < 253 by omega)
     have hnl : ¬ 127 ≤ (83 + idx).toUInt8.toNat := by omega
@@ -1276,7 +1281,7 @@ theorem decodeOwnRow_encodeHintRow (n : ℕ) (S : List ℕ) (c : ℕ) (isFinal :
     ⟨idx, -, hlt, -, -, h⟩ | ⟨idx, -, hlt, -, -, h⟩ | ⟨idx, -, hlt, -, -, h⟩ |
     ⟨idx, v, -, hlt, -, -, -, h⟩ | ⟨idx, late, payload, -, hlt, -, -, -, -, h⟩ |
     ⟨idx, rem, late, payload, -, hlt, -, -, -, hrem, -, h⟩ |
-    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
+    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, _, -, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
   · have hto := toUInt8_toNat_lt (show 83 + idx < 256 by omega)
     have hnl : ¬ 190 ≤ (83 + idx).toUInt8.toNat := by omega
     simp only [decodeOwnRow, hnl, decide_false, Bool.false_and, Bool.false_eq_true, ite_false]
@@ -1316,7 +1321,7 @@ theorem decodeBallot_encodeHintRow (n : ℕ) (S : List ℕ) (c : ℕ) (isFinal :
     ⟨idx, -, hlt, -, -, h⟩ | ⟨idx, -, hlt, -, -, h⟩ | ⟨idx, -, hlt, -, -, h⟩ |
     ⟨idx, v, -, hlt, -, -, -, h⟩ | ⟨idx, late, payload, -, hlt, -, -, -, -, h⟩ |
     ⟨idx, rem, late, payload, -, hlt, -, -, -, hrem, -, h⟩ |
-    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
+    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, _, -, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
   · have hto := toUInt8_toNat_lt (show 83 + idx < 256 by omega)
     have hne := toUInt8_ne_253 (show 83 + idx < 253 by omega)
     have hnl : ¬ 211 ≤ (83 + idx).toUInt8.toNat := by omega
@@ -1363,7 +1368,7 @@ theorem decodeAck_encodeHintRow (n : ℕ) (S : List ℕ) (c : ℕ) (isFinal : Bo
     ⟨idx, -, hlt, -, -, h⟩ | ⟨idx, -, hlt, -, -, h⟩ | ⟨idx, -, hlt, -, -, h⟩ |
     ⟨idx, v, -, hlt, -, -, -, h⟩ | ⟨idx, late, payload, -, hlt, -, -, -, -, h⟩ |
     ⟨idx, rem, late, payload, -, hlt, -, -, -, hrem, hplen, h⟩ |
-    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
+    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, _, -, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
   · have hto := toUInt8_toNat_lt (show 83 + idx < 256 by omega)
     have hne := toUInt8_ne_253 (show 83 + idx < 253 by omega)
     have hnl : ¬ 232 ≤ (83 + idx).toUInt8.toNat := by omega
@@ -1459,7 +1464,7 @@ theorem decodeHintVote_encodeHintRow (S : List ℕ) (c : ℕ) (isFinal : Bool) (
     ⟨idx, -, hlt, -, -, h⟩ | ⟨idx, -, hlt, -, -, h⟩ | ⟨idx, -, hlt, -, -, h⟩ |
     ⟨idx, v, -, hlt, -, -, -, h⟩ | ⟨idx, late, payload, -, hlt, -, -, -, -, h⟩ |
     ⟨idx, rem, late, payload, -, hlt, -, -, -, hrem, hplen, h⟩ |
-    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
+    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, _, -, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
   · simp [decodeHintVote]; omega
   · simp [decodeHintVote]; omega
   · have hne := toUInt8_ne_253 (show idx < 253 by omega)
@@ -1553,7 +1558,7 @@ theorem encodeHintRow_ne_253 {S : List ℕ} {c : ℕ} {isFinal : Bool} {body : R
     ⟨idx, -, hlt, -, -, h⟩ | ⟨idx, -, hlt, -, -, h⟩ | ⟨idx, -, hlt, -, -, h⟩ |
     ⟨idx, v, -, hlt, -, -, -, h⟩ | ⟨idx, late, payload, -, hlt, -, -, -, -, h⟩ |
     ⟨idx, rem, late, payload, -, hlt, -, -, -, hrem, -, h⟩ |
-    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
+    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, _, -, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
   · intro heq; exact toUInt8_ne_253 (show 83 + idx < 253 by omega) (List.cons.inj heq).1
   · intro heq; exact toUInt8_ne_253 (show 104 + idx < 253 by omega) (List.cons.inj heq).1
   · intro heq; exact toUInt8_ne_253 (show idx < 253 by omega) (List.cons.inj heq).1
@@ -1579,7 +1584,7 @@ theorem encodeHintRow_ne_voteOwn (S : List ℕ) (c : ℕ) (isFinal : Bool) (body
     ⟨idx, -, hlt, -, -, h⟩ | ⟨idx, -, hlt, -, -, h⟩ | ⟨idx, -, -, -, -, h⟩ |
     ⟨idx, v, -, -, -, -, -, h⟩ | ⟨idx, late, payload, -, -, -, -, -, -, h⟩ |
     ⟨idx, rem, late, payload, -, -, -, -, -, -, hplen, h⟩ |
-    ⟨idx, ps, -, -, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
+    ⟨idx, ps, -, -, -, -, -, h⟩ | ⟨late, _, -, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
   · intro heq
     have := congrArg UInt8.toNat (List.cons.inj heq).1
     rw [toUInt8_toNat_lt (by omega)] at this; simp [encodeVoteOwn] at this; omega
@@ -1610,7 +1615,7 @@ theorem encodeHintRow_ne_rowAck (S : List ℕ) (c : ℕ) (isFinal : Bool) (body 
     ⟨idx, -, -, -, -, h⟩ | ⟨idx, -, -, -, -, h⟩ | ⟨idx, -, -, -, -, h⟩ |
     ⟨idx, v, -, -, -, -, -, h⟩ | ⟨idx, late, payload, -, -, -, -, -, -, h⟩ |
     ⟨idx, rem, late, payload, -, -, -, -, -, -, -, h⟩ |
-    ⟨idx, ps, -, -, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ <;>
+    ⟨idx, ps, -, -, -, -, -, h⟩ | ⟨late, _, -, -, h⟩ | ⟨ps, -, h⟩ <;>
     rw [h] <;> simp [encodeRowAck]
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
