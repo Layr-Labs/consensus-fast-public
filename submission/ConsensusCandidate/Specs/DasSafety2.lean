@@ -1149,6 +1149,24 @@ theorem das_decided_commit {st : (impl f).State} (hval : (impl f).sem.ValidState
     ∃ c, ((impl f).node st j).fast.grp.state = some (some c) ∧ c.2 = b.2 := by
   have G := das_groupInv hval
   have hjb := (node_is_byz_false j).2 hh
+  rcases h.2 with ⟨own, how, hvalue, hsub⟩ | hrow
+  · have hmem := hsub hj
+    unfold Group.commitSenders at hmem
+    have hpositive : ∃ c, ((impl f).node st j).fast.grp.state = some (some c) := by
+      rcases List.mem_append.1 hmem with hra | hrest
+      · obtain ⟨c, hc, -⟩ := G.rowAckRecv m _ hra hjb
+        exact ⟨c, hc⟩
+      rcases List.mem_append.1 hrest with ha | hs
+      · obtain ⟨-, S, hS, -⟩ := Group.mem_acks.1 ha
+        obtain ⟨c, hc, -⟩ := G.ackRecv m _ hS hjb
+        exact ⟨c, hc⟩
+      obtain ⟨-, o, ho, hp⟩ := Group.mem_states.1 hs
+      cases o with
+      | none => cases hp
+      | some c => exact ⟨c, G.stateRecv m _ ho hjb⟩
+    obtain ⟨c, hc⟩ := hpositive
+    exact ⟨c, hc, (das_commit_uniq hval hc how).trans hvalue⟩
+  have h := hrow
   have hval_of_wq : ∀ (W : List ℕ), IsWeakQuorum W →
       (∀ k ∈ W, (∃ c', (k, some c') ∈ ((impl f).node st m).fast.grp.stateMsgs ∧ IsQuorum c'.1 ∧ c'.2 = b.2) ∨
         ((k, some b.2) ∈ ((impl f).node st m).fast.voteMsgs ∧

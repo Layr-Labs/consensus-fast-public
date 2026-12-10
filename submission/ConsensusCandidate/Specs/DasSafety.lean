@@ -4275,7 +4275,7 @@ theorem _root_.Das.Group.mem_acks {G : Group} {p : List ℕ → Bool} {n : ℕ} 
 `R ⊆ F.grp.rowMsgs` together with `F.voteMsgs` certifies `(b.1, b.2)` or `stateFull b.1` sent
 value-bearing confirmations, and every member of `b.1` sent a full state for `b.2`, a compact ack
 for `b.1`, or a positive vote for `b.2` plus 0-byte ack. -/
-def _root_.Das.Fast.GrpDecided [ConsensusValSerial] (F : Fast) (b : Ballot) : Prop :=
+def _root_.Das.Fast.RowDecision [ConsensusValSerial] (F : Fast) (b : Ballot) : Prop :=
   IsQuorum b.1 ∧
     ((∃ R : List (ℕ × Row), R ⊆ F.grp.rowMsgs ∧
         (∃ Q : List ℕ, IsQuorum Q ∧ rowKeep b.1 ⊆ Q ∧
@@ -4291,6 +4291,13 @@ def _root_.Das.Fast.GrpDecided [ConsensusValSerial] (F : Fast) (b : Ballot) : Pr
     ∀ j ∈ b.1, (∃ c, (j, some c) ∈ F.grp.stateMsgs ∧ IsQuorum c.1 ∧ c.2 = b.2) ∨
       (j, b.1) ∈ F.grp.ackMsgs ∨ j ∈ F.grp.rowAckMsgs
 
+/-- The value of an acknowledged quorum is identified by the receiver's local commit
+or by the value evidence in the quorum's reports. -/
+def _root_.Das.Fast.GrpDecided [ConsensusValSerial] (F : Fast) (b : Ballot) : Prop :=
+  IsQuorum b.1 ∧
+    ((∃ c, F.grp.state = some (some c) ∧ c.2 = b.2 ∧ b.1 ⊆ F.grp.commitSenders) ∨
+      F.RowDecision b)
+
 /-- The node knows that no quorum of nodes committed to `b.2`: a quorum of nodes has another state
 than a quorum commit to `b.2`. -/
 def _root_.Das.Group.Dead [ConsensusValSerial] (G : Group) (b : Ballot) : Prop :=
@@ -4301,6 +4308,18 @@ theorem _root_.Das.Group.states_mono {G G' : Group} (h : G.stateMsgs ⊆ G'.stat
     (p : Option Ballot → Bool) : G.states p ⊆ G'.states p := fun _ hn =>
   have ⟨h1, v, h2, h3⟩ := Group.mem_states.1 hn
   Group.mem_states.2 ⟨h1, v, h h2, h3⟩
+
+omit [ConsensusCommittee] in
+theorem _root_.Das.Group.commitSenders_mono {G G' : Group}
+    (hr : G.rowAckMsgs ⊆ G'.rowAckMsgs) (ha : G.ackMsgs ⊆ G'.ackMsgs)
+    (hs : G.stateMsgs ⊆ G'.stateMsgs) : G.commitSenders ⊆ G'.commitSenders := by
+  intro j hj
+  simp only [Group.commitSenders, List.mem_append] at hj ⊢
+  rcases hj with hj | hj | hj
+  · exact .inl (hr hj)
+  · obtain ⟨hn, S, hS, hp⟩ := Group.mem_acks.1 hj
+    exact .inr (.inl (Group.mem_acks.2 ⟨hn, S, ha hS, hp⟩))
+  · exact .inr (.inr (Group.states_mono hs _ hj))
 
 omit [ConsensusCommittee] in
 theorem _root_.Das.Group.casters_mono {G G' : Group} (h : G.rowMsgs ⊆ G'.rowMsgs)
@@ -4535,8 +4554,8 @@ theorem _root_.Das.Fast.certifiesFor_spec {nid : ℕ} {F : Fast} {S : List ℕ} 
       exact isVoteFor_iff.1 h2
 
 variable [ConsensusValSerial] in
-theorem _root_.Das.Fast.grpDecided_spec {F : Fast} {b : Ballot} (h : F.grpDecided = some b) :
-    F.GrpDecided b := by
+theorem _root_.Das.Fast.rowDecision_spec {F : Fast} {b : Ballot} (h : F.rowDecision = some b) :
+    F.RowDecision b := by
   have hconf : ∀ j, F.confirms b j = true →
       (∃ c, (j, some c) ∈ F.grp.stateMsgs ∧ IsQuorum c.1 ∧ c.2 = b.2) ∨
       ((j, some b.2) ∈ F.voteMsgs ∧ (j ∈ F.grp.rowAckMsgs ∨ (j, b.1) ∈ F.grp.ackMsgs)) := by
@@ -4577,6 +4596,26 @@ theorem _root_.Das.Fast.grpDecided_spec {F : Fast} {b : Ballot} (h : F.grpDecide
       subst h4
       exact .inr (.inl h3)
     · exact .inr (.inr hra)
+
+variable [ConsensusValSerial] in
+theorem _root_.Das.Fast.grpDecided_spec {F : Fast} {b : Ballot} (h : F.grpDecided = some b) :
+    F.GrpDecided b := by
+  have rows (hr : F.rowDecision = some b) : F.GrpDecided b := by
+    have hs := Fast.rowDecision_spec hr
+    exact ⟨hs.1, .inr hs⟩
+  cases hs : F.grp.state with
+  | none => exact rows (by simpa [Fast.grpDecided, hs] using h)
+  | some o =>
+    cases o with
+    | none => exact rows (by simpa [Fast.grpDecided, hs] using h)
+    | some c =>
+      by_cases hq : isQuorumB F.grp.commitSenders = true
+      · have hb : (F.grp.commitSenders, c.2) = b := by
+          simpa [Fast.grpDecided, hs, hq] using h
+        subst b
+        exact ⟨(by simpa only [isQuorumB_eq, decide_eq_true_eq] using hq),
+          .inl ⟨c, hs, rfl, List.Subset.refl _⟩⟩
+      · exact rows (by simpa [Fast.grpDecided, hs, hq] using h)
 
 variable [ConsensusValSerial] in
 /-- A commit of `nid` is either a vote-quorum commit (`nid` and a quorum voted for `b.2`), or a
