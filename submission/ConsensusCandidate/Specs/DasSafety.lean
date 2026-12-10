@@ -2691,6 +2691,40 @@ private theorem decodeComb16Vals3_encodeComb16Vals3 {l : List ConsensusVal} {rem
       rw [hplen] at hlen1
       simp at hlen1
       omega
+    have hne65 : ((natToBytes256 (r / 3) ++
+        l.flatMap fun v => (ConsensusValSerial.encode v).drop 2) == List.replicate 65 0) = false := by
+      rw [beq_eq_false_iff_ne]
+      intro heq
+      have hlen65 := congrArg List.length heq
+      rw [hplen, List.length_replicate] at hlen65
+      have hlen1 : l.length = 1 := by omega
+      have hlen2 : ∀ q, q < 65536 → (natToBytes256 q).length ≤ 2 := by
+        intro q hq
+        unfold natToBytes256 natToBytes256Aux
+        split_ifs with hq1
+        · simp
+        · unfold natToBytes256Aux
+          split_ifs with hq2
+          · simp
+          · unfold natToBytes256Aux
+            have hq3 : q / 256 / 256 = 0 := by omega
+            simp [hq3]
+      cases l with
+      | nil => simp at hlen1
+      | cons v rest =>
+        cases rest with
+        | nil =>
+          have hr_lt : r < 65537 := by
+            have hb0 := combYs_bound 0 [v] (valHead16 (ConsensusValSerial.encode v) + 0)
+              (by simp [combYs])
+            simp at hb0
+            have hr_eq : r = valHead16 (ConsensusValSerial.encode v) := by
+              simp [r, combYs, combRankRev, chooseFast_eq]
+            omega
+          have := hlen2 (r / 3) (by omega)
+          simp at hlen65
+          omega
+        | cons _ _ => simp at hlen1
     have hpw : (combYs 0 l).reverse.Pairwise (· > ·) :=
       List.pairwise_reverse.2 (combYs_pairwise 0 l hsort)
     have hbd : ∀ z ∈ (combYs 0 l).reverse, z < 65576 := by
@@ -2703,7 +2737,7 @@ private theorem decodeComb16Vals3_encodeComb16Vals3 {l : List ConsensusVal} {rem
     refine ⟨Nat.mod_lt _ (by omega), ?_⟩
     unfold decodeComb16Vals3
     dsimp only
-    rw [hne0, hne]
+    rw [hne0, hne, hne65]
     simp only [Bool.or_self, Bool.false_eq_true, ite_false]
     rw [hdiv, hmod, List.take_left, List.drop_left, hrt, Nat.div_add_mod,
       combUnrankRev_combRankRev hsd, List.reverse_reverse]
@@ -3570,18 +3604,23 @@ private theorem splitFixed_flatMap_id {w : ℕ} {ps : List ByteString}
       List.drop_left' ha, hr]
 
 omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
-private theorem decodeLenPrefixed_encode (ps : List ByteString) :
-    decodeLenPrefixed ps.length (ps.flatMap fun p => Serialize.encodeNat p.length ++ p) = some ps := by
+private theorem decodeLenPrefixed_encode_append (ps : List ByteString) (tail : ByteString) :
+    decodeLenPrefixed ps.length ((ps.flatMap fun p => Serialize.encodeNat p.length ++ p) ++ tail) = some ps := by
   induction ps with
   | nil => rfl
   | cons a rest ih =>
-    have h : (a :: rest).flatMap (fun p => Serialize.encodeNat p.length ++ p) =
-        Serialize.encodeNat a.length ++ (a ++ rest.flatMap fun p => Serialize.encodeNat p.length ++ p) := by
+    have h : ((a :: rest).flatMap (fun p => Serialize.encodeNat p.length ++ p)) ++ tail =
+        Serialize.encodeNat a.length ++ (a ++ ((rest.flatMap fun p => Serialize.encodeNat p.length ++ p) ++ tail)) := by
       simp [List.flatMap_cons, List.append_assoc]
     rw [h, List.length_cons, decodeLenPrefixed, Serialize.decodeNat_encodeNat]
-    have hle : a.length ≤ (a ++ rest.flatMap fun p => Serialize.encodeNat p.length ++ p).length := by
+    have hle : a.length ≤ (a ++ ((rest.flatMap fun p => Serialize.encodeNat p.length ++ p) ++ tail)).length := by
       simp
     simp only [Option.bind_some, if_pos hle, List.take_left' rfl, List.drop_left' rfl, ih, Option.map_some]
+
+omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
+private theorem decodeLenPrefixed_encode (ps : List ByteString) :
+    decodeLenPrefixed ps.length (ps.flatMap fun p => Serialize.encodeNat p.length ++ p) = some ps := by
+  simpa using decodeLenPrefixed_encode_append ps []
 
 omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
 private theorem length_le_encodeLenPrefixed (ps : List ByteString) :
@@ -3617,6 +3656,22 @@ theorem _root_.Das.decodePrefixes_encodePrefixes (ps : List ByteString) :
       omega
     simp only [decodePrefixes, Serialize.decodeNat_encodeNat, Option.bind_some, if_pos hle,
       decodeLenPrefixed_encode]
+
+omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
+theorem _root_.Das.decodePrefixes_encodePrefixesPadded (ps : List ByteString) (minLen : ℕ) :
+    decodePrefixes (encodePrefixesPadded ps minLen) = some ps := by
+  unfold encodePrefixesPadded
+  dsimp only
+  rw [List.cons_append, List.append_assoc]
+  have hle : ps.length ≤ (Serialize.encodeNat ps.length ++
+      ((ps.flatMap fun (p : ByteString) => Serialize.encodeNat p.length ++ p) ++
+        List.replicate (minLen - (1 :: (Serialize.encodeNat ps.length ++
+          ps.flatMap fun (p : ByteString) => Serialize.encodeNat p.length ++ p)).length) 0)).length := by
+    have := length_le_encodeLenPrefixed ps
+    simp only [List.length_append]
+    omega
+  simp only [decodePrefixes, Serialize.decodeNat_encodeNat, Option.bind_some, if_pos hle,
+    decodeLenPrefixed_encode_append]
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
@@ -3658,8 +3713,22 @@ theorem _root_.Das.decodeRow_encodeRow {n : ℕ} {b : Row} (h : b.1.length ≤ n
             Bool.and_self, ite_true, hdiv, hmod, heq, decodeComb16Vals3, List.isEmpty_nil,
             Bool.true_or, Option.map_some]
         · rw [if_neg hstub]
-          simp only [decodeRow, hne, ite_false, hge, hlt2, h5, decide_true,
-            Bool.and_self, ite_true, hdiv, hmod, heq, hdec, Option.map_some]
+          by_cases hpad : (l.isEmpty && inNats 0 S && inNats 6 S) = true
+          · rw [if_pos hpad]
+            have hl : l = [] :=
+              List.isEmpty_iff.mp ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp hpad).1).1
+            subst hl
+            have hrem0 : rem = 0 := by
+              unfold encodeComb16Vals3 at hc
+              simp at hc
+              exact hc.1.symm
+            subst hrem0
+            simp only [decodeRow, hne, ite_false, hge, hlt2, h5, decide_true,
+              Bool.and_self, ite_true, hdiv, hmod, heq, decodeComb16Vals3, beq_self_eq_true,
+              Bool.or_true, Option.map_some]
+          · rw [if_neg hpad]
+            simp only [decodeRow, hne, ite_false, hge, hlt2, h5, decide_true,
+              Bool.and_self, ite_true, hdiv, hmod, heq, hdec, Option.map_some]
       | none =>
         split_ifs with hm he
         · have hS : nodesOfMask (maskOfNodes S) = S := beq_iff_eq.mp hm
@@ -3817,7 +3886,7 @@ theorem _root_.Das.decodeHintRow_encodeHintRow (n : ℕ) (S : List ℕ) (c : ℕ
       ⟨idx, hp, hlt, hc, rfl, h⟩ | ⟨idx, v, hp, hlt, hc, rfl, hlen, h⟩ |
       ⟨idx, late, payload, hp, hlt, hc, rfl, hcb, hplen, h⟩ |
       ⟨idx, rem, late, payload, hp, hlt, rfl, rfl, hcb, hrem, hplen, h⟩ |
-      ⟨idx, ps, hp, hlt, hc, rfl, hpw, h⟩ | ⟨late, rfl, h⟩ | ⟨ps, rfl, h⟩ <;> rw [h]
+      ⟨idx, ps, hp, hlt, hc, rfl, hpw, h⟩ | ⟨late, tail, rfl, hltail, h⟩ | ⟨ps, enc, rfl, henc, h⟩ <;> rw [h]
   · obtain ⟨-, heq, hSlen⟩ := packQuorum5_spec hp
     have hto := toUInt8_toNat_of_lt (show 83 + idx < 256 by omega)
     have h1 : 83 ≤ (83 + idx).toUInt8.toNat := by omega
@@ -3989,23 +4058,36 @@ theorem _root_.Das.decodeHintRow_encodeHintRow (n : ℕ) (S : List ℕ) (c : ℕ
             ite_true, ite_false]
       · next _ _ _ _ h5 => exact absurd rfl (h5 _ _ _)
   · refine ⟨some c, (fun h0 => by cases h0), .inl rfl, ?_⟩
-    have h1 : late.length ≤ (Serialize.encodeNat (maskOfNodes S) ++
-        (Serialize.encodeNat c ++ encodeRowValues late)).length := by
-      have := rowValues_length_le late
-      simp only [List.length_append]
-      omega
-    simp only [decodeHintRow, Serialize.decodeNat_encodeNat, Option.bind_some, hmk,
-      Bool.false_eq_true, ite_false]
-    split_ifs with hlen
-    · simp only [Serialize.decodeNat_encodeNat, Option.bind_some, rowValues_decode_encode late h1,
-        Option.map_some]
-    · rfl
+    rcases hltail with rfl | rfl
+    · simp only [decodeHintRow, Serialize.decodeNat_encodeNat, Option.bind_some, hmk,
+        Bool.false_eq_true, ite_false]
+      split_ifs with hlen
+      · simp only [Serialize.decodeNat_encodeNat, Option.bind_some, encodeRowValues, rowValueWidth,
+          encodeVals, List.flatMap_nil, List.append_nil, List.length_nil, Nat.mul_zero,
+          decodeRowValues, Nat.zero_div, Nat.zero_le, ite_true, Nat.zero_mod, decodeVals,
+          Option.map_some]
+      · rfl
+    · rw [List.append_nil]
+      have h1 : late.length ≤ (Serialize.encodeNat (maskOfNodes S) ++
+          (Serialize.encodeNat c ++ encodeRowValues late)).length := by
+        have := rowValues_length_le late
+        simp only [List.length_append]
+        omega
+      simp only [decodeHintRow, Serialize.decodeNat_encodeNat, Option.bind_some, hmk,
+        Bool.false_eq_true, ite_false]
+      split_ifs with hlen
+      · simp only [Serialize.decodeNat_encodeNat, Option.bind_some, rowValues_decode_encode late h1,
+          Option.map_some]
+      · rfl
   · refine ⟨some c, (fun h0 => by cases h0), .inl rfl, ?_⟩
+    have hdec : decodePrefixes enc = some ps := by
+      rcases henc with rfl | ⟨minLen, rfl⟩
+      · exact decodePrefixes_encodePrefixes ps
+      · exact decodePrefixes_encodePrefixesPadded ps minLen
     simp only [decodeHintRow, Serialize.decodeNat_encodeNat, Option.bind_some, hmk,
       Bool.false_eq_true, ite_false]
     split_ifs with hlen
-    · simp only [Serialize.decodeNat_encodeNat, Option.bind_some, decodePrefixes_encodePrefixes,
-        Option.map_some]
+    · simp only [Serialize.decodeNat_encodeNat, Option.bind_some, hdec, Option.map_some]
     · rfl
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
@@ -4158,6 +4240,7 @@ theorem _root_.Das.rowKeep_sublist_canonNodes (S : List ℕ) :
   dsimp only
   split_ifs
   · exact List.dropLast_sublist _
+  · exact take_append_drop_sublist 3 (canonNodes S)
   · exact take_append_drop_sublist 2 (canonNodes S)
   · exact List.drop_sublist _ _
 
@@ -4168,6 +4251,7 @@ theorem _root_.Das.rowFull_sublist_rowKeep (S : List ℕ) :
   dsimp only
   split_ifs
   · exact take_append_drop_sublist 2 (rowKeep S)
+  · exact List.dropLast_sublist _
   · exact List.dropLast_sublist _
   · exact take_append_drop_sublist 2 (rowKeep S)
   · exact List.drop_sublist _ _
@@ -5051,7 +5135,7 @@ theorem handleMsg_hintRow_rec (src : ℕ) (s : Node) (S : List ℕ) (c : ℕ) (i
       ⟨idx, -, hlt, -, -, heq⟩ | ⟨idx, -, hlt, -, -, heq⟩ | ⟨idx, -, hlt, -, -, heq⟩ |
       ⟨idx, v, -, hlt, -, -, -, heq⟩ | ⟨idx, late, payload, -, hlt, -, -, -, -, heq⟩ |
       ⟨idx, rem, late, payload, -, hlt, -, -, -, hrem, hplen, heq⟩ |
-      ⟨idx, ps, -, hlt, -, -, -, heq⟩ | ⟨late, -, heq⟩ | ⟨ps, -, heq⟩
+      ⟨idx, ps, -, hlt, -, -, -, heq⟩ | ⟨late, _, -, -, heq⟩ | ⟨ps, _, -, -, heq⟩
   · have hne253 : (83 + idx).toUInt8 ≠ 253 := toUInt8_ne_const (by omega) (by simp; omega)
     have hne126 : (83 + idx).toUInt8 ≠ 126 := toUInt8_ne_const (by omega) (by simp; omega)
     have hr : s.fast.recv participants.length src (encodeHintRow S c isFinal body) =

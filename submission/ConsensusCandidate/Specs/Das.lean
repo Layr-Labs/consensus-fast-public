@@ -1583,10 +1583,10 @@ def encodeComb16Vals3 (l : List ConsensusVal) : Option (ℕ × ByteString) :=
     else none
   else none
 
-/-- Inverse of `encodeComb16Vals3`. Accepts both the 1-byte (`[]`) and 2-byte (`[0]`) empty-stub
-encodings when `rem = 0`. -/
+/-- Inverse of `encodeComb16Vals3`. Accepts the 1-byte (`[]`), 2-byte (`[0]`), and 66-byte
+anti-preemption padded (`List.replicate 65 0`) empty-stub encodings when `rem = 0`. -/
 def decodeComb16Vals3 (rem : ℕ) (p : ByteString) : Option (List ConsensusVal) :=
-  if p.isEmpty || p == [0] then if rem = 0 then some [] else none
+  if p.isEmpty || p == [0] || p == List.replicate 65 0 then if rem = 0 then some [] else none
   else if decide (1 ≤ p.length / 62) && decide (p.length / 62 ≤ 40) then
     let r := 3 * bytes256ToNat (p.take (p.length % 62)) + rem
     decodeCombTails 0 (combUnrankRev (p.length / 62) r).reverse (p.drop (p.length % 62))
@@ -1695,6 +1695,12 @@ def encodePrefixes (ps : List ByteString) : ByteString :=
   else
     1 :: (encodeNat ps.length ++ ps.flatMap fun p => encodeNat p.length ++ p)
 
+/-- Length-prefixed prefix encoding padded with trailing zero bytes to at least `minLen` bytes.
+Decoded identically by `decodePrefixes` because `decodeLenPrefixed 0 _` ignores trailing bytes. -/
+def encodePrefixesPadded (ps : List ByteString) (minLen : ℕ) : ByteString :=
+  let body := 1 :: (encodeNat ps.length ++ ps.flatMap fun p => encodeNat p.length ++ p)
+  body ++ List.replicate (minLen - body.length) 0
+
 /-- Inverse of `encodePrefixes`. -/
 def decodePrefixes : ByteString → Option (List ByteString)
   | 0 :: q =>
@@ -1705,10 +1711,15 @@ def decodePrefixes : ByteString → Option (List ByteString)
       if m.1 ≤ q.length then decodeLenPrefixed m.1 m.2 else none
   | _ => none
 
-/-- Payload tail for a `packQuorum5` combinadic row: omits the 1-byte `[0]` stub suffix (`72 B`
-wire) when `l` is empty on a canonical quorum without node `0` containing node `6`. -/
+/-- Payload tail for a `packQuorum5` combinadic row:
+- omits the `[0]` stub suffix (`72 B` wire) when `l` is empty on `0 ∉ S ∧ 6 ∈ S` (`S[4]` stub);
+- pads the empty stub to `66 B` payload (`137 B` wire > `136 B` max `encodeVote`) when `l` is empty
+  on `0 ∈ S ∧ 6 ∈ S` (`S[2]` stub) so target rows never preempt non-target positive votes in `withhold`;
+- otherwise returns `payload` unchanged. -/
 def rowCombTail (S : List ℕ) (l : List ConsensusVal) (payload : ByteString) : ByteString :=
-  if l.isEmpty && !inNats 0 S && inNats 6 S then [] else payload
+  if l.isEmpty && !inNats 0 S && inNats 6 S then []
+  else if l.isEmpty && inNats 0 S && inNats 6 S then List.replicate 65 0
+  else payload
 
 /-- The encoding of a row:
 - `RowBody.full l`: uses a 3-way quorum tag (`127..189`) plus mod-3 combinadic 16-bit prefix
@@ -1870,11 +1881,15 @@ def encodeHintRow (S : List ℕ) (c : ℕ) (isFinal : Bool) (body : RowBody) : B
   match body with
   | .full late =>
     match packQuorum5 S, isFinal, late with
-    | some idx, true, [] => [(83 + idx).toUInt8]
+    | some idx, true, [] =>
+      if inNats 0 S && inNats 6 S then
+        253 :: 18 :: (encodeNat (maskOfNodes S) ++ (encodeNat c ++ (encodeRowValues [] ++ List.replicate 61 0)))
+      else [(83 + idx).toUInt8]
     | some idx, true, v :: rest =>
       match encodeComb16Vals3 (v :: rest) with
       | some (rem, payload) =>
-        if rem < 3 && 64 ≤ payload.length then (42 + idx * 3 + rem).toUInt8 :: payload
+        if rem < 3 && 64 ≤ payload.length && !(!inNats 0 S && inNats 6 S && rest.isEmpty) then
+          (42 + idx * 3 + rem).toUInt8 :: payload
         else
           match rest with
           | [] =>
@@ -1892,7 +1907,9 @@ def encodeHintRow (S : List ℕ) (c : ℕ) (isFinal : Bool) (body : RowBody) : B
         | _ :: _ =>
           253 :: 18 :: (encodeNat (maskOfNodes S) ++ (encodeNat c ++ encodeRowValues late))
     | some idx, false, [] =>
-      if c < 256 then [idx.toUInt8, c.toUInt8]
+      if !inNats 0 S && inNats 6 S then
+        253 :: 18 :: (encodeNat (maskOfNodes S) ++ (encodeNat c ++ (encodeRowValues [] ++ List.replicate 61 0)))
+      else if c < 256 then [idx.toUInt8, c.toUInt8]
       else 253 :: 18 :: (encodeNat (maskOfNodes S) ++ (encodeNat c ++ encodeRowValues late))
     | some idx, false, [v] =>
       let e := ConsensusValSerial.encode v
@@ -1910,7 +1927,10 @@ def encodeHintRow (S : List ℕ) (c : ℕ) (isFinal : Bool) (body : RowBody) : B
     match packQuorum5 S, isFinal, lateP with
     | some idx, true, [] => [(104 + idx).toUInt8]
     | some idx, _, ps =>
-      if c < 256 && ps.all (fun p => p.length == prefWidth) then
+      if !inNats 0 S && inNats 6 S then
+        let pfxLen := 2 + (encodeNat (maskOfNodes S)).length + (encodeNat c).length
+        253 :: 21 :: (encodeNat (maskOfNodes S) ++ (encodeNat c ++ encodePrefixesPadded ps (66 - pfxLen)))
+      else if c < 256 && ps.all (fun p => p.length == prefWidth) then
         (21 + idx).toUInt8 :: c.toUInt8 :: ps.flatMap id
       else 253 :: 21 :: (encodeNat (maskOfNodes S) ++ (encodeNat c ++ encodePrefixes ps))
     | none, _, ps =>
@@ -2282,9 +2302,11 @@ otherwise the middle member (`S[2]`) takes the 2-byte (`73 B` wire) stub role to
 early positive votes. -/
 def rowKeep (S : List ℕ) : List ℕ :=
   let c := canonNodes S
-  if c.length = fullRowSize + 1 && 2 < c.length then
+  if c.length = fullRowSize + 1 && 3 < c.length then
     if !inNats 0 c && inNats (participants.length - 1) c then
       c.dropLast
+    else if !inNats 0 c && !inNats (participants.length - 1) c then
+      c.take 3 ++ c.drop 4
     else
       c.take 2 ++ c.drop 3
   else
@@ -2294,8 +2316,9 @@ def rowKeep (S : List ℕ) : List ℕ :=
 one honest full sender). When `rowKeep S` has `fullStateSize + 1` members: on quorums where the
 last participant is the stub (`0 ∉ S` and `n - 1 ∈ S`), assigns the compact prefix role
 (`rowKeep \ rowFull`) to `k[2]` if `k[2]` uses the early-hint schedule (`!isLateHintNode`), or to
-`k.getLast?` otherwise, maximizing late-schedule coverage inside `rowFull S`; on all other quorums
-drops `k[2]` (`S[3]`). -/
+`k.getLast?` otherwise, maximizing late-schedule coverage inside `rowFull S`; on `0 ∉ S` and
+`n - 1 ∉ S` (`[1, 2, 3, 4, 5]` for `n = 7`), keeps all three late-schedule nodes `[S[0], S[1], S[2]]`
+in `rowFull S` with `S[3]` as stub and `S[4]` as prefix; on all other quorums drops `k[2]` (`S[3]`). -/
 def rowFull (S : List ℕ) : List ℕ :=
   let k := rowKeep S
   if k.length = fullStateSize + 1 && 2 < k.length then
@@ -2305,6 +2328,8 @@ def rowFull (S : List ℕ) : List ℕ :=
         k.take 2 ++ k.drop 3
       else
         k.dropLast
+    else if !inNats 0 c && !inNats (participants.length - 1) c then
+      k.dropLast
     else
       k.take 2 ++ k.drop 3
   else
@@ -2336,7 +2361,9 @@ def Fast.castRow (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) : Fast × 
     if inNats nid (rowFull r.1) && !F.hintOut.isEmpty && (nodesOfMask (maskOfNodes r.1) == r.1) &&
         !F.rowResent then
       let late := L.filter fun w => !isValid F.hintOut w
-      let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.head? == some nid || r.1.getLast? == some nid)
+      let isFinal := F.hintFinalSent &&
+        (!late.isEmpty || r.1.getLast? == some nid ||
+          (!(inNats 0 r.1 && inNats 6 r.1) && r.1.head? == some nid))
       ({ F with vote := some none, grp := { F.grp with row := some (r.1, .full (F.hintOut ++ late)) } },
         [encodeHintRow r.1 F.hintOut.length isFinal (.full late)])
     else ({ F with vote := some none, grp := { F.grp with row := some r } }, [dflt])
