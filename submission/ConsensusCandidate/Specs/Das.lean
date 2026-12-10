@@ -1583,9 +1583,10 @@ def encodeComb16Vals3 (l : List ConsensusVal) : Option (ℕ × ByteString) :=
     else none
   else none
 
-/-- Inverse of `encodeComb16Vals3`. -/
+/-- Inverse of `encodeComb16Vals3`. Accepts both the 1-byte (`[]`) and 2-byte (`[0]`) empty-stub
+encodings when `rem = 0`. -/
 def decodeComb16Vals3 (rem : ℕ) (p : ByteString) : Option (List ConsensusVal) :=
-  if p == [0] then if rem = 0 then some [] else none
+  if p.isEmpty || p == [0] then if rem = 0 then some [] else none
   else if decide (1 ≤ p.length / 62) && decide (p.length / 62 ≤ 40) then
     let r := 3 * bytes256ToNat (p.take (p.length % 62)) + rem
     decodeCombTails 0 (combUnrankRev (p.length / 62) r).reverse (p.drop (p.length % 62))
@@ -1704,17 +1705,24 @@ def decodePrefixes : ByteString → Option (List ByteString)
       if m.1 ≤ q.length then decodeLenPrefixed m.1 m.2 else none
   | _ => none
 
+/-- Payload tail for a `packQuorum5` combinadic row: omits the 1-byte `[0]` stub suffix (`72 B`
+wire) when `l` is empty on a canonical quorum without node `0` containing node `6`. -/
+def rowCombTail (S : List ℕ) (l : List ConsensusVal) (payload : ByteString) : ByteString :=
+  if l.isEmpty && !inNats 0 S && inNats 6 S then [] else payload
+
 /-- The encoding of a row:
 - `RowBody.full l`: uses a 3-way quorum tag (`127..189`) plus mod-3 combinadic 16-bit prefix
-  packing when `b.1` is a canonical 5-of-7 quorum and `l` is combinadic-eligible, a stub tag
-  `253 :: 9` when `l` is empty, or general fallback `253 :: 10` / `253 :: 11`.
+  packing when `b.1` is a canonical 5-of-7 quorum and `l` is combinadic-eligible (with 1-byte
+  `72 B`-wire empty stub when `0 ∉ b.1` and `6 ∈ b.1`), a stub tag `253 :: 9` when `l` is empty,
+  or general fallback `253 :: 10` / `253 :: 11`.
 - `RowBody.pref ps`: uses `253 :: 4` (bitmask quorum) or `253 :: 16` (general quorum) plus
   `encodePrefixes ps`. -/
 def encodeRow (b : Row) : ByteString :=
   match b.2 with
   | .full l =>
     match packQuorum5 b.1, encodeComb16Vals3 l with
-    | some idx, some (rem, payload) => (127 + idx * 3 + rem).toUInt8 :: payload
+    | some idx, some (rem, payload) =>
+      (127 + idx * 3 + rem).toUInt8 :: rowCombTail b.1 l payload
     | _, _ =>
       if nodesOfMask (maskOfNodes b.1) == b.1 then
         if l.isEmpty then 253 :: 9 :: encodeNat (maskOfNodes b.1)
@@ -1820,18 +1828,33 @@ def decodeAck (n : ℕ) : ByteString → Option (List ℕ)
       some (unpackQuorum5 (tag.toNat - 232))
     else none
 
+/-- Body of an early-candidate chunk: empty body omits the value list (`encodeNat (2 * off)`),
+combinadic-eligible sorted 64-byte lists (`1..40` values) use `encodeNat (2 * off + 1) ++ payload`,
+and all other lists fall back to `encodeNat (2 * off) ++ encodeRowValues vals`. -/
+def encodeHintBody (off : ℕ) (vals : List ConsensusVal) : ByteString :=
+  if vals.isEmpty then encodeNat (2 * off)
+  else
+    match encodeComb16Vals vals with
+    | some payload => encodeNat (2 * off + 1) ++ payload
+    | none => encodeNat (2 * off) ++ encodeRowValues vals
+
+/-- Parse the body of an early-candidate chunk. -/
+def decodeHintBody (budget : ℕ) (q : ByteString) : Option (ℕ × List ConsensusVal) :=
+  (decodeNat q).bind fun m =>
+    if m.1 % 2 = 1 then (decodeComb16Vals m.2).map fun v => (m.1 / 2, v)
+    else if m.2.isEmpty then some (m.1 / 2, [])
+    else (decodeRowValues budget m.2).map fun v => (m.1 / 2, v)
+
 /-- The payload carrying early candidate values `vals`, which follow the `off` values sent before.
 When `isFinal = true`, uses tag `253 :: 22` to close the sender's early candidate stream. -/
 def encodeHint (isFinal : Bool) (off : ℕ) (vals : List ConsensusVal) : ByteString :=
-  if isFinal then 253 :: 22 :: (encodeNat off ++ encodeRowValues vals)
-  else 253 :: 17 :: (encodeNat off ++ encodeRowValues vals)
+  if isFinal then 253 :: 22 :: encodeHintBody off vals
+  else 253 :: 17 :: encodeHintBody off vals
 
 /-- Parse early candidate values, returning `(isFinal, off, vals)`. -/
 def decodeHint : ByteString → Option (Bool × ℕ × List ConsensusVal)
-  | 253 :: 17 :: q =>
-    (decodeNat q).bind fun m => (decodeRowValues q.length m.2).map fun v => (false, m.1, v)
-  | 253 :: 22 :: q =>
-    (decodeNat q).bind fun m => (decodeRowValues q.length m.2).map fun v => (true, m.1, v)
+  | 253 :: 17 :: q => (decodeHintBody q.length q).map fun p => (false, p.1, p.2)
+  | 253 :: 22 :: q => (decodeHintBody q.length q).map fun p => (true, p.1, p.2)
   | _ => none
 
 /-- The payload casting a hint-backed row `(S, body)` referencing the sender's early candidate
@@ -2244,23 +2267,46 @@ first; the short payload comes from them. -/
 def stateFull (S : List ℕ) : List ℕ :=
   (canonNodes S).drop ((canonNodes S).length - fullStateSize)
 
+/-- Whether participant `nid` uses the late `[n, 2n, 3n, 4n]` early-hint schedule (`{0, 1, 2, 3, 6}`
+for `n = 7`), covering `S[0]` and `S[1]` (copy #6 senders) plus `node 6`, while the remaining
+participants (`{4, 5}`) emit chunks 3 and 4 slightly earlier (`[n, 2n, 3n - 1, 4n - 2]`, uncapped)
+to stagger Chunk-4 arrivals and reduce Hop-2 hint CPU contention. -/
+def isLateHintNode (nid n : ℕ) : Bool :=
+  decide (nid ≤ n / 2) || decide (nid + 1 = n)
+
 /-- Non-stub members of `S` (`f + 2` members in `StandardConfig f`, guaranteeing at least two
-honest non-stub row senders whenever `1 ≤ f`). When `S` has `fullRowSize + 1` members (e.g. 5 of 7),
-drops the middle member (`S[2]`) as the 1-byte stub sender to minimize critical-path preemption. -/
+honest non-stub row senders whenever `1 ≤ f`). When `S` has `fullRowSize + 1` members (e.g. 5 of 7):
+if node `0` is absent and the last participant (`n - 1`) is present, the last participant takes the
+1-byte (`72 B` wire) stub role so its critical-path row transmission never carries late values;
+otherwise the middle member (`S[2]`) takes the 2-byte (`73 B` wire) stub role to avoid preempting
+early positive votes. -/
 def rowKeep (S : List ℕ) : List ℕ :=
   let c := canonNodes S
   if c.length = fullRowSize + 1 && 2 < c.length then
-    c.take 2 ++ c.drop 3
+    if !inNats 0 c && inNats (participants.length - 1) c then
+      c.dropLast
+    else
+      c.take 2 ++ c.drop 3
   else
     c.drop (c.length - fullRowSize)
 
 /-- Full-value members of `rowKeep S` (`f + 1` members in `StandardConfig f`, guaranteeing at least
-one honest full sender). When `rowKeep S` has `fullStateSize + 1` members, drops its 3rd entry
-(`S[3]` for 5 of 7) so that member sends compact hint-backed prefixes (`RowBody.pref`). -/
+one honest full sender). When `rowKeep S` has `fullStateSize + 1` members: on quorums where the
+last participant is the stub (`0 ∉ S` and `n - 1 ∈ S`), assigns the compact prefix role
+(`rowKeep \ rowFull`) to `k[2]` if `k[2]` uses the early-hint schedule (`!isLateHintNode`), or to
+`k.getLast?` otherwise, maximizing late-schedule coverage inside `rowFull S`; on all other quorums
+drops `k[2]` (`S[3]`). -/
 def rowFull (S : List ℕ) : List ℕ :=
   let k := rowKeep S
   if k.length = fullStateSize + 1 && 2 < k.length then
-    k.take 2 ++ k.drop 3
+    let c := canonNodes S
+    if !inNats 0 c && inNats (participants.length - 1) c then
+      if !isLateHintNode (k.getD 2 0) participants.length then
+        k.take 2 ++ k.drop 3
+      else
+        k.dropLast
+    else
+      k.take 2 ++ k.drop 3
   else
     k.drop (k.length - fullStateSize)
 
@@ -2290,7 +2336,7 @@ def Fast.castRow (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) : Fast × 
     if inNats nid (rowFull r.1) && !F.hintOut.isEmpty && (nodesOfMask (maskOfNodes r.1) == r.1) &&
         !F.rowResent then
       let late := L.filter fun w => !isValid F.hintOut w
-      let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.head? == some nid)
+      let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.head? == some nid || r.1.getLast? == some nid)
       ({ F with vote := some none, grp := { F.grp with row := some (r.1, .full (F.hintOut ++ late)) } },
         [encodeHintRow r.1 F.hintOut.length isFinal (.full late)])
     else ({ F with vote := some none, grp := { F.grp with row := some r } }, [dflt])
@@ -2318,11 +2364,14 @@ def Fast.voteMsg (v : ConsensusVal) (F : Fast) : ByteString :=
     | none => encodeVote (some v)
   else encodeVote (some v)
 
-/-- Whether a list of natural numbers is monotonically non-decreasing. -/
-def isMono : List ℕ → Bool
+/-- Whether a list of `(arrivalTime, senderId)` pairs is strictly increasing in arrival order
+(breaking equal arrival times by strictly increasing sender ID). -/
+def isMonoArrival : List (ℕ × ℕ) → Bool
   | [] => true
   | [_] => true
-  | a :: b :: l => decide (a ≤ b) && isMono (b :: l)
+  | a :: b :: l =>
+    (decide (a.1 < b.1) || (decide (a.1 = b.1) && decide (a.2 < b.2))) &&
+      isMonoArrival (b :: l)
 
 /-- Unordered pairs of distinct elements from `l`. -/
 def unorderedPairs : List ℕ → List (ℕ × ℕ)
@@ -2355,14 +2404,19 @@ def noneBelow (c : List (ℕ × ConsensusVal)) (votes : List ConsensusVal) (p : 
     votes.all fun w => isValid (c.map Prod.snd) w || decide (inputPad w < p) ||
       !lexLt (ConsensusValSerial.encode w) (ConsensusValSerial.encode u)
 
-/-- Check one copy-index assignment `(kOf)` against observed arrival order `peerPads`: if monotone,
-tighten `acc` with the implied lower bound on `inputPad` of `miss`. -/
+/-- Check one copy-index assignment `(kOf)` against observed arrival order `peerPads`: if consistent
+with arrival order (including sender-ID tie-breaking), tighten `acc` with the implied lower bound
+on `inputPad` of `miss`. -/
 def checkArrivalWorld (peerPads : List (ℕ × ℕ)) (miss : ℕ) (kOf : ℕ → ℕ) (acc : Option ℕ) :
     Option ℕ :=
-  let obsT := peerPads.map fun mp => kOf mp.1 * (inputBaseBytes + mp.2)
-  if isMono obsT then
-    let tLast := obsT.getD (obsT.length - 1) 0
-    let lb := ceilDiv tLast (kOf miss) - inputBaseBytes
+  let obs := peerPads.map fun mp => (kOf mp.1 * (inputBaseBytes + mp.2), mp.1)
+  if isMonoArrival obs then
+    let last := obs.getD (obs.length - 1) (0, 0)
+    let km := kOf miss
+    let lb :=
+      if km = 0 then 0
+      else if miss < last.2 then (last.1 / km + 1) - inputBaseBytes
+      else ceilDiv last.1 km - inputBaseBytes
     updateOptMin acc lb
   else acc
 
@@ -2393,8 +2447,8 @@ def Fast.earlyVote (nid : ℕ) (c : List (ℕ × ConsensusVal)) (votes : List Co
             let acc1 :=
               allPeers.foldl (fun acc f1 =>
                 let honT := (peerPads.filter fun mp => mp.1 != f1).map fun mp =>
-                  kHon mp.1 nid * (inputBaseBytes + mp.2)
-                if !isMono honT then acc
+                  (kHon mp.1 nid * (inputBaseBytes + mp.2), mp.1)
+                if !isMonoArrival honT then acc
                 else
                   (List.range (kHon f1 nid)).foldl (fun a dk =>
                     let kf1 := dk + 1
@@ -2405,8 +2459,8 @@ def Fast.earlyVote (nid : ℕ) (c : List (ℕ × ConsensusVal)) (votes : List Co
                 let f1 := fp.1
                 let f2 := fp.2
                 let honT := (peerPads.filter fun mp => mp.1 != f1 && mp.1 != f2).map fun mp =>
-                  kHon mp.1 nid * (inputBaseBytes + mp.2)
-                if !isMono honT then acc
+                  (kHon mp.1 nid * (inputBaseBytes + mp.2), mp.1)
+                if !isMonoArrival honT then acc
                 else
                   let hLt := (participants.filter fun j =>
                     decide (j < nid) && j != f1 && j != f2).length
@@ -2840,13 +2894,6 @@ def hintChunks : ℕ := 4
 late-schedule nodes (`isLateHintNode`), balancing late-row coverage against Hop-2 CPU headroom. -/
 def hintFinalCap : ℕ := 6
 
-/-- Whether participant `nid` uses the late `[n, 2n, 3n, 4n]` early-hint schedule (`{0, 1, 2, 3, 6}`
-for `n = 7`), covering `S[0]` and `S[1]` (copy #6 senders) plus `node 6`, while the remaining
-participants (`{4, 5}`) emit chunks 3 and 4 slightly earlier (`[n, 2n, 3n - 1, 4n - 2]`, uncapped)
-to stagger Chunk-4 arrivals and reduce Hop-2 hint CPU contention. -/
-def isLateHintNode (nid n : ℕ) : Bool :=
-  decide (nid ≤ n / 2) || decide (nid + 1 = n)
-
 /-- The valid votes of `l` that are not larger than the advertisement: the candidates for the
 smallest commonly validated value. -/
 def hintCands (proposal : Option ConsensusVal) (l : List ConsensusVal) : List ConsensusVal :=
@@ -2881,9 +2928,9 @@ def Fast.hintStep (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
       decide (votes.length = c3) || decide (votes.length = c4)
   if decide (0 < n) && atChunk && decide (F.hintSeen < votes.length) && F.vote.isNone &&
       !F.hintFinalSent then
-    let fresh := hintCands proposal (votes.take (votes.length - F.hintSeen))
+    let fresh := sortByHead16 (hintCands proposal (votes.take (votes.length - F.hintSeen)))
     if votes.length = c4 then
-      let emit := if lateNode then (sortByHead16 fresh).take hintFinalCap else fresh
+      let emit := if lateNode then fresh.take hintFinalCap else fresh
       if !F.hintOut.isEmpty || !emit.isEmpty then
         ((F.hintOut ++ emit, votes.length, F.hintCount + 1, true),
           [encodeHint true F.hintOut.length emit])

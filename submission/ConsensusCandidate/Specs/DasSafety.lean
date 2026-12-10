@@ -2675,6 +2675,14 @@ private theorem decodeComb16Vals3_encodeComb16Vals3 {l : List ConsensusVal} {rem
         l.flatMap fun v => (ConsensusValSerial.encode v).drop 2).length % 62 =
         (natToBytes256 (r / 3)).length := by
       rw [hplen]; omega
+    have hne0 : (natToBytes256 (r / 3) ++
+        l.flatMap fun v => (ConsensusValSerial.encode v).drop 2).isEmpty = false := by
+      rw [Bool.eq_false_iff]
+      intro h0
+      rw [List.isEmpty_iff] at h0
+      rw [h0] at hplen
+      simp at hplen
+      omega
     have hne : ((natToBytes256 (r / 3) ++
         l.flatMap fun v => (ConsensusValSerial.encode v).drop 2) == [0]) = false := by
       rw [beq_eq_false_iff_ne]
@@ -2695,8 +2703,8 @@ private theorem decodeComb16Vals3_encodeComb16Vals3 {l : List ConsensusVal} {rem
     refine ⟨Nat.mod_lt _ (by omega), ?_⟩
     unfold decodeComb16Vals3
     dsimp only
-    rw [hne]
-    simp only [Bool.false_eq_true, ite_false]
+    rw [hne0, hne]
+    simp only [Bool.or_self, Bool.false_eq_true, ite_false]
     rw [hdiv, hmod, List.take_left, List.drop_left, hrt, Nat.div_add_mod,
       combUnrankRev_combRankRev hsd, List.reverse_reverse]
     simp only [h1, h40, decide_true, Bool.and_self, ite_true]
@@ -3634,8 +3642,24 @@ theorem _root_.Das.decodeRow_encodeRow {n : ℕ} {b : Row} (h : b.1.length ≤ n
         have hlt2 : (127 + idx * 3 + rem).toUInt8.toNat < 190 := by omega
         have hdiv : ((127 + idx * 3 + rem).toUInt8.toNat - 127) / 3 = idx := by omega
         have hmod : ((127 + idx * 3 + rem).toUInt8.toNat - 127) % 3 = rem := by omega
-        simp only [decodeRow, hne, ite_false, hge, hlt2, h5, decide_true, Bool.and_self,
-          ite_true, hdiv, hmod, heq, hdec, Option.map_some]
+        dsimp only
+        unfold rowCombTail
+        by_cases hstub : (l.isEmpty && !inNats 0 S && inNats 6 S) = true
+        · rw [if_pos hstub]
+          have hl : l = [] :=
+            List.isEmpty_iff.mp ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp hstub).1).1
+          subst hl
+          have hrem0 : rem = 0 := by
+            unfold encodeComb16Vals3 at hc
+            simp at hc
+            exact hc.1.symm
+          subst hrem0
+          simp only [decodeRow, hne, ite_false, hge, hlt2, h5, decide_true,
+            Bool.and_self, ite_true, hdiv, hmod, heq, decodeComb16Vals3, List.isEmpty_nil,
+            Bool.true_or, Option.map_some]
+        · rw [if_neg hstub]
+          simp only [decodeRow, hne, ite_false, hge, hlt2, h5, decide_true,
+            Bool.and_self, ite_true, hdiv, hmod, heq, hdec, Option.map_some]
       | none =>
         split_ifs with hm he
         · have hS : nodesOfMask (maskOfNodes S) = S := beq_iff_eq.mp hm
@@ -3733,16 +3757,53 @@ theorem _root_.Das.encodeCastOwn_decode {n : ℕ} {S : List ℕ} {v : ConsensusV
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
+private theorem decodeHintBody_encodeHintBody (off : ℕ) (vals : List ConsensusVal) :
+    decodeHintBody (encodeHintBody off vals).length (encodeHintBody off vals) = some (off, vals) := by
+  unfold encodeHintBody
+  split_ifs with hempty
+  · have hnil : vals = [] := List.isEmpty_iff.1 hempty
+    subst hnil
+    have hnat := Serialize.decodeNat_encodeNat (2 * off) []
+    rw [List.append_nil] at hnat
+    have hmod : ¬ (2 * off) % 2 = 1 := by omega
+    have hdiv : (2 * off) / 2 = off := by omega
+    simp only [decodeHintBody, hnat, Option.bind_some, hmod, ite_false, List.isEmpty_nil, ite_true,
+      hdiv]
+  · cases hc : encodeComb16Vals vals with
+    | none =>
+      have h1 : vals.length ≤ (Serialize.encodeNat (2 * off) ++ encodeRowValues vals).length := by
+        have := rowValues_length_le vals
+        simp only [List.length_append]
+        omega
+      have hne_rv : (encodeRowValues vals).isEmpty = false := by
+        have hlen := rowValues_length_le vals
+        have hne : vals ≠ [] := by
+          intro h; rw [h] at hempty; simp at hempty
+        rw [List.isEmpty_eq_false_iff]
+        intro he
+        rw [he] at hlen
+        cases vals with
+        | nil => exact hne rfl
+        | cons _ _ => simp at hlen
+      have hmod : ¬ (2 * off) % 2 = 1 := by omega
+      have hdiv : (2 * off) / 2 = off := by omega
+      simp only [decodeHintBody, Serialize.decodeNat_encodeNat, Option.bind_some, hmod, ite_false,
+        hne_rv, Bool.false_eq_true, rowValues_decode_encode vals h1, Option.map_some, hdiv]
+    | some payload =>
+      have hmod : (2 * off + 1) % 2 = 1 := by omega
+      have hdiv : (2 * off + 1) / 2 = off := by omega
+      have hdec := decodeComb16Vals_encodeComb16Vals hc
+      simp only [decodeHintBody, Serialize.decodeNat_encodeNat, Option.bind_some, hmod, ite_true,
+        hdec, Option.map_some, hdiv]
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
 theorem _root_.Das.decodeHint_encodeHint (isFinal : Bool) (off : ℕ) (vals : List ConsensusVal) :
     decodeHint (encodeHint isFinal off vals) = some (isFinal, off, vals) := by
-  have h1 : vals.length ≤ (Serialize.encodeNat off ++ encodeRowValues vals).length := by
-    have := rowValues_length_le vals
-    simp only [List.length_append]
-    omega
   unfold encodeHint
   cases isFinal <;>
-    simp only [ite_true, ite_false, Bool.false_eq_true, decodeHint, Serialize.decodeNat_encodeNat,
-      Option.bind_some, rowValues_decode_encode vals h1, Option.map_some]
+    simp only [ite_true, ite_false, Bool.false_eq_true, decodeHint,
+      decodeHintBody_encodeHintBody, Option.map_some]
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
@@ -4096,6 +4157,7 @@ theorem _root_.Das.rowKeep_sublist_canonNodes (S : List ℕ) :
   unfold rowKeep
   dsimp only
   split_ifs
+  · exact List.dropLast_sublist _
   · exact take_append_drop_sublist 2 (canonNodes S)
   · exact List.drop_sublist _ _
 
@@ -4105,6 +4167,8 @@ theorem _root_.Das.rowFull_sublist_rowKeep (S : List ℕ) :
   unfold rowFull
   dsimp only
   split_ifs
+  · exact take_append_drop_sublist 2 (rowKeep S)
+  · exact List.dropLast_sublist _
   · exact take_append_drop_sublist 2 (rowKeep S)
   · exact List.drop_sublist _ _
 
