@@ -1338,14 +1338,14 @@ theorem decodeActivated_encodeActivated (r : ℕ) : decodeActivated (encodeActiv
 /-- Convex piecewise-linear value-monotone padding length (`0..165` bytes) derived from the leading
 byte `b` of the encoded value: gentler slope `(b * 125) / 256` for `b < 170` keeps low/medium
 values compact so `Fast.earlyVote` rejects Copy-B worlds at participant `1`, while steeper slope
-`83 + ((b - 170) * 83) / 86` for `170 ≤ b` widens high-value separation for `Fast.safeNo0Gate`
-and `Fast.earlyVote` while keeping input downlink completion before Chunk-1. -/
+`73 + ((b - 150) * 183) / 106` for `150 ≤ b` widens high-value separation for `Fast.safeNo0Gate`,
+`Fast.earlyVote`, and `Fast.earlyVoteMulti` while keeping input downlink completion before Chunk-1. -/
 def inputPad (v : ConsensusVal) : ℕ :=
   match ConsensusValSerial.encode v with
   | b :: _ =>
     let x := b.toNat
-    if x < 170 then (x * 125) / 256
-    else 83 + ((x - 170) * 83) / 86
+    if x < 150 then (x * 125) / 256
+    else 73 + ((x - 150) * 183) / 106
   | [] => 0
 
 /-- Maximum input padding length for participant `0`, bounding participant `0`'s wire size at
@@ -1354,13 +1354,13 @@ first `n - 2` inputs before their own Chunk-1 self-delivery. -/
 def inputPadCap0 : ℕ := 15
 
 /-- Maximum input padding length for participant `1`, bounding participant `1`'s wire size at
-`inputBaseBytes + inputPadCap1` (`190 B`) so peers can certify participant `1`'s absence from the
+`inputBaseBytes + inputPadCap1` (`200 B`) so peers can certify participant `1`'s absence from the
 first `n - 2` inputs via exact arrival-order analysis while keeping low/medium values unclipped
 for `Fast.earlyVote`. -/
-def inputPadCap1 : ℕ := 52
+def inputPadCap1 : ℕ := 62
 
 /-- Maximum value of `inputPad` across all leading bytes `0..255`. -/
-def inputPadMax : ℕ := 165
+def inputPadMax : ℕ := 254
 
 /-- Per-sender value-monotone input padding length: participants `0` and `1` cap `inputPad v` at
 `inputPadCap0` and `inputPadCap1` respectively while retaining exact value-monotone slope on
@@ -1700,9 +1700,9 @@ def decodeRowValues (budget : ℕ) (bytes : ByteString) : Option (List Consensus
         else none
     else none
 
-/-- Prefix width (in bytes) carried by a compact prefix row (`RowPrefix`). 6 bytes (48 bits)
-gives `< 4e-12` collision probability across 32 valid votes and ensures `2 + 6 * k ≠ 64`. -/
-def prefWidth : ℕ := 6
+/-- Prefix width (in bytes) carried by a compact prefix row (`RowPrefix`). 4 bytes (32 bits)
+gives `< 1.2e-7` collision probability across 32 valid votes and ensures `2 + 4 * k ≠ 64`. -/
+def prefWidth : ℕ := 4
 
 /-- Compact prefix of a consensus value (up to `prefWidth` leading bytes of its encoding). -/
 def valPrefix (v : ConsensusVal) : ByteString :=
@@ -2597,6 +2597,93 @@ def Fast.earlyVote (nid : ℕ) (c : List (ℕ × ConsensusVal)) (votes : List Co
             | none => false
   else false
 
+/-- Check one copy-index assignment `kOf` against observed arrival order `peerPads` for multiple
+missing participants: if consistent with arrival order (including sender-ID tie-breaking), marks
+`found = true` and tightens each missing participant's implied lower bound on `inputPad`. -/
+def checkArrivalWorldMulti (peerPads : List (ℕ × ℕ)) (kOf : ℕ → ℕ)
+    (acc : Bool × List (ℕ × Option ℕ)) : Bool × List (ℕ × Option ℕ) :=
+  let obs := peerPads.map fun mp => (kOf mp.1 * (inputBaseBytes + mp.2), mp.1)
+  if isMonoArrival obs then
+    let last := obs.getD (obs.length - 1) (0, 0)
+    (true, acc.2.map fun mlb =>
+      let miss := mlb.1
+      let km := kOf miss
+      let lb :=
+        if km = 0 then 0
+        else if miss < last.2 then (last.1 / km + 1) - inputBaseBytes
+        else ceilDiv last.1 km - inputBaseBytes
+      (miss, updateOptMin mlb.2 lb))
+  else acc
+
+/-- Non-monotone multi-missing early positive vote gate for `3 ≤ c.length < n - 1` (`n = 7, f = 2`):
+in honest executions, crash executions, and at every withhold target, all received peer inputs
+originate from honest senders and therefore arrive in strictly monotone `kHon s nid * wire(s)`
+order (with sender-ID tie-breaking). When the observed peer arrival order violates `isMonoArrival`,
+every missing participant is guaranteed to be in flight (split-brain or withhold non-target). If at
+least one single-faulty Copy-A or two-faulty split-brain / withhold non-target world matches the
+observed arrival order and certifies `noneBelow` for every missing participant simultaneously, the
+node may cast its positive vote immediately. -/
+def Fast.earlyVoteMulti (nid : ℕ) (c : List (ℕ × ConsensusVal)) (votes : List ConsensusVal)
+    (F : Fast) : Bool :=
+  if participants.length == 7 && fullStateSize == 3 &&
+      decide (3 ≤ c.length) && decide (c.length < 6) && F.inMsgs.length == c.length then
+    match minVal (c.map Prod.snd) with
+    | none => false
+    | some u =>
+      let peers := F.inMsgs.filter fun m => m.1 != nid
+      if peers.length + 1 != c.length then false
+      else
+        let peerPads := peers.map fun m => (m.1, inputPadFor m.1 m.2)
+        let honObs := peerPads.map fun mp => (kHon mp.1 nid * (inputBaseBytes + mp.2), mp.1)
+        if isMonoArrival honObs then false
+        else
+          let present := c.map Prod.fst
+          let missing := participants.filter fun j => !inNats j present
+          let init : Bool × List (ℕ × Option ℕ) := (false, missing.map fun m => (m, none))
+          let allPeers := participants.filter fun j => j != nid
+          let acc1 :=
+            allPeers.foldl (fun acc f1 =>
+              let honT := (peerPads.filter fun mp => mp.1 != f1).map fun mp =>
+                (kHon mp.1 nid * (inputBaseBytes + mp.2), mp.1)
+              if !isMonoArrival honT then acc
+              else
+                (List.range (kHon f1 nid)).foldl (fun a dk =>
+                  let kf1 := dk + 1
+                  let kOf := fun s => if s == f1 then kf1 else kHon s nid
+                  checkArrivalWorldMulti peerPads kOf a) acc) init
+          let accFinal :=
+            (unorderedPairs allPeers).foldl (fun acc fp =>
+              let f1 := fp.1
+              let f2 := fp.2
+              let honT := (peerPads.filter fun mp => mp.1 != f1 && mp.1 != f2).map fun mp =>
+                (kHon mp.1 nid * (inputBaseBytes + mp.2), mp.1)
+              if !isMonoArrival honT then acc
+              else
+                let hLt := (participants.filter fun j =>
+                  decide (j < nid) && j != f1 && j != f2).length
+                let hGt := (participants.filter fun j =>
+                  decide (nid < j) && j != f1 && j != f2).length
+                let gALen := if hGt == 0 then hLt else hLt + 1
+                let accG := (List.range gALen).foldl (fun a gLt =>
+                  let kf1 := gLt + (if f2 < nid then 1 else 0) + 1
+                  let kf2 := gLt + (if f1 < nid then 1 else 0) + 1
+                  let kOf := fun s => if s == f1 then kf1 else if s == f2 then kf2 else kHon s nid
+                  checkArrivalWorldMulti peerPads kOf a) acc
+                let gLo := if hLt == 0 then 1 else 0
+                let gLen := if gLo ≤ hGt then hGt - gLo + 1 else 0
+                (List.range gLen).foldl (fun a dg =>
+                  let gGt := gLo + dg
+                  let kf1 := hLt + gGt + 2 + (if f2 < nid then 1 else 0)
+                  let kf2 := hLt + gGt + 2 + (if f1 < nid then 1 else 0)
+                  let kOf := fun s => if s == f1 then kf1 else if s == f2 then kf2 else kHon s nid
+                  checkArrivalWorldMulti peerPads kOf a) accG) acc1
+          accFinal.1 &&
+            accFinal.2.all fun mlb =>
+              match mlb.2 with
+              | some lb => noneBelow c votes mlb.1 lb u
+              | none => false
+  else false
+
 /-- At least two validated inputs have arrived (own proposal plus at least one peer input) and an
 authenticated advertisement already names the least value in the entire local validation set.
 Any additional advertisement drawn from that set leaves the least value unchanged. -/
@@ -2707,7 +2794,7 @@ def Fast.castVote (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
     let c := F.validInputs votes
     if tro then ({ F with vote := some none }, [encodeVote none])
     else if decide (c.length = participants.length) || F.earlyVote nid c votes ||
-        validatedMinimumAdvertised c votes then
+        F.earlyVoteMulti nid c votes || validatedMinimumAdvertised c votes then
       match minVal (c.map Prod.snd) with
       | some v =>
         let preNomMatch :=
@@ -3140,34 +3227,39 @@ def hintCands (proposal : Option ConsensusVal) (l : List ConsensusVal) : List Co
     let e := ConsensusValSerial.encode pv
     l.filter fun w => !lexLt e (ConsensusValSerial.encode w)
 
-/-- Staggered four-chunk thresholds `(c1, c2, c3, c4)` giving `[n, 2n-1, 3n-2, 4n-2]` (capped) to
-pre-nominating participant `1` and penultimate participant `n - 2` (which enters `rowFull` on
-`{n-3, n-2, n-1}` quorums), `[n, 2n-1, 3n-2, 4n-4]` (uncapped) to inner early participants
-`n/2 < nid < n - 2`, `[n, 2n, 3n, 4n]` to participant `0`, `[n, 2n, 3n, 4n-1]` to inner late
-participants `1 < nid ≤ n/2`, and `[n, 2n, 3n, 4n+1]` to the last participant `nid + 1 = n` when
-`4 ≤ n` (falling back to `[n, 2n, 3n, 4n]` for smaller committees). -/
-def hintC1 (n : ℕ) : ℕ := n
+/-- Staggered early-candidate chunk thresholds `(c1, c2, c3, c4)`:
+- `c1 = n + 1` for late-index participants (`n ≤ nid + 2`, i.e. `{n-2, n-1}`) so high-range input
+  padding completes downlink before Chunk-1, and `c1 = n` for `{0..n-3}`.
+- `3`-chunk capped schedules `[n, 2n, 3n+1]` for inner early participant `!isLateHintNode` (`node 4`)
+  and `[n+1, 2n, 3n+2]` for the last participant `nid + 1 = n` (`node 6`), avoiding late Hop-2 CPU
+  collisions.
+- `4`-chunk capped schedules `[n, 2n-1, 3n-2, 4n-2]` / `[n+1, 2n-1, 3n-2, 4n-2]` for `{1, n-2}`,
+  `[n, 2n, 3n, 4n]` for `{0, n/2 - 1}`, and `[n, 2n, 3n, 4n-1]` for inner late participants when
+  `4 ≤ n` (falling back to `[n, 2n, 3n, 4n]` for smaller committees). -/
+def hintC1 (nid n : ℕ) : ℕ :=
+  if 4 ≤ n && decide (n ≤ nid + 2) then n + 1 else n
 def hintC2 (nid n : ℕ) : ℕ :=
-  if 4 ≤ n && (decide (nid = 1) || decide (nid + 2 = n) || !isLateHintNode nid n) then
-    2 * n - 1
-  else 2 * n
+  if 4 ≤ n && (decide (nid = 1) || decide (nid + 2 = n)) then 2 * n - 1 else 2 * n
 def hintC3 (nid n : ℕ) : ℕ :=
   if 4 ≤ n then
-    if decide (nid = 1) || decide (nid + 2 = n) || !isLateHintNode nid n then 3 * n - 2 else 3 * n
+    if decide (nid = 1) || decide (nid + 2 = n) then 3 * n - 2
+    else if !isLateHintNode nid n then 3 * n + 1
+    else if nid + 1 = n then 3 * n + 2
+    else 3 * n
   else 3 * n
 def hintC4 (nid n : ℕ) : ℕ :=
   if 4 ≤ n then
     if nid = 0 then hintChunks * n
     else if nid = 1 || nid + 2 = n then hintChunks * n - 2
-    else if !isLateHintNode nid n then hintChunks * n - 4
-    else if nid + 1 = n then hintChunks * n + 1
+    else if !isLateHintNode nid n then 3 * n + 1
+    else if nid + 1 = n then 3 * n + 2
     else if nid + 1 = n / 2 then hintChunks * n
     else hintChunks * n - 1
   else hintChunks * n
 
-/-- Final-chunk slice emitted by `nid` (`hintFinalCap` for `isLateHintNode`, uncapped otherwise). -/
-def hintFinalTake (nid n : ℕ) (fresh : List ConsensusVal) : List ConsensusVal :=
-  if isLateHintNode nid n then fresh.take hintFinalCap else fresh
+/-- Final-chunk slice emitted by `nid` (capped at `hintFinalCap` across all participants). -/
+def hintFinalTake (_ _ : ℕ) (fresh : List ConsensusVal) : List ConsensusVal :=
+  fresh.take hintFinalCap
 
 /-- Broadcast early candidate values across staggered chunks. Returns
 `(hintOut, hintSeen, hintCount, hintFinalSent)` and the payloads to send. Emits unconditionally at
@@ -3176,7 +3268,7 @@ final chunk `c4` (closing `hintFinalSent`). -/
 def Fast.hintStep (nid : ℕ) (proposal : Option ConsensusVal) (votes : List ConsensusVal) (F : Fast) :
     (List ConsensusVal × ℕ × ℕ × Bool) × List ByteString :=
   let n := participants.length
-  let c1 := hintC1 n
+  let c1 := hintC1 nid n
   let c2 := hintC2 nid n
   let c3 := hintC3 nid n
   let c4 := hintC4 nid n
