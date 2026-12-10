@@ -1158,8 +1158,8 @@ theorem das_netInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : N
         simp [encodePing, decodeActivated] at hρ
       · rw [he, decodeActivated_encodeVote] at hρ
         cases hρ
-      · rw [he] at hρ
-        simp [encodeVoteOwn, decodeActivated] at hρ
+      · rw [he, decodeActivated_encodeVoteOwnFor] at hρ
+        cases hρ
       · rw [he] at hρ
         simp [encodeCand, decodeActivated] at hρ
       · rw [he] at hρ

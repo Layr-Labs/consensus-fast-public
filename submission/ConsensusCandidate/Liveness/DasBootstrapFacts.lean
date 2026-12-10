@@ -60,12 +60,12 @@ theorem Fast.castRow_votePayload (nid : ℕ) (r : Row) (dflt : ByteString) (F : 
       .inr (.inr (.inr ⟨_, _, _, _, hlen, hmk, rfl⟩))⟩
 
 /-- A new vote is reported by an outgoing message, either as a direct vote/row payload or as an
-own-proposal vote (`encodeVoteOwn`) when `proposal = some v`. -/
+own-proposal vote (`encodeVoteOwnFor nid`) when `proposal = some v`. -/
 theorem Fast.castVote_report {F : Fast} {nid : ℕ} {proposal : Option ConsensusVal}
     {votes : List ConsensusVal} {tro : Bool}
     (hold : F.vote = none) (hnew : (F.castVote nid proposal votes tro).1.vote ≠ none) :
     (∃ p ∈ (F.castVote nid proposal votes tro).2, VotePayload p) ∨
-      (∃ v, proposal = some v ∧ encodeVoteOwn ∈ (F.castVote nid proposal votes tro).2) ∨
+      (∃ v, proposal = some v ∧ encodeVoteOwnFor nid ∈ (F.castVote nid proposal votes tro).2) ∨
       ∃ v, (F.castVote nid proposal votes tro).1.vote = some (some v) ∧ F.rowResent = false ∧
         F.voteTicks = 0 ∧ tro = false := by
   unfold castVote at hnew ⊢
@@ -159,12 +159,12 @@ theorem fastSend_voted (nid : ℕ) (s : Node) (h : s.fast.vote ≠ none) :
   simp
 
 /-- A new vote is reported by a message of the fast send (either a direct `VotePayload` or an
-own-proposal vote `encodeVoteOwn` with `inSent = true`). -/
+own-proposal vote `encodeVoteOwnFor nid` with `inSent = true`). -/
 theorem fastSend_vote_report (nid : ℕ) (s : Node)
     (hnew : (s.fastSend nid).1.fast.vote ≠ none) (hold : s.fast.vote = none) :
     (∃ p ∈ (s.fastSend nid).2, VotePayload p) ∨
       (∃ v, s.proposal = some v ∧ (s.fastSend nid).1.fast.inSent = true ∧
-        encodeVoteOwn ∈ (s.fastSend nid).2) ∨
+        encodeVoteOwnFor nid ∈ (s.fastSend nid).2) ∨
       ∃ v, (s.fastSend nid).1.fast.vote = some (some v) ∧ s.fast.rowResent = false ∧
         s.fast.voteTicks = 0 ∧ (s.troOutputs.lookup 0).isSome = false := by
   have hfv := (fastSend_fast nid s).2.2.2.1
@@ -236,6 +236,7 @@ theorem handleMsg_bootTicks (msg : Message) (s : Node) :
     split
     · split_ifs
       · exact hvpn _
+      · exact hvo _
       · rfl
     · split
       · split
@@ -314,6 +315,7 @@ theorem handleMsg_rowResent (msg : Message) (s : Node) :
     split
     · split_ifs
       · exact hvpn _
+      · exact hvo _
       · rfl
     · split
       · split
@@ -392,6 +394,7 @@ theorem handleMsg_voteTicks (msg : Message) (s : Node) :
     split
     · split_ifs
       · exact hvpn _
+      · exact hvo _
       · rfl
     · split
       · split

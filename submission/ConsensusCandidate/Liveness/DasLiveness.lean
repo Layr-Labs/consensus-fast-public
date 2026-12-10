@@ -2230,7 +2230,7 @@ structure BootstrapNet (st : (Net f).State) : Prop where
   voteSent : ∀ n, (dnode f st n).fast.vote ≠ none →
     (∃ p, VotePayload p ∧ (n, dasPayload p) ∈ st.sent) ∨
       (∃ v, (dnode f st n).fast.inSent = true ∧ (dnode f st n).proposal = some v ∧
-        (n, dasPayload encodeVoteOwn) ∈ st.sent) ∨
+        (n, dasPayload (encodeVoteOwnFor n)) ∈ st.sent) ∨
       ∃ v, (dnode f st n).fast.vote = some (some v) ∧
         (dnode f st n).fast.voteTicks < voteResendDelay ∧ (dnode f st n).fast.rowResent = false
   inputRecv : ∀ n src v, (n, (src, dasPayload (encodeInput src v))) ∈ st.delivered →
@@ -2245,7 +2245,7 @@ structure BootstrapNet (st : (Net f).State) : Prop where
     src ∈ (dnode f st n).fast.hint1Recv
   voteRecv : ∀ n src p, VotePayload p → (n, (src, dasPayload p)) ∈ st.delivered →
     ∃ o, (src, o) ∈ (dnode f st n).fast.voteMsgs
-  voteOwnRecv : ∀ n src, (n, (src, dasPayload encodeVoteOwn)) ∈ st.delivered →
+  voteOwnRecv : ∀ n src, (n, (src, dasPayload (encodeVoteOwnFor src))) ∈ st.delivered →
     (∃ o, (src, o) ∈ (dnode f st n).fast.voteMsgs) ∨
       (src ∈ (dnode f st n).fast.voteOwnMsgs ∧ ¬ ∃ w, (src, w) ∈ (dnode f st n).fast.inMsgs)
 
@@ -2514,7 +2514,7 @@ theorem bootstrapNet_of_valid {st : (Net f).State} (hv : (Net f).sem.ValidState 
           rcases Node.handleMsg_inMsgs hw with hprev | ⟨q, hmeq, -⟩
           · exact hin ⟨w, hprev⟩
           · have h2 := (Prod.mk.inj hmeq).2
-            simp [encodeVoteOwn] at h2
+            exact absurd h2 encodeVoteOwnFor_ne_253
 
 /-- A validation period enables each advertisement. A second validation period after delivery
 spreads the advertised values before the ping, vote and `bootDelay` steps. -/
