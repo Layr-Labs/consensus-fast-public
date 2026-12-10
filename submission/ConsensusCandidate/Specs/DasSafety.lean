@@ -806,7 +806,7 @@ theorem handleMsg_voteMsgs {msg : Message} {s : Node} {e : ℕ × Option Consens
         (∃ b, msg.1 = e.1 ∧ decodeHintRow participants.length msg.2 = some b ∧ e.2 = none) ∨
         (∃ k h w, msg.1 = e.1 ∧ decodeHintVote msg.2 = some k ∧ h ∈ s.fast.hintMsgs ∧ h.1 = e.1 ∧
           h.2[k]? = some w ∧ e.2 = some w) ∨
-        ∃ w, msg = (e.1, []) ∧ e.1 = 0 ∧ (0, w) ∈ s.fast.preNomMsgs ∧ e.2 = some w := by
+        ∃ w, msg = (e.1, []) ∧ e.1 = 1 ∧ (1, w) ∈ s.fast.preNomMsgs ∧ e.2 = some w := by
   obtain ⟨src, p⟩ := msg
   unfold Node.handleMsg at h
   split at h
@@ -815,7 +815,7 @@ theorem handleMsg_voteMsgs {msg : Message} {s : Node} {e : ℕ × Option Consens
     split at h
     · split_ifs at h with hs0
       · subst hs0
-        rcases (Fast.recvVotePreNom_fields 0 s.fast).2.2.2.2.2.2.2.2.2.2.2 e h with h | ⟨v, hpn, rfl⟩
+        rcases (Fast.recvVotePreNom_fields 1 s.fast).2.2.2.2.2.2.2.2.2.2.2 e h with h | ⟨v, hpn, rfl⟩
         · exact .inl h
         · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨v, rfl, rfl, hpn, rfl⟩))))))))
       · exact .inl h
@@ -1706,7 +1706,7 @@ theorem _root_.Das.Fast.mem_castVote {nid : ℕ} {proposal : Option ConsensusVal
         p = encodeHintRow S F.hintOut.length isFinal body) ∨
       (∃ v k, (F.castVote nid proposal votes tro).1.vote = some (some v) ∧ F.voteTicks = 0 ∧
         F.hintOut[k]? = some v ∧ p = encodeHintVote k) ∨
-      ∃ v, nid = 0 ∧ F.preNomOut = some v ∧ (F.castVote nid proposal votes tro).1.vote = some (some v) ∧
+      ∃ v, nid = 1 ∧ F.preNomOut = some v ∧ (F.castVote nid proposal votes tro).1.vote = some (some v) ∧
         p = encodeVotePreNom := by
   unfold Fast.castVote at h ⊢
   split at h
@@ -5979,9 +5979,9 @@ theorem handleMsg_hint_rec (src : ℕ) (isFinal : Bool) (off : ℕ) (vals : List
   exact ⟨hS.2.2.2.2.2.1, hS.2.2.2.2.2.2.1⟩
 
 variable [ConsensusValSerial] in
-/-- Pre-nomination payload emitted by participant `0` in a fast send. -/
+/-- Pre-nomination payload emitted by participant `1` in a fast send. -/
 def _root_.Das.PreNomMsg (nid : ℕ) (p : ByteString) (F : Fast) : Prop :=
-  nid = 0 ∧
+  nid = 1 ∧
     ((∃ u, F.preNomOut = some u ∧ p = encodePreNomVal u) ∨
      (∃ u k, F.preNomOut = some u ∧ F.hintOut[k]? = some u ∧ p = encodePreNomHint k) ∨
      (∃ u, F.preNomOut = some u ∧ F.vote = some (some u) ∧ p = encodeVotePreNom))
@@ -8523,7 +8523,7 @@ structure PreNomInv (st : (impl f).State) : Prop where
       ((impl f).node st msg.1).fast.hintOut[k]? = some v
   recv : ∀ n, ∀ e ∈ ((impl f).node st n).fast.preNomMsgs, nodeIsByz e.1 = false →
     ((impl f).node st e.1).fast.preNomOut = some e.2
-  voteSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → msg.1 = 0 → msg.2 = [] →
+  voteSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → msg.1 = 1 → msg.2 = [] →
     ∃ v, ((impl f).node st msg.1).fast.preNomOut = some v ∧
       ((impl f).node st msg.1).fast.vote = some (some v)
 
@@ -9039,7 +9039,7 @@ theorem das_fastInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
             ⟨k, hE, w, hsrc, hdec, hhm, hh1, hw, hv⟩ | ⟨w, rfl, he0, hpm, hv⟩
         rotate_right
         · have PN := das_preNomInv hv0
-          have hpn := PN.recv n (0, w) hpm (by rw [← he0]; exact hh)
+          have hpn := PN.recv n (1, w) hpm (by rw [← he0]; exact hh)
           obtain ⟨v, hpv, hvv⟩ := PN.voteSent (e.1, []) hm hh he0 rfl
           rw [he0] at hpv
           have hwv : w = v := Option.some.inj (hpn.symm.trans hpv)

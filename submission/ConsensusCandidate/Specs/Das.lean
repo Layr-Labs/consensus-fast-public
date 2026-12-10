@@ -1999,17 +1999,18 @@ def hintIndex (v : ConsensusVal) : List ConsensusVal → Option ℕ
 /-- The 0-byte payload acknowledging a commit for the sender's Hop-2 row quorum or voted value. -/
 def encodeRowAck : ByteString := []
 
-/-- Compact commit acknowledgment payload: `[254]` (`72 B` wire) for participant `0` (whose 0-byte
-`[]` payload is reserved for `encodeVotePreNom`), and `[]` (`71 B` wire) for all other senders. -/
+/-- Compact commit acknowledgment payload: `[254]` (`72 B` wire) for participant `1` (whose 0-byte
+`[]` payload is reserved for `encodeVotePreNom`), and `[]` (`71 B` wire) for all other senders
+(keeping participant `0`'s critical-path `row_ack` at `71 B` on all `0 ∈ S` crash/withhold quorums). -/
 def encodeRowAckFor (nid : ℕ) : ByteString :=
-  if nid = 0 then [254] else []
+  if nid = 1 then [254] else []
 
 /-- Whether payload `p` from sender `src` is a compact row-ack (`[254]` from any sender, or `[]`
-from any sender other than participant `0`). -/
+from any sender other than participant `1`). -/
 def isRowAck (src : ℕ) (p : ByteString) : Bool :=
-  (p == [254]) || (decide (src ≠ 0) && p.isEmpty)
+  (p == [254]) || (decide (src ≠ 1) && p.isEmpty)
 
-/-- The 0-byte (`71 B` wire) positive vote payload sent by participant `0` when its vote equals its
+/-- The 0-byte (`71 B` wire) positive vote payload sent by participant `1` when its vote equals its
 earlier pre-nominated value. -/
 def encodeVotePreNom : ByteString := []
 
@@ -2257,7 +2258,7 @@ def Fast.recvHints (n src : ℕ) (p : ByteString) (F : Fast) : Fast :=
 /-- Handle the messages of the fast choice, among `n` nodes. -/
 def Fast.recv (n src : ℕ) (p : ByteString) (F : Fast) : Fast :=
   match p with
-  | [] => if src = 0 then F.recvVotePreNom src else { F with grp := F.grp.recvRowAck src }
+  | [] => if src = 1 then F.recvVotePreNom src else { F with grp := F.grp.recvRowAck src }
   | b :: q =>
     if b = 253 then
       match q with
@@ -2640,7 +2641,7 @@ def Fast.castVote (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
       match minVal (c.map Prod.snd) with
       | some v =>
         let preNomMatch :=
-          decide (nid = 0) && !F.rowResent && decide (F.voteTicks = 0) &&
+          decide (nid = 1) && !F.rowResent && decide (F.voteTicks = 0) &&
             match F.preNomOut with
             | some u => bytesEqual (ConsensusValSerial.encode u) (ConsensusValSerial.encode v)
             | none => false
@@ -3048,20 +3049,24 @@ def hintCands (proposal : Option ConsensusVal) (l : List ConsensusVal) : List Co
     let e := ConsensusValSerial.encode pv
     l.filter fun w => !lexLt e (ConsensusValSerial.encode w)
 
-/-- Staggered four-chunk thresholds `(c1, c2, c3, c4)` giving early schedule `[n, 2n-1, 3n-2, 4n-3]`
-to participant `0` and middle participants `n/2 < nid < n - 1`, `[n, 2n, 3n, 4n-1]` to inner late
-participants `0 < nid ≤ n/2`, and `[n, 2n, 3n, 4n+1]` to the last participant `nid + 1 = n` when
-`4 ≤ n` (falling back to `[n, 2n, 3n, 4n]` for smaller committees). -/
+/-- Staggered four-chunk thresholds `(c1, c2, c3, c4)` giving early schedule `[n, 2n-1, 3n-2, 4n-2]`
+to pre-nominating participant `1`, `[n, 2n-1, 3n-2, 4n-3]` to middle uncapped participants
+`n/2 < nid < n - 1`, `[n, 2n, 3n, 4n]` to participant `0` (maximizing late-value coverage on
+`0 ∈ S` quorums), `[n, 2n, 3n, 4n-1]` to inner late participants `1 < nid ≤ n/2`, and
+`[n, 2n, 3n, 4n+1]` to the last participant `nid + 1 = n` when `4 ≤ n` (falling back to
+`[n, 2n, 3n, 4n]` for smaller committees). -/
 def hintC1 (n : ℕ) : ℕ := n
 def hintC2 (nid n : ℕ) : ℕ :=
-  if 4 ≤ n && (decide (nid = 0) || !isLateHintNode nid n) then 2 * n - 1 else 2 * n
+  if 4 ≤ n && (decide (nid = 1) || !isLateHintNode nid n) then 2 * n - 1 else 2 * n
 def hintC3 (nid n : ℕ) : ℕ :=
   if 4 ≤ n then
-    if decide (nid = 0) || !isLateHintNode nid n then 3 * n - 2 else 3 * n
+    if decide (nid = 1) || !isLateHintNode nid n then 3 * n - 2 else 3 * n
   else 3 * n
 def hintC4 (nid n : ℕ) : ℕ :=
   if 4 ≤ n then
-    if decide (nid = 0) || !isLateHintNode nid n then hintChunks * n - 3
+    if nid = 0 then hintChunks * n
+    else if nid = 1 then hintChunks * n - 2
+    else if !isLateHintNode nid n then hintChunks * n - 3
     else if nid + 1 = n then hintChunks * n + 1
     else hintChunks * n - 1
   else hintChunks * n
@@ -3102,13 +3107,13 @@ def Fast.hintStep (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
     else ((F.hintOut, F.hintSeen, F.hintCount, F.hintFinalSent), [])
   else ((F.hintOut, F.hintSeen, F.hintCount, F.hintFinalSent), [])
 
-/-- Early pre-nomination by participant `0` once 3 valid inputs are recorded (before casting a vote):
+/-- Early pre-nomination by participant `1` once 3 valid inputs are recorded (before casting a vote):
 announces the current minimum input `u` once (as a compact hint index when `u ∈ hintOut`, or a
 direct value payload otherwise), enabling a 0-byte (`71 B` wire) positive vote when `u` matches the
-final vote. -/
+final vote while keeping participant `0`'s `row_ack` at `71 B`. -/
 def Fast.preNomStep (nid : ℕ) (votes : List ConsensusVal) (F : Fast) :
     Option ConsensusVal × List ByteString :=
-  if decide (nid = 0) && F.vote.isNone && F.preNomOut.isNone then
+  if decide (nid = 1) && F.vote.isNone && F.preNomOut.isNone then
     let c := F.validInputs votes
     if decide (3 ≤ c.length) then
       match minVal (c.map Prod.snd) with

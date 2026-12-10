@@ -1886,11 +1886,11 @@ theorem Fast.revote_mem {F : Fast} {v : ConsensusVal} (hv : F.vote = some (some 
 
 variable [ConsensusValSerial] in
 omit [ConsensusCommittee] in
-/-- Spec of `Fast.preNomStep`: either no change and no message, or participant `0` sets `preNomOut`
+/-- Spec of `Fast.preNomStep`: either no change and no message, or participant `1` sets `preNomOut`
 from `none` to `some u` and emits `encodePreNomVal u` or `encodePreNomHint k` with `hintOut[k]? = some u`. -/
 theorem Fast.preNomStep_spec (nid : ℕ) (votes : List ConsensusVal) (F : Fast) :
     ((F.preNomStep nid votes).1 = F.preNomOut ∧ (F.preNomStep nid votes).2 = []) ∨
-      ∃ u, nid = 0 ∧ F.vote = none ∧ F.preNomOut = none ∧ (F.preNomStep nid votes).1 = some u ∧
+      ∃ u, nid = 1 ∧ F.vote = none ∧ F.preNomOut = none ∧ (F.preNomStep nid votes).1 = some u ∧
         ((F.preNomStep nid votes).2 = [encodePreNomVal u] ∨
           ∃ k, F.hintOut[k]? = some u ∧ (F.preNomStep nid votes).2 = [encodePreNomHint k]) := by
   unfold Fast.preNomStep
