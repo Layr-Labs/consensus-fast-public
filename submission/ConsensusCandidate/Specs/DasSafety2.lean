@@ -879,11 +879,8 @@ theorem das_rowKeep_props (f : ℕ) [StandardConfig f] {S : List ℕ} (hq : IsQu
     unfold rowKeep
     dsimp only
     rw [das_fullRowSize_eq f]
-    split_ifs with hc _
+    split_ifs with hc
     · rw [List.length_dropLast]
-      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
-      omega
-    · rw [List.length_append, List.length_take, List.length_drop]
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
       omega
     · rw [List.length_drop]
@@ -914,14 +911,11 @@ theorem das_rowFull_weak_quorum (f : ℕ) [StandardConfig f] {S : List ℕ} (hq 
     unfold rowFull
     dsimp only
     rw [das_fullStateSize_eq f]
-    split_ifs with hc _ _
+    split_ifs with hc _
     · rw [List.length_append, List.length_take, List.length_drop]
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
       omega
     · rw [List.length_dropLast]
-      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
-      omega
-    · rw [List.length_append, List.length_take, List.length_drop]
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
       omega
     · rw [List.length_drop]

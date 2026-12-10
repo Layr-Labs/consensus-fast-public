@@ -1353,11 +1353,22 @@ def inputPad (v : ConsensusVal) : ℕ :=
 first `n - 2` inputs before their own Chunk-1 self-delivery. -/
 def inputPadCap0 : ℕ := 15
 
-/-- Per-sender value-monotone input padding length: participant `0` caps `inputPad v` at
-`inputPadCap0` while retaining exact value-monotone slope on low/medium values; other participants
-use full `inputPad v`. -/
+/-- Maximum input padding length for participant `1`, bounding participant `1`'s wire size at
+`inputBaseBytes + inputPadCap1` (`190 B`) so peers can certify participant `1`'s absence from the
+first `n - 2` inputs via exact arrival-order analysis while keeping low/medium values unclipped
+for `Fast.earlyVote`. -/
+def inputPadCap1 : ℕ := 52
+
+/-- Maximum value of `inputPad` across all leading bytes `0..255`. -/
+def inputPadMax : ℕ := 165
+
+/-- Per-sender value-monotone input padding length: participants `0` and `1` cap `inputPad v` at
+`inputPadCap0` and `inputPadCap1` respectively while retaining exact value-monotone slope on
+low/medium values; other participants use full `inputPad v`. -/
 def inputPadFor (nid : ℕ) (v : ConsensusVal) : ℕ :=
-  if nid = 0 then min (inputPad v) inputPadCap0 else inputPad v
+  if nid = 0 then min (inputPad v) inputPadCap0
+  else if nid = 1 then min (inputPad v) inputPadCap1
+  else inputPad v
 
 /-- The payload carrying the sender's input, with a leading padding-length byte and zero padding. -/
 def encodeInput (nid : ℕ) (v : ConsensusVal) : ByteString :=
@@ -1381,7 +1392,7 @@ theorem decodeInput_encodeInput (nid : ℕ) (v : ConsensusVal) :
       split_ifs <;> omega
     · decide
   have hlt : inputPadFor nid v < 256 := by
-    unfold inputPadFor inputPadCap0
+    unfold inputPadFor inputPadCap0 inputPadCap1
     split_ifs <;> omega
   have hto : (inputPadFor nid v).toUInt8.toNat = inputPadFor nid v := by
     simp [Nat.toUInt8, Nat.mod_eq_of_lt hlt]
@@ -2384,37 +2395,29 @@ def isLateHintNode (nid n : ℕ) : Bool :=
   decide (nid ≤ n / 2) || decide (n ≤ nid + 2)
 
 /-- Non-stub members of `S` (`f + 2` members in `StandardConfig f`, guaranteeing at least two
-honest non-stub row senders whenever `1 ≤ f`). When `S` has `fullRowSize + 1` members (e.g. 5 of 7):
-if the last participant (`n - 1`) is present, it takes the 1-byte (`72 B` wire) stub role so its
-critical-path row transmission never carries late values and never preempts lower-ID votes;
-otherwise the middle member (`S[2]`) takes the 2-byte (`73 B` wire) stub role. -/
+honest non-stub row senders whenever `1 ≤ f`). When `S` has `fullRowSize + 1` members (e.g. 5 of 7),
+the highest-ID member (`S.getLast?`) universally takes the compact stub role (`1`-byte `72 B` wire
+when participant `6` is present, `2`-byte `73 B` wire otherwise) so the last member never carries
+late full values on critical-path rows. -/
 def rowKeep (S : List ℕ) : List ℕ :=
   let c := canonNodes S
   if c.length = fullRowSize + 1 && 2 < c.length then
-    if inNats (participants.length - 1) c then
-      c.dropLast
-    else
-      c.take 2 ++ c.drop 3
+    c.dropLast
   else
     c.drop (c.length - fullRowSize)
 
 /-- Full-value members of `rowKeep S` (`f + 1` members in `StandardConfig f`, guaranteeing at least
-one honest full sender). When `rowKeep S` has `fullStateSize + 1` members: on quorums where the
-last participant is the stub (`n - 1 ∈ c`), assigns the compact prefix role
-(`rowKeep \ rowFull`) to `k[2]` if `k[2]` uses the early-hint schedule (`!isLateHintNode`), or to
-`k.getLast?` otherwise, ensuring every `rowFull S` member uses a capped late-hint schedule; on all
-other quorums drops `k[2]` (`S[3]`). -/
+one honest full sender). When `rowKeep S` has `fullStateSize + 1` members, assigns the compact
+prefix role (`rowKeep \ rowFull`) to `k[2]` if `k[2]` uses the early-hint schedule
+(`!isLateHintNode`), or to `k.getLast?` otherwise, ensuring every `rowFull S` member uses a capped
+late-hint schedule across all canonical quorums. -/
 def rowFull (S : List ℕ) : List ℕ :=
   let k := rowKeep S
   if k.length = fullStateSize + 1 && 2 < k.length then
-    let c := canonNodes S
-    if inNats (participants.length - 1) c then
-      if !isLateHintNode (k.getD 2 0) participants.length then
-        k.take 2 ++ k.drop 3
-      else
-        k.dropLast
-    else
+    if !isLateHintNode (k.getD 2 0) participants.length then
       k.take 2 ++ k.drop 3
+    else
+      k.dropLast
   else
     k.drop (k.length - fullStateSize)
 
@@ -2609,25 +2612,86 @@ def Fast.selfGate (nid cLen : ℕ) (F : Fast) : Bool :=
   if cLen + 1 == participants.length then inNats nid F.hint1Recv
   else inNats nid F.hint0Recv
 
-/-- Certified instant row-casting gate when participant `0` is absent from the first `n - 2`
-valid inputs: because participant `0`'s input wire size is capped at
-`w1Max = inputBaseBytes + inputPadCap0`, an honest, non-withholding, or Copy-A participant `0`
-arrives by `nid * w1Max` (ruled out by `3 ≤ cntNid`, since at most `2` peers can be faulty), while
-in split-brain Copy B both `0` and the second faulty peer `f2` send Copy B with
-`k_B(f2 -> nid) ≥ kHon f2 nid + 1 > kHon f2 nid` and `k_B(0 -> nid) ≤ n`, so every peer in
-`c \ {nid}` arrives at `≥ kHon m.1 nid * wire(m)` and a single peer exceeding `n * w1Max`
-(`1 ≤ cntN`) rules out split-brain Copy B. -/
-def Fast.safeNo0Gate (nid : ℕ) (c : List (ℕ × ConsensusVal)) : Bool :=
-  if participants.length != 7 || fullStateSize != 3 then false
-  else if inNats 0 (c.map Prod.fst) then false
+/-- Maximum wire byte size of an `encodeInput` datagram sent by participant `nid`. -/
+def inputWireMax (nid : ℕ) : ℕ :=
+  inputBaseBytes +
+    (if nid = 0 then inputPadCap0
+     else if nid = 1 then inputPadCap1
+     else inputPadMax)
+
+/-- Check whether one copy-index assignment `kOf` is consistent with observed arrival order
+`peerWires` and still allows every missing participant in `missing` to arrive after the last
+observed peer. -/
+def worldAllowsMissing (peerWires : List (ℕ × ℕ)) (missing : List ℕ) (kOf : ℕ → ℕ) : Bool :=
+  let obs := peerWires.map fun mw => (kOf mw.1 * mw.2, mw.1)
+  if !isMonoArrival obs then false
   else
-    let w1Max := inputBaseBytes + inputPadCap0
-    let peers := c.filter fun m => m.1 != nid
-    let cntNid := (peers.filter fun m =>
-      decide (nid * w1Max < kHon m.1 nid * (inputBaseBytes + inputPadFor m.1 m.2))).length
-    let cntN := (peers.filter fun m =>
-      decide (participants.length * w1Max < kHon m.1 nid * (inputBaseBytes + inputPadFor m.1 m.2))).length
-    decide (3 ≤ cntNid) && decide (1 ≤ cntN)
+    let last := obs.getD (obs.length - 1) (0, 0)
+    missing.all fun m =>
+      let mt := kOf m * inputWireMax m
+      if m < last.2 then decide (last.1 < mt) else decide (last.1 ≤ mt)
+
+/-- Exact arrival-order certified instant row-casting gate when at least one capped participant
+(`0` or `1`) is absent from the first `n - 2` valid inputs (`c.length = 5` for `n = 7, f = 2`):
+returns `true` iff no arrival-order-consistent honest, single-faulty-peer Copy-A
+(`kf1 ∈ 1..kHon f1 nid`), or two-faulty-peer split-brain (Copy A or Copy B) world allows both
+missing participants to arrive after the last observed peer. -/
+def Fast.safeNo0Gate (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : Bool :=
+  if participants.length != 7 || fullStateSize != 3 || c.length != 5 || F.inMsgs.length != 5 then
+    false
+  else
+    let present := c.map Prod.fst
+    if inNats 0 present && inNats 1 present then false
+    else
+      let peers := F.inMsgs.filter fun m => m.1 != nid
+      if peers.length != 4 then false
+      else
+        let peerWires := peers.map fun m => (m.1, inputBaseBytes + inputPadFor m.1 m.2)
+        let missing := participants.filter fun j => !inNats j present
+        if worldAllowsMissing peerWires missing (fun s => kHon s nid) then false
+        else
+          let allPeers := participants.filter fun j => j != nid
+          let pairOk :=
+            (unorderedPairs allPeers).any fun fp =>
+              let f1 := fp.1
+              let f2 := fp.2
+              let honT := (peerWires.filter fun mw => mw.1 != f1 && mw.1 != f2).map fun mw =>
+                (kHon mw.1 nid * mw.2, mw.1)
+              if !isMonoArrival honT then false
+              else
+                let hLt := (participants.filter fun j =>
+                  decide (j < nid) && j != f1 && j != f2).length
+                let hGt := (participants.filter fun j =>
+                  decide (nid < j) && j != f1 && j != f2).length
+                let gALen := if hGt == 0 then hLt else hLt + 1
+                let aOk := (List.range gALen).any fun gLt =>
+                  let kf1 := gLt + (if f2 < nid then 1 else 0) + 1
+                  let kf2 := gLt + (if f1 < nid then 1 else 0) + 1
+                  let kOf := fun s => if s == f1 then kf1 else if s == f2 then kf2 else kHon s nid
+                  worldAllowsMissing peerWires missing kOf
+                if aOk then true
+                else
+                  let gLo := if hLt == 0 then 1 else 0
+                  let gLen := if gLo ≤ hGt then hGt - gLo + 1 else 0
+                  (List.range gLen).any fun dg =>
+                    let gGt := gLo + dg
+                    let kf1 := hLt + gGt + 2 + (if f2 < nid then 1 else 0)
+                    let kf2 := hLt + gGt + 2 + (if f1 < nid then 1 else 0)
+                    let kOf := fun s => if s == f1 then kf1 else if s == f2 then kf2 else kHon s nid
+                    worldAllowsMissing peerWires missing kOf
+          if pairOk then false
+          else
+            let singleOk :=
+              allPeers.any fun f1 =>
+                let honT := (peerWires.filter fun mw => mw.1 != f1).map fun mw =>
+                  (kHon mw.1 nid * mw.2, mw.1)
+                if !isMonoArrival honT then false
+                else
+                  (List.range (kHon f1 nid)).any fun dk =>
+                    let kf1 := dk + 1
+                    let kOf := fun s => if s == f1 then kf1 else kHon s nid
+                    worldAllowsMissing peerWires missing kOf
+            !singleOk
 
 /-- Cast the vote: for the smallest input once the inputs of all participants are there and valid
 (or an order-certified early-vote set is known, or the local validated minimum is already advertised);
@@ -2663,7 +2727,7 @@ def Fast.castVote (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
       let S := c.map Prod.fst
       let rowGate :=
         inNats nid F.pingMsgs || F.selfGate nid c.length ||
-          Fast.safeNo0Gate nid c ||
+          Fast.safeNo0Gate nid c F ||
           decide (participants.length ≤ F.inMsgs.length) ||
           F.inMsgs.any fun m => !isValid votes m.2
       if F.ready votes && rowGate then

@@ -4352,7 +4352,6 @@ theorem _root_.Das.rowKeep_sublist_canonNodes (S : List ℕ) :
   dsimp only
   split_ifs
   · exact List.dropLast_sublist _
-  · exact take_append_drop_sublist 2 (canonNodes S)
   · exact List.drop_sublist _ _
 
 omit [ConsensusInputConfig] in
@@ -4363,7 +4362,6 @@ theorem _root_.Das.rowFull_sublist_rowKeep (S : List ℕ) :
   split_ifs
   · exact take_append_drop_sublist 2 (rowKeep S)
   · exact List.dropLast_sublist _
-  · exact take_append_drop_sublist 2 (rowKeep S)
   · exact List.drop_sublist _ _
 
 omit [ConsensusInputConfig] in
