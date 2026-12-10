@@ -1335,19 +1335,18 @@ theorem decodeActivated_encodeActivated (r : ℕ) : decodeActivated (encodeActiv
   rw [List.append_nil] at this
   simp [decodeActivated, encodeActivated, this]
 
-/-- Value-monotone padding length (0..134 bytes) derived from the leading byte of the encoded value,
-ordering simultaneous equal-slot input transmissions by value while keeping 5-peer downlink
-completion before Chunk-1 under first-step (`t = 40 us`) input advertisement with bounded
-participant-0 input size (`10 * 272 = 2720 B < 2770 B`). -/
+/-- Value-monotone padding length (0..152 bytes) derived from the leading byte of the encoded value,
+ordering simultaneous equal-slot input transmissions by value with wider arrival-time separation
+for `Fast.earlyVote` and `Fast.safeNo0Gate` while keeping input completion before Chunk-1. -/
 def inputPad (v : ConsensusVal) : ℕ :=
   match ConsensusValSerial.encode v with
-  | b :: _ => (b.toNat * 135) / 256
+  | b :: _ => (b.toNat * 153) / 256
   | [] => 0
 
 /-- Maximum input padding length for participant `0`, bounding participant `0`'s wire size at
-`inputBaseBytes + inputPadCap0` (`153 B`) so peers can certify participant `0`'s absence from the
-first `n - 2` inputs before their own Chunk-1 self-delivery. -/
-def inputPadCap0 : ℕ := 15
+`inputBaseBytes + inputPadCap0` (`154 B`) so peers can certify participant `0`'s absence from the
+first `n - 2` inputs before their own Chunk-1 self-delivery while preserving Copy-B separation. -/
+def inputPadCap0 : ℕ := 16
 
 /-- Per-sender value-monotone input padding length: participant `0` caps `inputPad v` at
 `inputPadCap0` while retaining exact value-monotone slope on low/medium values; other participants
@@ -2739,14 +2738,34 @@ def Fast.prefLists (S : List ℕ) (F : Fast) : List (ℕ × List ByteString) :=
       | .full _ => none
     else none
 
-/-- The reports of the members of `S` certify `v`: each has voted for `v` or cast a row for `S`,
-every `rowFull S` full row contains `v`, every `rowKeep S \ rowFull S` prefix row matches `v`,
-and `v` is the smallest common value of every full-full pair and every full-prefix pair. -/
+/-- The reports of a quorum containing `rowKeep S` certify `v`: either every member of `S` has
+voted for `v` or cast a row for `S`, or every member of `rowKeep S` has done so and together with
+all positive voters for `v` they form a quorum; in either case every `rowFull S` full row contains
+`v`, every `rowKeep S \ rowFull S` prefix row matches `v`, and `v` is the smallest common value of
+every full-full pair and every full-prefix pair. -/
 def Fast.certifies (S : List ℕ) (v : ConsensusVal) (F : Fast) : Bool :=
+  let V := F.voters (isVoteFor v)
   let R := F.rowSenders S
   let L := F.lists S
   let P := F.prefLists S
-  (S.all fun j => inNats j (F.voters (isVoteFor v)) || inNats j R) &&
+  ((S.all fun j => inNats j V || inNats j R) ||
+      ((rowKeep S).all (fun j => inNats j V || inNats j R) && isQuorumB (V ++ rowKeep S))) &&
+    L.all (fun a => isValid a.2 v &&
+      L.all (fun b => decide (a.1 = b.1) || isVoteFor v (minVal (common a.2 b.2))) &&
+      P.all (fun p => isVoteFor v (minVal (commonPref a.2 p.2)))) &&
+    P.all (fun p => matchesPrefix p.2 v)
+
+/-- Whether `nid` is a participating member of a certifying quorum for `(S, v)`: either `nid ∈ S`
+and every member of `S` reported, or `nid ∈ rowKeep S` and `rowKeep S` together with all positive
+voters for `v` form a certifying quorum. -/
+def Fast.certifiesFor (nid : ℕ) (S : List ℕ) (v : ConsensusVal) (F : Fast) : Bool :=
+  let V := F.voters (isVoteFor v)
+  let R := F.rowSenders S
+  let L := F.lists S
+  let P := F.prefLists S
+  ((inNats nid S && S.all fun j => inNats j V || inNats j R) ||
+      (inNats nid (rowKeep S) && (rowKeep S).all (fun j => inNats j V || inNats j R) &&
+        isQuorumB (V ++ rowKeep S))) &&
     L.all (fun a => isValid a.2 v &&
       L.all (fun b => decide (a.1 = b.1) || isVoteFor v (minVal (common a.2 b.2))) &&
       P.all (fun p => isVoteFor v (minVal (commonPref a.2 p.2)))) &&
@@ -2776,7 +2795,8 @@ def Fast.commit (nid : ℕ) (F : Fast) : Option Ballot :=
   | none =>
     (F.grp.rowMsgs.map fun m => m.2.1).findSome? fun S =>
       if isQuorumB S && inNats nid S then
-        ((F.targets S).filter fun v => F.certifies S v).map fun v => (S, v)
+        (((F.targets S).toList ++ F.voteMsgs.filterMap Prod.snd).find?
+          fun v => F.certifiesFor nid S v).map fun v => (S, v)
       else none
 
 /-- Whether a cast vote is a positive vote for `v`. -/
@@ -3070,6 +3090,7 @@ def hintC4 (nid n : ℕ) : ℕ :=
     else if nid = 1 || nid + 2 = n then hintChunks * n - 2
     else if !isLateHintNode nid n then hintChunks * n - 4
     else if nid + 1 = n then hintChunks * n + 1
+    else if nid + 1 = n / 2 then hintChunks * n
     else hintChunks * n - 1
   else hintChunks * n
 
@@ -3122,12 +3143,21 @@ def Fast.preNomStep (nid : ℕ) (votes : List ConsensusVal) (F : Fast) :
     if decide (3 ≤ c.length) then
       match minVal (c.map Prod.snd) with
       | some u =>
+        let cVals := c.map Prod.snd
         let pLast := ((c.filter fun m => m.1 != 0 && m.1 != 1).map fun m => inputPad m.2).foldl max 0
-        let ready :=
-          !(decide (c.length = 3) && inNats 0 (c.map Prod.fst)) ||
-            votes.all fun w => isValid (c.map Prod.snd) w ||
+        let bs4Defer :=
+          inNats 0 (c.map Prod.fst) &&
+            !votes.all fun w => isValid cVals w ||
               !lexLt (ConsensusValSerial.encode w) (ConsensusValSerial.encode u) ||
               decide (inputPad w < pLast)
+        let sc4Defer :=
+          isValid F.hintOut u &&
+            votes.any (fun w => !isValid cVals w &&
+              lexLt (ConsensusValSerial.encode w) (ConsensusValSerial.encode u)) &&
+            votes.all fun w => isValid cVals w ||
+              !lexLt (ConsensusValSerial.encode w) (ConsensusValSerial.encode u) ||
+              isValid F.hintOut w
+        let ready := !(decide (c.length = 3) && (bs4Defer || sc4Defer))
         if ready then
           let pkt :=
             match hintIndex u F.hintOut with

@@ -451,8 +451,8 @@ theorem das_sure_mono {st st' : (Das.impl f).State} (hval : (Das.impl f).sem.Val
       simp
     exact ih.imp (fun h n hn => step_voteMsgs_mono hs nid (h n hn))
       (Or.imp (fun ⟨b, h1, h2⟩ => ⟨b, h1, h2.1,
-        h2.2.1.imp (fun ⟨R, hR, h5, h6⟩ => ⟨R, List.Subset.trans hR M.2.2.1,
-          fun j hj => (h5 j hj).imp (fun hv => step_voteMsgs_mono hs nid hv) id, h6⟩)
+        h2.2.1.imp (fun ⟨R, hR, ⟨Q, hQ, hRK, h5⟩, h6⟩ => ⟨R, List.Subset.trans hR M.2.2.1,
+          ⟨Q, hQ, hRK, fun j hj => (h5 j hj).imp (fun hv => step_voteMsgs_mono hs nid hv) id⟩, h6⟩)
           (Or.imp
             (fun hsf j hj => (hsf j hj).imp
               (fun ⟨c, h0, hcq, hc2⟩ => ⟨c, M.2.2.2.1 h0, hcq, hc2⟩)
