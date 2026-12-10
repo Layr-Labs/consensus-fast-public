@@ -73,7 +73,7 @@ theorem Fast.castVote_report {F : Fast} {nid : ℕ} {proposal : Option Consensus
   dsimp only at hnew ⊢
   split_ifs at hnew ⊢ with h1 h2 h3
   · exact .inl ⟨_, List.mem_singleton_self _, .inl ⟨_, rfl⟩⟩
-  · cases minVal ((F.validInputs votes).map Prod.snd) with
+  · cases preferredVote (F.validInputs votes) with
     | none => exact .inl ⟨_, List.mem_singleton_self _, .inl ⟨_, rfl⟩⟩
     | some v =>
       dsimp only at hnew ⊢

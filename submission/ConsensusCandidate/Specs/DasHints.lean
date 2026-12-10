@@ -1885,7 +1885,6 @@ theorem Fast.revote_mem {F : Fast} {v : ConsensusVal} (hv : F.vote = some (some 
   exact List.mem_singleton_self _
 
 variable [ConsensusValSerial] in
-omit [ConsensusCommittee] in
 /-- Spec of `Fast.preNomStep`: either no change and no message, or participant `1` sets `preNomOut`
 from `none` to `some u` and emits `encodePreNomVal u` or `encodePreNomHint k` with `hintOut[k]? = some u`. -/
 theorem Fast.preNomStep_spec (nid : ℕ) (votes : List ConsensusVal) (F : Fast) :
@@ -1902,11 +1901,7 @@ theorem Fast.preNomStep_spec (nid : ℕ) (votes : List ConsensusVal) (F : Fast) 
     | some u =>
       dsimp only
       split_ifs with hready
-      · cases hi : hintIndex u F.hintOut with
-        | none =>
-          exact .inr ⟨u, h1.1.1, h1.1.2, h1.2, rfl, .inl rfl⟩
-        | some k =>
-          exact .inr ⟨u, h1.1.1, h1.1.2, h1.2, rfl, .inr ⟨k, hintIndex_spec hi, rfl⟩⟩
+      · exact .inr ⟨u, h1.1.1, h1.1.2, h1.2, rfl, .inl rfl⟩
       · exact .inl ⟨rfl, rfl⟩
   · exact .inl ⟨rfl, rfl⟩
   · exact .inl ⟨rfl, rfl⟩

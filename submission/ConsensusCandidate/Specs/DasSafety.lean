@@ -1645,6 +1645,17 @@ theorem _root_.Das.Fast.castVote_row_mono {nid : ℕ} {proposal : Option Consens
   · exact h
   · next h0 => exact absurd h0 (hv b h)
 
+omit [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+theorem _root_.Das.preferredVote_mem {c : List (ℕ × ConsensusVal)} {v : ConsensusVal}
+    (h : preferredVote c = some v) : v ∈ c.map Prod.snd := by
+  unfold preferredVote at h
+  split at h
+  · exact minVal_mem h
+  · next m hm =>
+    cases h
+    exact List.mem_map.2 ⟨m, List.mem_of_find?_eq_some hm, rfl⟩
+
 variable [ConsensusValSerial] in
 /-- A new vote is blank, or for a valid vote that is the recorded input of a participant; in the
 second case the node does not have the TRO output of round `0`. -/
@@ -1665,7 +1676,7 @@ theorem _root_.Das.Fast.castVote_vote {nid : ℕ} {proposal : Option ConsensusVa
         split_ifs at h <;>
         · cases h
           refine .inr ⟨h0, by simpa using h1, ?_⟩
-          obtain ⟨⟨j, u⟩, he, hu⟩ := List.mem_map.1 (minVal_mem hw)
+          obtain ⟨⟨j, u⟩, he, hu⟩ := List.mem_map.1 (preferredVote_mem hw)
           dsimp only at hu
           subst hu
           obtain ⟨h4, h5, h6⟩ := Fast.mem_validInputs he
