@@ -1331,12 +1331,12 @@ theorem decodeActivated_encodeActivated (r : ℕ) : decodeActivated (encodeActiv
   rw [List.append_nil] at this
   simp [decodeActivated, encodeActivated, this]
 
-/-- Value-monotone padding length (0..22 bytes) derived from the leading byte of the encoded value,
-ordering simultaneous equal-slot input transmissions by value while keeping `6 * (138 + 22) < 7 * 138`
-so adjacent uplink slots never overlap. -/
+/-- Value-monotone padding length (0..130 bytes) derived from the leading byte of the encoded value,
+ordering simultaneous equal-slot input transmissions by value with expanded separation enabled by
+early advertisement (`Node.advertisement` at `t = 40 us`). -/
 def inputPad (v : ConsensusVal) : ℕ :=
   match ConsensusValSerial.encode v with
-  | b :: _ => (b.toNat * 76) / 256
+  | b :: _ => (b.toNat * 131) / 256
   | [] => 0
 
 /-- The payload carrying the sender's input, with a leading padding-length byte and zero padding. -/
@@ -1705,10 +1705,23 @@ def decodePrefixes : ByteString → Option (List ByteString)
       if m.1 ≤ q.length then decodeLenPrefixed m.1 m.2 else none
   | _ => none
 
+/-- Whether participant `nid` uses the late `[n, 2n, 3n, 4n]` early-hint schedule (`{0, 1, 2, 3, 6}`
+for `n = 7`), covering `S[0]` and `S[1]` (copy #6 senders) plus `node 6`, while the remaining
+participants (`{4, 5}`) emit chunks 3 and 4 slightly earlier (`[n, 2n, 3n - 1, 4n - 2]`, uncapped)
+to stagger Chunk-4 arrivals and reduce Hop-2 hint CPU contention. -/
+def isLateHintNode (nid n : ℕ) : Bool :=
+  decide (nid ≤ n / 2) || decide (nid + 1 = n)
+
+/-- Whether a canonical quorum `c` assigns the 1-byte (`72 B` wire) stub role to its last member
+(`n - 1`): enabled whenever the last participant is present and either node `0` is absent or `c[2]`
+is already on the late-hint schedule (so moving `c[2]` into `rowFull` adds no early-hint node). -/
+def useLastStub (c : List ℕ) (n : ℕ) : Bool :=
+  inNats (n - 1) c && (!inNats 0 c || isLateHintNode (c.getD 2 0) n)
+
 /-- Payload tail for a `packQuorum5` combinadic row: omits the 1-byte `[0]` stub suffix (`72 B`
-wire) when `l` is empty on a canonical quorum without node `0` containing node `6`. -/
+wire) when `l` is empty on a canonical 5-of-7 quorum using the last-member stub (`useLastStub`). -/
 def rowCombTail (S : List ℕ) (l : List ConsensusVal) (payload : ByteString) : ByteString :=
-  if l.isEmpty && !inNats 0 S && inNats 6 S then [] else payload
+  if l.isEmpty && useLastStub S 7 then [] else payload
 
 /-- The encoding of a row:
 - `RowBody.full l`: uses a 3-way quorum tag (`127..189`) plus mod-3 combinadic 16-bit prefix
@@ -2267,23 +2280,15 @@ first; the short payload comes from them. -/
 def stateFull (S : List ℕ) : List ℕ :=
   (canonNodes S).drop ((canonNodes S).length - fullStateSize)
 
-/-- Whether participant `nid` uses the late `[n, 2n, 3n, 4n]` early-hint schedule (`{0, 1, 2, 3, 6}`
-for `n = 7`), covering `S[0]` and `S[1]` (copy #6 senders) plus `node 6`, while the remaining
-participants (`{4, 5}`) emit chunks 3 and 4 slightly earlier (`[n, 2n, 3n - 1, 4n - 2]`, uncapped)
-to stagger Chunk-4 arrivals and reduce Hop-2 hint CPU contention. -/
-def isLateHintNode (nid n : ℕ) : Bool :=
-  decide (nid ≤ n / 2) || decide (nid + 1 = n)
-
 /-- Non-stub members of `S` (`f + 2` members in `StandardConfig f`, guaranteeing at least two
 honest non-stub row senders whenever `1 ≤ f`). When `S` has `fullRowSize + 1` members (e.g. 5 of 7):
-if node `0` is absent and the last participant (`n - 1`) is present, the last participant takes the
-1-byte (`72 B` wire) stub role so its critical-path row transmission never carries late values;
-otherwise the middle member (`S[2]`) takes the 2-byte (`73 B` wire) stub role to avoid preempting
-early positive votes. -/
+if `useLastStub c participants.length` holds, the last participant (`n - 1`) takes the 1-byte
+(`72 B` wire) stub role so its critical-path row transmission never carries late values; otherwise
+the middle member (`S[2]`) takes the 2-byte (`73 B` wire) stub role. -/
 def rowKeep (S : List ℕ) : List ℕ :=
   let c := canonNodes S
   if c.length = fullRowSize + 1 && 2 < c.length then
-    if !inNats 0 c && inNats (participants.length - 1) c then
+    if useLastStub c participants.length then
       c.dropLast
     else
       c.take 2 ++ c.drop 3
@@ -2291,16 +2296,15 @@ def rowKeep (S : List ℕ) : List ℕ :=
     c.drop (c.length - fullRowSize)
 
 /-- Full-value members of `rowKeep S` (`f + 1` members in `StandardConfig f`, guaranteeing at least
-one honest full sender). When `rowKeep S` has `fullStateSize + 1` members: on quorums where the
-last participant is the stub (`0 ∉ S` and `n - 1 ∈ S`), assigns the compact prefix role
-(`rowKeep \ rowFull`) to `k[2]` if `k[2]` uses the early-hint schedule (`!isLateHintNode`), or to
-`k.getLast?` otherwise, maximizing late-schedule coverage inside `rowFull S`; on all other quorums
-drops `k[2]` (`S[3]`). -/
+one honest full sender). When `rowKeep S` has `fullStateSize + 1` members: on quorums using the
+last-member stub (`useLastStub`), assigns the compact prefix role (`rowKeep \ rowFull`) to `k[2]`
+if `k[2]` uses the early-hint schedule (`!isLateHintNode`), or to `k.getLast?` otherwise,
+maximizing late-schedule coverage inside `rowFull S`; on all other quorums drops `k[2]` (`S[3]`). -/
 def rowFull (S : List ℕ) : List ℕ :=
   let k := rowKeep S
   if k.length = fullStateSize + 1 && 2 < k.length then
     let c := canonNodes S
-    if !inNats 0 c && inNats (participants.length - 1) c then
+    if useLastStub c participants.length then
       if !isLateHintNode (k.getD 2 0) participants.length then
         k.take 2 ++ k.drop 3
       else
@@ -2809,11 +2813,15 @@ def Fast.sendInput (proposal : Option ConsensusVal) (F : Fast) : Fast × List By
   | _, _ => (F, [])
 
 /-- Advertise the application proposal once locally validated. A multi-member committee may begin
-with the oldest locally validated value while the application proposal is awaiting validation. -/
+with the oldest locally validated value even before `propose` arrives (giving `+40 us` Hop-1
+headroom while remaining inside `Node.AdvertisementOrigin`). -/
 def Node.advertisement (s : Node) : Option ConsensusVal :=
-  s.proposal.bind fun v =>
+  match s.proposal with
+  | some v =>
     if v ∈ s.validVotes then some v
     else if 1 < participants.length then s.validVotes.getLast? else none
+  | none =>
+    if 1 < participants.length then s.validVotes.getLast? else none
 
 /-- A wire input was locally validated, and only a multi-member committee permits an advertisement
 different from the application proposal. -/
@@ -2825,8 +2833,12 @@ theorem Node.advertisement_origin {s : Node} {v : ConsensusVal}
     (h : s.advertisement = some v) : s.AdvertisementOrigin v := by
   unfold Node.advertisement at h
   rcases hp : s.proposal with _ | p
-  · simp [hp] at h
-  · simp only [hp, Option.bind_some] at h
+  · simp only [hp] at h
+    by_cases hm : 1 < participants.length
+    · rw [if_pos hm] at h
+      exact ⟨List.mem_of_getLast? h, .inr ⟨hm, h⟩⟩
+    · simp [hm] at h
+  · simp only [hp] at h
     by_cases hv : p ∈ s.validVotes
     · rw [if_pos hv] at h
       have hvalue := Option.some.inj h
