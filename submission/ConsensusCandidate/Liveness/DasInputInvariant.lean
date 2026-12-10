@@ -65,8 +65,7 @@ theorem das_ready_mono {st st' : (impl f).State} (hr : (impl f).sem.Reachable st
   obtain ⟨m, hm, rfl⟩ := List.mem_map.1 hj
   obtain ⟨hm, hval⟩ := List.mem_filter.1 hm
   refine List.mem_map.2 ⟨m, List.mem_filter.2 ⟨(das_bootstrap_mono hr n).2.2.2.1 hm, ?_⟩, rfl⟩
-  simp only [isValid, List.any_eq_true] at hval ⊢
-  obtain ⟨w, hw, he⟩ := hval
-  exact ⟨w, das_valid_vote_mono hr n hw, he⟩
+  obtain ⟨w, hw, he⟩ := resolveAd_isSome.1 hval
+  exact resolveAd_isSome.2 ⟨w, das_valid_vote_mono hr n hw, he⟩
 
 end Das
