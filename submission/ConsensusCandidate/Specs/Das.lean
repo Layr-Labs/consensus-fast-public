@@ -1996,13 +1996,13 @@ def decodeHintRow (n : ℕ) : ByteString → Option (List ℕ × Option ℕ × R
   | _ => none
 
 /-- The payload voting for the early candidate value of index `k` of the sender (1 byte `[k]` for
-`k < 83`, or fallback `253 :: 19 :: encodeNat k`). -/
+`k < 80`, or fallback `253 :: 19 :: encodeNat k`). -/
 def encodeHintVote (k : ℕ) : ByteString :=
-  if k < 83 then [k.toUInt8] else 253 :: 19 :: encodeNat k
+  if k < 80 then [k.toUInt8] else 253 :: 19 :: encodeNat k
 
 /-- Parse a vote that refers to an early candidate value. -/
 def decodeHintVote : ByteString → Option ℕ
-  | [b] => if b.toNat < 83 then some b.toNat else none
+  | [b] => if b.toNat < 80 then some b.toNat else none
   | 253 :: 19 :: q => (decodeNat q).map Prod.fst
   | _ => none
 
@@ -2016,41 +2016,42 @@ def hintIndex (v : ConsensusVal) : List ConsensusVal → Option ℕ
 /-- The 0-byte payload acknowledging a commit for the sender's Hop-2 row quorum or voted value. -/
 def encodeRowAck : ByteString := []
 
-/-- Compact commit acknowledgment payload: `[254]` (`72 B` wire) for participant `1` (whose 0-byte
-`[]` payload is reserved for `encodeVotePreNom`), and `[]` (`71 B` wire) for all other senders
-(keeping participant `0`'s critical-path `row_ack` at `71 B` on all `0 ∈ S` crash/withhold quorums). -/
+/-- Compact commit acknowledgment payload: un-escaped 1-byte `[80]` (`72 B` wire) for participant `1`
+(whose 0-byte `[]` payload is reserved for `encodeVotePreNom`), and `[]` (`71 B` wire) for all other
+senders (keeping participant `0`'s critical-path `row_ack` at `71 B` on all `0 ∈ S` quorums). -/
 def encodeRowAckFor (nid : ℕ) : ByteString :=
-  if nid = 1 then [254] else []
+  if nid = 1 then [80] else []
 
-/-- Whether payload `p` from sender `src` is a compact row-ack (`[254]` from any sender, or `[]`
+/-- Whether payload `p` from sender `src` is a compact row-ack (`[80]` from any sender, or `[]`
 from any sender other than participant `1`). -/
 def isRowAck (src : ℕ) (p : ByteString) : Bool :=
-  (p == [254]) || (decide (src ≠ 1) && p.isEmpty)
+  (p == [80]) || (decide (src ≠ 1) && p.isEmpty)
 
 /-- The 0-byte (`71 B` wire) positive vote payload sent by participant `1` when its vote equals its
 earlier pre-nominated value. -/
 def encodeVotePreNom : ByteString := []
 
-/-- Pre-nomination payload carrying value `v` directly (`254 :: encode v`, or `[253, 23]` when
-`encode v` is empty so `[254]` remains exclusively `RowAck`). -/
+/-- Pre-nomination payload carrying value `v` directly (`251 :: encode v`, un-escaped `136 B` wire,
+or `[253, 23]` when `encode v` is empty). -/
 def encodePreNomVal (v : ConsensusVal) : ByteString :=
   match ConsensusValSerial.encode v with
   | [] => [253, 23]
-  | b :: r => 254 :: b :: r
+  | b :: r => 251 :: b :: r
 
 /-- Parse a direct pre-nomination payload. -/
 def decodePreNomVal : ByteString → Option ConsensusVal
   | [253, 23] => ConsensusValSerial.decode []
-  | 254 :: b :: r => ConsensusValSerial.decode (b :: r)
+  | 251 :: b :: r => ConsensusValSerial.decode (b :: r)
   | _ => none
 
-/-- Pre-nomination payload referencing index `k` of the sender's early-candidate hint stream. -/
-def encodePreNomHint (k : ℕ) : ByteString := 255 :: encodeNat k
+/-- Pre-nomination payload referencing index `k` of the sender's early-candidate hint stream
+(`252 :: encodeNat k`, un-escaped `73 B` wire for `k < 128`). -/
+def encodePreNomHint (k : ℕ) : ByteString := 252 :: encodeNat k
 
 /-- Parse a hint-indexed pre-nomination payload. -/
 def decodePreNomHint : ByteString → Option ℕ
-  | 255 :: q =>
-    match decodeNat q with
+  | 252 :: b :: r =>
+    match decodeNat (b :: r) with
     | some (k, []) => some k
     | _ => none
   | _ => none
@@ -2069,9 +2070,15 @@ theorem decodePreNomVal_encodePreNomVal (v : ConsensusVal) :
 omit [ConsensusInputConfig] [ConsensusValSerial] in
 theorem decodePreNomHint_encodePreNomHint (k : ℕ) :
     decodePreNomHint (encodePreNomHint k) = some k := by
-  have := decodeNat_encodeNat k []
-  rw [List.append_nil] at this
-  simp [decodePreNomHint, encodePreNomHint, this]
+  have hdec := decodeNat_encodeNat k []
+  rw [List.append_nil] at hdec
+  have hne : encodeNat k ≠ [] := by unfold encodeNat; split_ifs <;> simp
+  unfold encodePreNomHint
+  cases he : encodeNat k with
+  | nil => exact absurd he hne
+  | cons b r =>
+    rw [he] at hdec
+    simp [decodePreNomHint, hdec]
 
 /-- Record the commit acknowledgment of `src`, unless one is recorded already. -/
 def Group.recvAck (src : ℕ) (S : List ℕ) (G : Group) : Group :=
@@ -2318,7 +2325,7 @@ def Fast.recv (n src : ℕ) (p : ByteString) (F : Fast) : Fast :=
                 match decodeAck n (b :: q) with
                 | some S => { F with grp := F.grp.recvAck src S }
                 | none =>
-                  if b = 254 && q.isEmpty then { F with grp := F.grp.recvRowAck src }
+                  if b = 80 && q.isEmpty then { F with grp := F.grp.recvRowAck src }
                   else F.recvHints n src (b :: q)
 
 /-- `a` is before `b` in the order of the encodings. -/
@@ -2447,7 +2454,7 @@ def Fast.castRow (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) : Fast × 
     if inNats nid (rowFull r.1) && !F.hintOut.isEmpty && (nodesOfMask (maskOfNodes r.1) == r.1) &&
         !F.rowResent then
       let late := L.filter fun w => !isValid F.hintOut w
-      let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.head? == some nid || r.1.getLast? == some nid)
+      let isFinal := F.hintFinalSent && !late.isEmpty
       ({ F with vote := some none, grp := { F.grp with row := some (r.1, .full (F.hintOut ++ late)) } },
         [encodeHintRow r.1 F.hintOut.length isFinal (.full late)])
     else ({ F with vote := some none, grp := { F.grp with row := some r } }, [dflt])
@@ -3165,9 +3172,9 @@ def hintC4 (nid n : ℕ) : ℕ :=
     else hintChunks * n - 1
   else hintChunks * n
 
-/-- Final-chunk slice emitted by `nid` (`hintFinalCap` for `isLateHintNode`, uncapped otherwise). -/
-def hintFinalTake (nid n : ℕ) (fresh : List ConsensusVal) : List ConsensusVal :=
-  if isLateHintNode nid n then fresh.take hintFinalCap else fresh
+/-- Final-chunk slice emitted by `nid` (`hintFinalCap` smallest values, capping worst-case `c4` wire). -/
+def hintFinalTake (_ _ : ℕ) (fresh : List ConsensusVal) : List ConsensusVal :=
+  fresh.take hintFinalCap
 
 /-- Broadcast early candidate values across staggered chunks. Returns
 `(hintOut, hintSeen, hintCount, hintFinalSent)` and the payloads to send. Emits unconditionally at
