@@ -2372,7 +2372,7 @@ theorem bootstrapNet_of_valid {st : (Net f).State} (hv : (Net f).sem.ValidState 
               (sendMid f n st).activate.1.fast.hintCount + 1 := by
             obtain ⟨-, h2, -, -, -, -, -, -, -, h5, -, -⟩ :=
               Node.fastSend_hint n (sendMid f n st).activate.1
-            rcases Fast.hintStep_spec n (sendMid f n st).activate.1.advertisement
+            rcases Fast.hintStep_spec n ((sendMid f n st).activate.1.hintCeiling n)
                 (sendMid f n st).activate.1.validVotes ((sendMid f n st).activate.1.preHint n) with
               ⟨hs0, -⟩ | ⟨_, _, _, _, _, _, _, hc, -, -⟩
             · rw [h2, hs0, h5]; exact Nat.le_succ _

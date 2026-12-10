@@ -127,10 +127,10 @@ def resolveHintBody [ConsensusValSerial] (H : List ConsensusVal) : RowBody → R
 /-- A row recorded from early candidate values: the values recorded for `src`, then the late body. -/
 def Fast.HintRowOf [ConsensusValSerial] (src : ℕ) (F : Fast) (e : ℕ × Row) : Prop :=
   ∃ m ∈ F.hintRowMsgs, m.1 = src ∧
-    ((∃ c h, m.2.2.1 = some c ∧ h ∈ F.hintMsgs ∧ h.1 = src ∧ h.2.length = c ∧
-        e = (src, (m.2.1, resolveHintBody h.2 m.2.2.2))) ∨
+    ((∃ c h, m.2.2.1 = some c ∧ h ∈ F.hintMsgs ∧ h.1 = src ∧ h.2.length = hintPlanLen c ∧
+        e = (src, (m.2.1, resolveHintBody (projectHints m.2.2.1 h.2) m.2.2.2))) ∨
       (∃ h, m.2.2.1 = none ∧ h ∈ F.hintFinalMsgs ∧ h.1 = src ∧
-        e = (src, (m.2.1, resolveHintBody h.2 m.2.2.2))))
+        e = (src, (m.2.1, resolveHintBody (projectHints m.2.2.1 h.2) m.2.2.2))))
 
 variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
@@ -152,15 +152,15 @@ theorem Fast.resolveHintRow_spec (src : ℕ) (F : Fast) :
     cases hc : m.2.2.1 with
     | some c =>
       dsimp only
-      cases hg : F.hintMsgs.find? (fun e => decide (e.1 = src) && decide (e.2.length = c)) with
+      cases hg : F.hintMsgs.find? (fun e => decide (e.1 = src) && decide (e.2.length = hintPlanLen c)) with
       | none => exact ⟨.refl _, rfl, rfl, rfl, rfl, fun e h => .inl h⟩
       | some h =>
         dsimp only
         have hh := List.mem_of_find?_eq_some hg
-        have hh1 : h.1 = src ∧ h.2.length = c := by
+        have hh1 : h.1 = src ∧ h.2.length = hintPlanLen c := by
           have := List.find?_some hg
           simpa using this
-        have hgo : ∀ (b : RowBody), b = resolveHintBody h.2 m.2.2.2 →
+        have hgo : ∀ (b : RowBody), b = resolveHintBody (projectHints m.2.2.1 h.2) m.2.2.2 →
             Fast.HintKeep F { F with grp := F.grp.recvRow src (m.2.1, b) } ∧
               F.voteMsgs = F.voteMsgs ∧ F.hintMsgs = F.hintMsgs ∧
               F.hintFinalMsgs = F.hintFinalMsgs ∧ F.hintRowMsgs = F.hintRowMsgs ∧
@@ -176,7 +176,7 @@ theorem Fast.resolveHintRow_spec (src : ℕ) (F : Fast) :
           rcases hR.2.2.2.2.2.2.2.2.2 e he with he | rfl
           · exact .inl he
           · exact .inr ⟨m, hm, hm1, .inl ⟨c, h, hc, hh, hh1.1, hh1.2, by rw [hb]⟩⟩
-        exact hgo _ (by cases m.2.2.2 <;> rfl)
+        exact hgo _ (by rw [hc]; cases m.2.2.2 <;> rfl)
     | none =>
       dsimp only
       cases hg : F.hintFinalMsgs.find? (fun e => decide (e.1 = src)) with
@@ -187,7 +187,7 @@ theorem Fast.resolveHintRow_spec (src : ℕ) (F : Fast) :
         have hh1 : h.1 = src := by
           have := List.find?_some hg
           simpa using this
-        have hgo : ∀ (b : RowBody), b = resolveHintBody h.2 m.2.2.2 →
+        have hgo : ∀ (b : RowBody), b = resolveHintBody (projectHints m.2.2.1 h.2) m.2.2.2 →
             Fast.HintKeep F { F with grp := F.grp.recvRow src (m.2.1, b) } ∧
               F.voteMsgs = F.voteMsgs ∧ F.hintMsgs = F.hintMsgs ∧
               F.hintFinalMsgs = F.hintFinalMsgs ∧ F.hintRowMsgs = F.hintRowMsgs ∧
@@ -203,7 +203,7 @@ theorem Fast.resolveHintRow_spec (src : ℕ) (F : Fast) :
           rcases hR.2.2.2.2.2.2.2.2.2 e he with he | rfl
           · exact .inl he
           · exact .inr ⟨m, hm, hm1, .inr ⟨h, hc, hh, hh1, by rw [hb]⟩⟩
-        exact hgo _ (by cases m.2.2.2 <;> rfl)
+        exact hgo _ (by rw [hc]; cases m.2.2.2 <;> rfl)
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 theorem Fast.hintBase_spec {src off : ℕ} {F : Fast} {L : List ConsensusVal}
@@ -464,6 +464,15 @@ theorem Fast.recvHints_none {n src : ℕ} {p : ByteString} (F : Fast) (h1 : deco
   dsimp only
   rw [h3]
 
+private theorem selectHints_subset (mask : ℕ) (L : List ConsensusVal) : selectHints mask L ⊆ L := by
+  unfold selectHints
+  split
+  · exact List.Subset.refl _
+  · intro v hv
+    obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hv
+    have hm : x.1 ∈ L.zipIdx.map Prod.fst := List.mem_map.2 ⟨x, (List.mem_filter.1 hx).1, rfl⟩
+    simpa only [List.zipIdx_map_fst] using hm
+
 variable [ConsensusValSerial] in
 /-- Casting a row: the vote is blank, and the row is the given one sent as given, or a hint-backed
 full or prefix row referring to early candidate values. -/
@@ -474,23 +483,23 @@ theorem Fast.castRow_spec (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) :
       (((F.castRow nid r dflt).1.grp.row = some r ∧ (F.castRow nid r dflt).2 = [dflt]) ∨
         (∃ L, F.rowResent = false ∧ r.2 = RowBody.full L ∧ nid ∈ rowFull r.1 ∧
           nodesOfMask (maskOfNodes r.1) = r.1 ∧ F.hintOut ≠ [] ∧
-          let late := L.filter fun w => !isValid F.hintOut w
-          let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.head? == some nid)
-          (F.castRow nid r dflt).1.grp.row = some (r.1, RowBody.full (F.hintOut ++ late)) ∧
-          (F.castRow nid r dflt).2 = [encodeHintRow r.1 F.hintOut.length isFinal (.full late)]) ∨
+          let late := L.filter fun w => !isValid F.hintRefOut w
+          let isFinal := F.hintRefFinal
+          (F.castRow nid r dflt).1.grp.row = some (r.1, RowBody.full (F.hintRefOut ++ late)) ∧
+          (F.castRow nid r dflt).2 = [encodeHintRow r.1 F.hintRef isFinal (.full late)]) ∨
         (∃ P, F.rowResent = false ∧ r.2 = RowBody.pref P ∧ nid ∈ rowKeep r.1 ∧ nid ∉ rowFull r.1 ∧
           nodesOfMask (maskOfNodes r.1) = r.1 ∧ F.hintOut ≠ [] ∧
-          let lateP := P.filter fun p => !F.hintOut.any fun w => bytesEqual (valPrefix w) p
-          let isFinal := false
+          let lateP := P.filter fun p => !F.hintRefOut.any fun w => bytesEqual (valPrefix w) p
+          let isFinal := F.hintRefFinal && lateP.isEmpty
           (F.castRow nid r dflt).1.grp.row =
-            some (r.1, RowBody.pref (F.hintOut.map valPrefix ++ lateP)) ∧
-          (F.castRow nid r dflt).2 = [encodeHintRow r.1 F.hintOut.length isFinal (.pref lateP)])) := by
+            some (r.1, RowBody.pref (F.hintRefOut.map valPrefix ++ lateP)) ∧
+          (F.castRow nid r dflt).2 = [encodeHintRow r.1 F.hintRef isFinal (.pref lateP)])) := by
   unfold Fast.castRow
   cases hb : r.2 with
   | full L =>
     dsimp only
     split_ifs with hc
-    · refine ⟨rfl, .inr (.inl ⟨L, ?_, rfl, ?_, ?_, ?_, rfl, rfl⟩)⟩
+    · refine ⟨rfl, .inr (.inl ⟨L, ?_, rfl, ?_, ?_, ?_, rfl, by simp [hintLateValues, hintLatePrefixes]⟩)⟩
       · simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
         exact hc.2
       · simp only [Bool.and_eq_true] at hc
@@ -498,12 +507,12 @@ theorem Fast.castRow_spec (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) :
       · simp only [Bool.and_eq_true, beq_iff_eq] at hc
         exact hc.1.2
       · simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at hc
-        exact hc.1.1.2
+        exact hc.1.1.2.1
     · exact ⟨rfl, .inl ⟨rfl, rfl⟩⟩
   | pref P =>
     dsimp only
     split_ifs with hc
-    · refine ⟨rfl, .inr (.inr ⟨P, ?_, rfl, ?_, ?_, ?_, ?_, rfl, rfl⟩)⟩
+    · refine ⟨rfl, .inr (.inr ⟨P, ?_, rfl, ?_, ?_, ?_, ?_, rfl, by simp [hintLateValues, hintLatePrefixes]⟩)⟩
       · simp only [Bool.and_eq_true, Bool.not_eq_true'] at hc
         exact hc.2
       · simp only [Bool.and_eq_true] at hc
@@ -516,7 +525,7 @@ theorem Fast.castRow_spec (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) :
       · simp only [Bool.and_eq_true, beq_iff_eq] at hc
         exact hc.1.2
       · simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at hc
-        exact hc.1.1.2
+        exact hc.1.1.2.1
     · exact ⟨rfl, .inl ⟨rfl, rfl⟩⟩
 
 variable [ConsensusValSerial] in
@@ -539,23 +548,23 @@ theorem Fast.mem_castRow {nid : ℕ} {r : Row} {dflt : ByteString} {F : Fast} {p
     ((F.castRow nid r dflt).1.grp.row = some r ∧ p = dflt) ∨
       ∃ body isFinal,
         nodesOfMask (maskOfNodes r.1) = r.1 ∧ F.hintOut ≠ [] ∧
-        (isFinal = true → F.hintFinalSent = true) ∧
-        (F.castRow nid r dflt).1.grp.row = some (r.1, resolveHintBody F.hintOut body) ∧
-        p = encodeHintRow r.1 F.hintOut.length isFinal body := by
+        (isFinal = true → F.hintRefFinal = true) ∧
+        (F.castRow nid r dflt).1.grp.row = some (r.1, resolveHintBody F.hintRefOut body) ∧
+        p = encodeHintRow r.1 F.hintRef isFinal body := by
   rcases (Fast.castRow_spec nid r dflt F).2 with
     ⟨hr, hm⟩ | ⟨L, -, -, -, hmk, hne, hr, hm⟩ | ⟨P, -, -, -, -, hmk, hne, hr, hm⟩
   · rw [hm] at h
     exact .inl ⟨hr, List.mem_singleton.1 h⟩
   · rw [hm] at h
-    refine .inr ⟨.full (L.filter fun w => !isValid F.hintOut w),
-      F.hintFinalSent && (!(L.filter fun w => !isValid F.hintOut w).isEmpty || r.1.head? == some nid),
+    refine .inr ⟨.full (L.filter fun w => !isValid F.hintRefOut w),
+      F.hintRefFinal, hmk, hne, id, hr, List.mem_singleton.1 h⟩
+  · rw [hm] at h
+    refine .inr ⟨.pref (P.filter fun q => !F.hintRefOut.any fun w => bytesEqual (valPrefix w) q),
+      F.hintRefFinal && (P.filter fun q => !F.hintRefOut.any fun w => bytesEqual (valPrefix w) q).isEmpty,
       hmk, hne, ?_, hr, List.mem_singleton.1 h⟩
     intro hf
     simp only [Bool.and_eq_true] at hf
     exact hf.1
-  · rw [hm] at h
-    refine .inr ⟨.pref (P.filter fun q => !F.hintOut.any fun w => bytesEqual (valPrefix w) q),
-      false, hmk, hne, (fun hf => by cases hf), hr, List.mem_singleton.1 h⟩
 
 variable [ConsensusValSerial] in
 /-- The row cast. -/
@@ -563,15 +572,15 @@ theorem Fast.castRow_new {nid : ℕ} {r : Row} {dflt : ByteString} {F : Fast} {b
     (h : (F.castRow nid r dflt).1.grp.row = some b) :
     (b = r ∧ (F.castRow nid r dflt).2 = [dflt]) ∨
       (∃ L, F.rowResent = false ∧ r.2 = RowBody.full L ∧ nodesOfMask (maskOfNodes r.1) = r.1 ∧
-        let late := L.filter fun w => !isValid F.hintOut w
-        let isFinal := F.hintFinalSent && (!late.isEmpty || r.1.head? == some nid)
-        b = (r.1, RowBody.full (F.hintOut ++ late)) ∧
-        (F.castRow nid r dflt).2 = [encodeHintRow r.1 F.hintOut.length isFinal (.full late)]) ∨
+        let late := L.filter fun w => !isValid F.hintRefOut w
+        let isFinal := F.hintRefFinal
+        b = (r.1, RowBody.full (F.hintRefOut ++ late)) ∧
+        (F.castRow nid r dflt).2 = [encodeHintRow r.1 F.hintRef isFinal (.full late)]) ∨
       (∃ P, F.rowResent = false ∧ r.2 = RowBody.pref P ∧ nodesOfMask (maskOfNodes r.1) = r.1 ∧
-        let lateP := P.filter fun q => !F.hintOut.any fun w => bytesEqual (valPrefix w) q
-        let isFinal := false
-        b = (r.1, RowBody.pref (F.hintOut.map valPrefix ++ lateP)) ∧
-        (F.castRow nid r dflt).2 = [encodeHintRow r.1 F.hintOut.length isFinal (.pref lateP)]) := by
+        let lateP := P.filter fun q => !F.hintRefOut.any fun w => bytesEqual (valPrefix w) q
+        let isFinal := F.hintRefFinal && lateP.isEmpty
+        b = (r.1, RowBody.pref (F.hintRefOut.map valPrefix ++ lateP)) ∧
+        (F.castRow nid r dflt).2 = [encodeHintRow r.1 F.hintRef isFinal (.pref lateP)]) := by
   rcases (Fast.castRow_spec nid r dflt F).2 with
     ⟨hr, hm⟩ | ⟨L, hrs, hL, -, hmk, -, hr, hm⟩ | ⟨P, hrs, hP, -, -, hmk, -, hr, hm⟩
   · rw [hr] at h
@@ -596,7 +605,7 @@ theorem Fast.castRow_row {nid : ℕ} {r : Row} {dflt : ByteString} {F : Fast}
     obtain rfl : _ = K := RowBody.full.inj hK
     intro x hx
     rcases List.mem_append.1 hx with hx | hx
-    · exact hH hx
+    · exact hH (selectHints_subset _ _ hx)
     · exact hL L hL' (List.mem_filter.1 hx).1
   · refine ⟨rfl, ?_, ?_, fun _ => ⟨_, rfl⟩⟩
     · intro K hK; cases hK
@@ -609,9 +618,9 @@ theorem Fast.castRow_sent_plain (nid : ℕ) (r : Row) (F : Fast) (proposal : Opt
       (encodeCast b ∈ (F.castRow nid r (encodeCast r)).2 ∨
         (∃ v L, proposal = some v ∧ b = (b.1, RowBody.full (v :: L)) ∧
           encodeCastOwn b.1 v L ∈ (F.castRow nid r (encodeCast r)).2) ∨
-        ∃ body isFinal, b = (b.1, resolveHintBody F.hintOut body) ∧
+        ∃ body isFinal, b = (b.1, resolveHintBody F.hintRefOut body) ∧
           nodesOfMask (maskOfNodes b.1) = b.1 ∧
-          encodeHintRow b.1 F.hintOut.length isFinal body ∈ (F.castRow nid r (encodeCast r)).2) := by
+          encodeHintRow b.1 F.hintRef isFinal body ∈ (F.castRow nid r (encodeCast r)).2) := by
   rcases (Fast.castRow_spec nid r (encodeCast r) F).2 with
     ⟨hr, hm⟩ | ⟨L, -, -, -, hmk, -, hr, hm⟩ | ⟨P, -, -, -, -, hmk, -, hr, hm⟩
   · exact ⟨_, hr, .inl (by rw [hm]; exact List.mem_singleton_self _)⟩
@@ -627,9 +636,9 @@ theorem Fast.castRow_sent_own (nid : ℕ) (S : List ℕ) (v : ConsensusVal) (L :
         (∃ v' L', proposal = some v' ∧ b = (b.1, RowBody.full (v' :: L')) ∧
           encodeCastOwn b.1 v' L' ∈
             (F.castRow nid (S, RowBody.full (v :: L)) (encodeCastOwn S v L)).2) ∨
-        ∃ body isFinal, b = (b.1, resolveHintBody F.hintOut body) ∧
+        ∃ body isFinal, b = (b.1, resolveHintBody F.hintRefOut body) ∧
           nodesOfMask (maskOfNodes b.1) = b.1 ∧
-          encodeHintRow b.1 F.hintOut.length isFinal body ∈
+          encodeHintRow b.1 F.hintRef isFinal body ∈
             (F.castRow nid (S, RowBody.full (v :: L)) (encodeCastOwn S v L)).2) := by
   rcases (Fast.castRow_spec nid (S, RowBody.full (v :: L)) (encodeCastOwn S v L) F).2 with
     ⟨hr, hm⟩ | ⟨K, -, -, -, hmk, -, hr, hm⟩ | ⟨P, -, hP, -, -, -, -, -, -⟩

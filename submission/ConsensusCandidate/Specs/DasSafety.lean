@@ -1363,6 +1363,14 @@ theorem _root_.Das.Fast.castVote_fields (nid : ℕ) (proposal : Option Consensus
       · rfl
     · rfl
 
+omit [ConsensusCommittee] in
+private theorem mem_voteInputs {c : List (ℕ × ConsensusVal)}
+    {m : ℕ × ConsensusVal} (h : m ∈ voteInputs c) : m ∈ c := by
+  unfold voteInputs at h
+  split at h
+  · exact h
+  · exact (List.mem_filter.1 h).1
+
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
 private theorem mem_sortByHead16 {l : List ConsensusVal} {z : ConsensusVal}
@@ -1431,7 +1439,7 @@ theorem _root_.Das.Fast.castVote_row {nid : ℕ} {proposal : Option ConsensusVal
             · obtain ⟨⟨j, w⟩, he, hw⟩ := List.mem_map.1 (minVal_mem hv)
               dsimp only at hw
               subst hw
-              exact (Fast.mem_validInputs he).2.2
+              exact (Fast.mem_validInputs (mem_voteInputs he)).2.2
             · exact List.filter_subset_self _ (mem_sortByHead16 hx)) h
           refine .inr ⟨Fast.castRow_vote _ _ _ _, h0, hrow.1, hrow.2.1, fun _ => hrow.2.2.1 ⟨_, rfl⟩,
             fun _ hn => absurd (by rw [hrow.1]; exact hrf) hn, h3.1, by intro heq; apply h2; simp [heq]⟩
@@ -1442,7 +1450,7 @@ theorem _root_.Das.Fast.castVote_row {nid : ℕ} {proposal : Option ConsensusVal
             split_ifs at hL
             · cases hL
               intro x hx
-              exact List.filter_subset_self _ (mem_sortByHead16 hx)
+              exact List.filter_subset_self _ (List.filter_subset_self _ (mem_sortByHead16 hx))
             · cases hL
               exact List.nil_subset _) h
           refine .inr ⟨Fast.castRow_vote _ _ _ _, h0, hrow.1, hrow.2.1, ?_, ?_, h3.1, by intro heq; apply h2; simp [heq]⟩
@@ -1496,7 +1504,7 @@ theorem _root_.Das.Fast.castVote_vote {nid : ℕ} {proposal : Option ConsensusVa
           obtain ⟨⟨j, u⟩, he, hu⟩ := List.mem_map.1 (minVal_mem hw)
           dsimp only at hu
           subst hu
-          obtain ⟨h4, h5, h6⟩ := Fast.mem_validInputs he
+          obtain ⟨h4, h5, h6⟩ := Fast.mem_validInputs (mem_voteInputs he)
           exact ⟨h6, j, h4, h5⟩
       · cases h
     · split at h
@@ -1527,11 +1535,11 @@ theorem _root_.Das.Fast.mem_castVote {nid : ℕ} {proposal : Option ConsensusVal
       (∃ S v L, proposal = some v ∧ (F.castVote nid proposal votes tro).1.grp.row = some (S, .full (v :: L)) ∧
         (F.castVote nid proposal votes tro).1.vote = some none ∧ p = encodeCastOwn S v L) ∨
       (∃ S isFinal body, (F.castVote nid proposal votes tro).1.grp.row =
-          some (S, resolveHintBody F.hintOut body) ∧
-        (isFinal = true → F.hintFinalSent = true) ∧
+          some (S, resolveHintBody F.hintRefOut body) ∧
+        (isFinal = true → F.hintRefFinal = true) ∧
         nodesOfMask (maskOfNodes S) = S ∧
         (F.castVote nid proposal votes tro).1.vote = some none ∧
-        p = encodeHintRow S F.hintOut.length isFinal body) ∨
+        p = encodeHintRow S F.hintRef isFinal body) ∨
       ∃ v k, (F.castVote nid proposal votes tro).1.vote = some (some v) ∧ F.voteTicks = 0 ∧
         F.hintOut[k]? = some v ∧ p = encodeHintVote k := by
   unfold Fast.castVote at h ⊢
@@ -1578,9 +1586,9 @@ theorem _root_.Das.Fast.castVote_new {nid : ℕ} {proposal : Option ConsensusVal
     F.grp.row = some b ∨ encodeCast b ∈ (F.castVote nid proposal votes tro).2 ∨
       (∃ v L, proposal = some v ∧ b = (b.1, .full (v :: L)) ∧
         encodeCastOwn b.1 v L ∈ (F.castVote nid proposal votes tro).2) ∨
-      ∃ isFinal body, F.rowResent = false ∧ b = (b.1, resolveHintBody F.hintOut body) ∧
+      ∃ isFinal body, F.rowResent = false ∧ b = (b.1, resolveHintBody F.hintRefOut body) ∧
         nodesOfMask (maskOfNodes b.1) = b.1 ∧
-        encodeHintRow b.1 F.hintOut.length isFinal body ∈ (F.castVote nid proposal votes tro).2 := by
+        encodeHintRow b.1 F.hintRef isFinal body ∈ (F.castVote nid proposal votes tro).2 := by
   unfold Fast.castVote at h ⊢
   split at h
   · exact .inl h
@@ -1620,9 +1628,9 @@ theorem _root_.Das.Fast.castVote_vote_new {nid : ℕ} {proposal : Option Consens
         (encodeCast b ∈ (F.castVote nid proposal votes tro).2 ∨
           (∃ v L, proposal = some v ∧ b = (b.1, .full (v :: L)) ∧
             encodeCastOwn b.1 v L ∈ (F.castVote nid proposal votes tro).2) ∨
-          ∃ body isFinal, b = (b.1, resolveHintBody F.hintOut body) ∧
+          ∃ body isFinal, b = (b.1, resolveHintBody F.hintRefOut body) ∧
             nodesOfMask (maskOfNodes b.1) = b.1 ∧
-            encodeHintRow b.1 F.hintOut.length isFinal body ∈ (F.castVote nid proposal votes tro).2)) ∨
+            encodeHintRow b.1 F.hintRef isFinal body ∈ (F.castVote nid proposal votes tro).2)) ∨
       ∃ v k, o = some v ∧ F.voteTicks = 0 ∧
         encodeHintVote k ∈ (F.castVote nid proposal votes tro).2 := by
   unfold Fast.castVote at h ⊢
@@ -5581,9 +5589,9 @@ abbrev preHint [ConsensusValSerial] (nid : ℕ) (s : Node) : Fast :=
 variable [ConsensusValSerial] in
 /-- The early candidate values after a send. -/
 theorem fastSend_hint (nid : ℕ) (s : Node) :
-    (s.fastSend nid).1.fast.hintOut = ((s.preHint nid).hintStep nid s.advertisement s.validVotes).1.1 ∧
-    (s.fastSend nid).1.fast.hintCount = ((s.preHint nid).hintStep nid s.advertisement s.validVotes).1.2.2.1 ∧
-    (s.fastSend nid).1.fast.hintFinalSent = ((s.preHint nid).hintStep nid s.advertisement s.validVotes).1.2.2.2 ∧
+    (s.fastSend nid).1.fast.hintOut = ((s.preHint nid).hintStep nid (s.hintCeiling nid) s.validVotes).1.1 ∧
+    (s.fastSend nid).1.fast.hintCount = ((s.preHint nid).hintStep nid (s.hintCeiling nid) s.validVotes).1.2.2.1 ∧
+    (s.fastSend nid).1.fast.hintFinalSent = ((s.preHint nid).hintStep nid (s.hintCeiling nid) s.validVotes).1.2.2.2 ∧
     (s.fastSend nid).1.fast.hintMsgs = s.fast.hintMsgs ∧
     (s.fastSend nid).1.fast.hintFinalMsgs = s.fast.hintFinalMsgs ∧
     (s.fastSend nid).1.fast.hint0Recv = s.fast.hint0Recv ∧
@@ -5621,7 +5629,7 @@ theorem fastSend_hintOut (nid : ℕ) (s : Node) :
       (s.fast.hintFinalSent = true → fresh = [] ∧ (s.fastSend nid).1.fast.hintFinalSent = true) ∧
       s.fast.hintCount ≤ (s.fastSend nid).1.fast.hintCount := by
   obtain ⟨h1, h2, h3, -, -, -, -, -, h4, h5, h6, h7⟩ := fastSend_hint nid s
-  rcases Fast.hintStep_spec nid s.advertisement s.validVotes (s.preHint nid) with
+  rcases Fast.hintStep_spec nid (s.hintCeiling nid) s.validVotes (s.preHint nid) with
     ⟨hs, -⟩ | ⟨isFinal, emit, hv, hnf, hsub, -, ho, hc, hf, -⟩
   · refine ⟨[], List.nil_subset _, by simp only [h1, hs, h4, List.append_nil], fun _ => rfl,
       fun h => ⟨rfl, by rw [h3, hs, h6, h]⟩, by rw [h2, hs, h5]⟩
@@ -5665,7 +5673,7 @@ theorem fastSend_hintCount_new {nid : ℕ} {s : Node}
     (1 ≤ s.fast.hintCount → s.fast.hintCount < (s.fastSend nid).1.fast.hintCount →
       ∃ isFinal off vals, 0 < off ∧ encodeHint isFinal off vals ∈ (s.fastSend nid).2) := by
   obtain ⟨h1, h2, -, -, -, -, -, -, h4, h5, -, -⟩ := fastSend_hint nid s
-  rcases Fast.hintStep_spec nid s.advertisement s.validVotes (s.preHint nid) with
+  rcases Fast.hintStep_spec nid (s.hintCeiling nid) s.validVotes (s.preHint nid) with
     ⟨hs, -⟩ | ⟨isFinal, emit, -, -, -, hne, ho, hc, -, hm⟩
   · refine ⟨by simp only [h1, h2, hs, h4, h5]; exact h0,
       fun hz hge => by simp only [h2, hs, h5] at hge; omega,
@@ -5733,10 +5741,10 @@ theorem mem_fastSend {nid : ℕ} {s : Node} {p : ByteString} (h : p ∈ (s.fastS
           p = encodeRowAck)) ∨
       (∃ (S : List ℕ) (ib : Bool × RowBody),
         ((s.fastSend nid).1.fast.grp.row =
-            some (S, resolveHintBody (s.fastSend nid).1.fast.hintOut ib.2) ∧
-          (ib.1 = true → (s.fastSend nid).1.fast.hintFinalSent = true)) ∧
+            some (S, resolveHintBody (s.fastSend nid).1.fast.hintRefOut ib.2) ∧
+          (ib.1 = true → (s.fastSend nid).1.fast.hintRefFinal = true)) ∧
         nodesOfMask (maskOfNodes S) = S ∧ (s.fastSend nid).1.fast.vote = some none ∧
-        p = encodeHintRow S (s.fastSend nid).1.fast.hintOut.length ib.1 ib.2) ∨
+        p = encodeHintRow S (s.fastSend nid).1.fast.hintRef ib.1 ib.2) ∨
       (∃ (ip : Bool × List ConsensusVal) (fresh : List ConsensusVal),
         ((s.fastSend nid).1.fast.hintOut = ip.2 ++ fresh ∧
           (ip.1 = true → (s.fastSend nid).1.fast.hintFinalSent = true)) ∧
@@ -5785,14 +5793,21 @@ theorem mem_fastSend {nid : ℕ} {s : Node} {p : ByteString} (h : p ∈ (s.fastS
       obtain ⟨fresh, -, ho, hf, hfs, -⟩ := fastSend_hintOut nid s
       have ho' : (s.fastSend nid).1.fast.hintOut = (s.preCast nid).hintOut := by
         rw [ho, hf (by rw [hv]; simp), List.append_nil, (preCast_hint nid s).1]
+      have hi : (s.fastSend nid).1.fast.inMsgs = (s.preCast nid).inMsgs := by
+        rw [(fastSend_fast nid s).1, (preCast_fields nid s).2.1]
+      have hp : (s.fastSend nid).1.fast.hintRef = (s.preCast nid).hintRef := by
+        simp only [Fast.hintRef, Fast.rowValueEligible, ho', hi]
       refine .inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨S, (isFinal, body), ⟨?_, ?_⟩, hmk, hv, ?_⟩))))))
-      · rw [(fastSend_fast nid s).2.2.2.2, ho']
-        exact h1
+      · rw [(fastSend_fast nid s).2.2.2.2]
+        simpa only [Fast.hintRefOut, ho', hp] using h1
       · intro hft
-        have hfs' := hfin hft
-        rw [(preCast_hint nid s).2.2.2.1] at hfs'
-        exact (hfs hfs').2
-      · rw [ho']
+        have hx := hfin hft
+        unfold Fast.hintRefFinal at hx ⊢
+        rw [Bool.and_eq_true] at hx ⊢
+        obtain ⟨hf', hm'⟩ := hx
+        rw [(preCast_hint nid s).2.2.2.1] at hf'
+        exact ⟨(hfs hf').2, by rw [hp]; exact hm'⟩
+      · rw [hp]
         exact h3
     · exact .inl (.inr (.inr (.inl ⟨o, (fastSend_fast nid s).2.2.2.1.trans h1, h2⟩)))
     · exact .inl (.inr (.inr (.inr ⟨v, hp, (fastSend_fast nid s).2.2.2.1.trans h1, h2⟩)))
@@ -5832,9 +5847,9 @@ theorem fastSend_grp_new {nid : ℕ} {s : Node} :
       s.fast.grp.row = some b ∨ encodeCast b ∈ (s.fastSend nid).2 ∨
         (∃ v L, s.proposal = some v ∧ b = (b.1, .full (v :: L)) ∧
           (s.fastSend nid).1.fast.inSent = true ∧ encodeCastOwn b.1 v L ∈ (s.fastSend nid).2) ∨
-        ∃ isFinal body, s.fast.rowResent = false ∧ b = (b.1, resolveHintBody s.fast.hintOut body) ∧
+        ∃ isFinal body, s.fast.rowResent = false ∧ b = (b.1, resolveHintBody s.fast.hintRefOut body) ∧
           nodesOfMask (maskOfNodes b.1) = b.1 ∧
-          encodeHintRow b.1 s.fast.hintOut.length isFinal body ∈ (s.fastSend nid).2) ∧
+          encodeHintRow b.1 s.fast.hintRef isFinal body ∈ (s.fastSend nid).2) ∧
     ∀ o, (s.fastSend nid).1.fast.grp.state = some o →
       (s.fastSend nid).1.fast.grp.stateSent = true →
       (s.fast.grp.state = some o ∧ s.fast.grp.stateSent = true) ∨ encodeState o ∈ (s.fastSend nid).2 := by
@@ -5849,7 +5864,8 @@ theorem fastSend_grp_new {nid : ℕ} {s : Node} :
       rw [(fastSend_sent nid s).1]
       unfold preCast Fast.sendInput
       cases hfi : (s.fixed nid).inSent <;> simp [hfi, Node.advertisement_of_ownReference hp]
-    · rw [(preCast_hint nid s).1] at hb hm
+    · simp only [Fast.hintRefOut, Fast.hintRef, Fast.rowValueEligible,
+        (preCast_hint nid s).1, (preCast_fields nid s).2.1] at hb hm
       exact .inr (.inr (.inr ⟨isFinal, body, (preCast_resent nid s).symm.trans hrs, hb, hmk,
         List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hm))⟩))
   · rw [hrow] at h hs
@@ -5883,9 +5899,9 @@ theorem fastSend_vote_new {nid : ℕ} {s : Node} {o : Option ConsensusVal}
         (encodeCast b ∈ (s.fastSend nid).2 ∨
           (∃ v L, s.proposal = some v ∧ b = (b.1, .full (v :: L)) ∧
             encodeCastOwn b.1 v L ∈ (s.fastSend nid).2) ∨
-          ∃ body isFinal, b = (b.1, resolveHintBody s.fast.hintOut body) ∧
+          ∃ body isFinal, b = (b.1, resolveHintBody s.fast.hintRefOut body) ∧
             nodesOfMask (maskOfNodes b.1) = b.1 ∧
-            encodeHintRow b.1 s.fast.hintOut.length isFinal body ∈ (s.fastSend nid).2)) ∨
+            encodeHintRow b.1 s.fast.hintRef isFinal body ∈ (s.fastSend nid).2)) ∨
       ∃ v k, o = some v ∧ s.fast.voteTicks = 0 ∧ encodeHintVote k ∈ (s.fastSend nid).2 := by
   rw [(fastSend_fast nid s).2.2.2.1] at h
   rw [(fastSend_fast nid s).2.2.2.2]
@@ -5904,7 +5920,8 @@ theorem fastSend_vote_new {nid : ℕ} {s : Node} {o : Option ConsensusVal}
     cases hfi : (s.fixed nid).inSent <;> simp [hfi, Node.advertisement_of_ownReference hp]
   · exact .inr (.inr (.inr (.inl ⟨h1, b, h2, .inl (hm h3)⟩)))
   · exact .inr (.inr (.inr (.inl ⟨h1, b, h2, .inr (.inl ⟨v, L, (Node.ownReference_spec.1 hp).1, hb, hm h3⟩)⟩)))
-  · rw [(preCast_hint nid s).1] at hb h3
+  · simp only [Fast.hintRefOut, Fast.hintRef, Fast.rowValueEligible,
+        (preCast_hint nid s).1, (preCast_fields nid s).2.1] at hb h3
     exact .inr (.inr (.inr (.inl ⟨h1, b, h2, .inr (.inr ⟨body, isFinal, hb, hmk, hm h3⟩)⟩)))
 
 omit [ConsensusCommittee] in
@@ -7269,10 +7286,10 @@ theorem step_sent {st st' : (impl f).State} (h : (impl f).sem.step st st') :
             ((impl f).node st msg.1).fast.vote = some (some b.2)) ∧ msg.2 = encodeRowAck)) ∨
       (∃ (S : List ℕ) (ib : Bool × RowBody),
         (((impl f).node st' msg.1).fast.grp.row =
-            some (S, resolveHintBody ((impl f).node st' msg.1).fast.hintOut ib.2) ∧
-          (ib.1 = true → ((impl f).node st' msg.1).fast.hintFinalSent = true)) ∧
+            some (S, resolveHintBody ((impl f).node st' msg.1).fast.hintRefOut ib.2) ∧
+          (ib.1 = true → ((impl f).node st' msg.1).fast.hintRefFinal = true)) ∧
         nodesOfMask (maskOfNodes S) = S ∧ ((impl f).node st' msg.1).fast.vote = some none ∧
-        msg.2 = encodeHintRow S ((impl f).node st' msg.1).fast.hintOut.length ib.1 ib.2) ∨
+        msg.2 = encodeHintRow S ((impl f).node st' msg.1).fast.hintRef ib.1 ib.2) ∨
       (∃ (ip : Bool × List ConsensusVal) (fresh : List ConsensusVal),
         (((impl f).node st' msg.1).fast.hintOut = ip.2 ++ fresh ∧
           (ip.1 = true → ((impl f).node st' msg.1).fast.hintFinalSent = true)) ∧
@@ -8601,9 +8618,9 @@ theorem Certified.mono {st st' : (impl f).State} {b : Ballot} (h : Certified st 
 def HintRowAt (st : (impl f).State) (j : ℕ) (h : List ℕ × Option ℕ × RowBody) : Prop :=
   ((impl f).node st j).fast.vote = some none ∧
     ((impl f).node st j).fast.grp.row =
-      some (h.1, resolveHintBody ((impl f).node st j).fast.hintOut h.2.2) ∧
+      some (h.1, resolveHintBody (projectHints h.2.1 ((impl f).node st j).fast.hintOut) h.2.2) ∧
     match h.2.1 with
-    | some c => c = ((impl f).node st j).fast.hintOut.length
+    | some c => hintPlanLen c = ((impl f).node st j).fast.hintOut.length
     | none => ((impl f).node st j).fast.hintFinalSent = true
 
 theorem step_hintRowAt {st st' : (impl f).State} (hstep : (impl f).sem.step st st') {j : ℕ}
@@ -8704,8 +8721,13 @@ theorem das_hintInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
         split_ifs at hc with hlen
         cases hc
         rcases hoc with rfl | rfl
-        · exact ⟨hvH, hrow, rfl⟩
-        · exact ⟨hvH, hrow, hfin (hnone rfl)⟩
+        · exact ⟨hvH, hrow, hintPlanLen_pack _ _⟩
+        · have hf := hfin (hnone rfl)
+          unfold Fast.hintRefFinal at hf
+          rw [Bool.and_eq_true] at hf
+          have hz := decide_eq_true_eq.mp hf.2
+          refine ⟨hvH, ?_, hf.1⟩
+          simpa [Fast.hintRefOut, projectHints, hz, selectHints] using hrow
       · rw [he, decodeHintRow_encodeHint] at hc; cases hc
     -- 6. rowRecv
     · have hold : e ∈ ((impl f).node st n).fast.hintRowMsgs → HintRowAt st' e.1 e.2 := fun h' =>
@@ -8740,7 +8762,7 @@ theorem HintInv.row_of {st : (impl f).State} (H : HintInv st) {n src : ℕ} {e :
     rw [hh1] at hp
     have heq : h.2 = ((impl f).node st src).fast.hintOut := hp.eq_of_length (hlen.trans hl)
     refine ⟨?_, hv⟩
-    change ((impl f).node st src).fast.grp.row = some (m.2.1, resolveHintBody h.2 m.2.2.2)
+    change ((impl f).node st src).fast.grp.row = some (m.2.1, resolveHintBody (projectHints m.2.2.1 h.2) m.2.2.2)
     rw [hr, heq]
   · have hh' : nodeIsByz src = false := hh
     obtain ⟨hv, hr, -⟩ := H.rowRecv n m hm (by rw [hm1]; exact hh')
@@ -8748,7 +8770,7 @@ theorem HintInv.row_of {st : (impl f).State} (H : HintInv st) {n src : ℕ} {e :
     rw [hm1] at hv hr
     rw [hh1] at heq
     refine ⟨?_, hv⟩
-    change ((impl f).node st src).fast.grp.row = some (m.2.1, resolveHintBody h.2 m.2.2.2)
+    change ((impl f).node st src).fast.grp.row = some (m.2.1, resolveHintBody (projectHints m.2.2.1 h.2) m.2.2.2)
     rw [hr, heq]
 
 theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : GroupInv st := by
