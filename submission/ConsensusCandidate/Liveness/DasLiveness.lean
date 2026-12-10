@@ -3331,8 +3331,13 @@ theorem phase_lock (hcore : coreSize = 2 * f + 1)
           (dnode_grp_mono RT hv1 hr1T n).2.2.2.1 (hstates n hn1 hn2).2.1
         obtain ⟨sX, sJ, σ, hch⟩ := exists_chain f RT hvs
         simp only [chain_dnode hch] at hss hvs' hrs hvv' hs hssent' hin ⊢
-        refine das_candInput_ne_none hch.2.2.1 hs hssent' hin hss hvv' fun k hk1 hk2 =>
-          ⟨hvs' k hk1 hk2, hrs k hk1 hk2⟩
+        refine das_candInput_ne_none hch.2.2.1 hs hssent' hin hss hvv' fun j b hj hb k hk hk1 hk2 => ?_
+        rcases ((das_groupInv hch.2.2.1).commit j b hb).2.2.2.2.1 k hk hk2 with h | ⟨L, h⟩
+        · obtain ⟨o, ho⟩ := hvs' k hk1 hk2
+          have e : o = some b.2 :=
+            Option.some.inj (((das_fastInv hch.2.2.1).voteRecv n _ ho hk2).symm.trans h)
+          exact .inl ⟨b.2, e ▸ ho⟩
+        · exact .inr (hrs k hk1 hk2 _ h)
       obtain ⟨o, h1, h2, -⟩ := dnode_doSend_lock n t
       rw [← h2] at key
       have h3 := Lock.send_cand_ne_none (tro := ((dnode f t n).troOutputs.lookup 0).isSome)

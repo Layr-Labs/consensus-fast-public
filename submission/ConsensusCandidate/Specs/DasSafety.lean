@@ -3837,10 +3837,10 @@ theorem _root_.Das.decodeRow_encodeRow {n : ℕ} {b : Row} (h : b.1.length ≤ n
         have hmod : ((127 + idx * 3 + rem).toUInt8.toNat - 127) % 3 = rem := by omega
         dsimp only
         unfold rowCombTail
-        by_cases hstub : (l.isEmpty && inNats 6 S) = true
+        by_cases hstub : (l.isEmpty && !inNats 0 S && inNats 6 S) = true
         · rw [if_pos hstub]
           have hl : l = [] :=
-            List.isEmpty_iff.mp ((Bool.and_eq_true _ _).mp hstub).1
+            List.isEmpty_iff.mp ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp hstub).1).1
           subst hl
           have hrem0 : rem = 0 := by
             unfold encodeComb16Vals3 at hc
@@ -4278,8 +4278,7 @@ for `b.1`, or a positive vote for `b.2` plus 0-byte ack. -/
 def _root_.Das.Fast.GrpDecided [ConsensusValSerial] (F : Fast) (b : Ballot) : Prop :=
   IsQuorum b.1 ∧
     ((∃ R : List (ℕ × Row), R ⊆ F.grp.rowMsgs ∧
-        (∃ Q : List ℕ, IsQuorum Q ∧ rowKeep b.1 ⊆ Q ∧
-          ∀ j ∈ Q, (j, some b.2) ∈ F.voteMsgs ∨ ∃ body, (j, (b.1, body)) ∈ R) ∧
+        (∀ j ∈ b.1, (j, some b.2) ∈ F.voteMsgs ∨ ∃ body, (j, (b.1, body)) ∈ R) ∧
         (∀ j ∈ rowFull b.1, ∀ L, (j, (b.1, .full L)) ∈ R → b.2 ∈ L ∧
           (∀ k ∈ rowFull b.1, j ≠ k → ∀ K, (k, (b.1, .full K)) ∈ R → minVal (common L K) = some b.2) ∧
           (∀ k ∈ rowKeep b.1, k ∉ rowFull b.1 → ∀ P, (k, (b.1, .pref P)) ∈ R →
@@ -4352,6 +4351,7 @@ theorem _root_.Das.rowKeep_sublist_canonNodes (S : List ℕ) :
   dsimp only
   split_ifs
   · exact List.dropLast_sublist _
+  · exact take_append_drop_sublist 2 (canonNodes S)
   · exact List.drop_sublist _ _
 
 omit [ConsensusInputConfig] in
@@ -4362,6 +4362,7 @@ theorem _root_.Das.rowFull_sublist_rowKeep (S : List ℕ) :
   split_ifs
   · exact take_append_drop_sublist 2 (rowKeep S)
   · exact List.dropLast_sublist _
+  · exact take_append_drop_sublist 2 (rowKeep S)
   · exact List.drop_sublist _ _
 
 omit [ConsensusInputConfig] in
@@ -4438,91 +4439,26 @@ theorem _root_.Das.Fast.mem_prefLists {F : Fast} {S : List ℕ} {j : ℕ} {P : L
     simp [inNats_iff, h2, hnf]
 
 variable [ConsensusValSerial] in
-/-- A quorum `Q` containing `rowKeep S` has each member voting for `v` or casting a row for `S`,
-every `rowFull S` full row contains `v`, and `v` is the smallest common value of every full-full
-pair and every full-prefix pair. -/
+/-- Each member of `S` has voted for `v` or cast a row for `S`, every `rowFull S` full row contains
+`v`, and `v` is the smallest common value of every full-full pair and every full-prefix pair. -/
 theorem _root_.Das.Fast.certifies_spec {F : Fast} {S : List ℕ} {v : ConsensusVal}
-    (hq : IsQuorum S) (h : F.certifies S v = true) :
-    (∃ Q : List ℕ, IsQuorum Q ∧ rowKeep S ⊆ Q ∧
-      ∀ j ∈ Q, (j, some v) ∈ F.voteMsgs ∨ ∃ body, (j, (S, body)) ∈ F.grp.rowMsgs) ∧
+    (h : F.certifies S v = true) :
+    (∀ j ∈ S, (j, some v) ∈ F.voteMsgs ∨ ∃ body, (j, (S, body)) ∈ F.grp.rowMsgs) ∧
     (∀ j ∈ rowFull S, ∀ L, (j, (S, .full L)) ∈ F.grp.rowMsgs → v ∈ L ∧
       (∀ k ∈ rowFull S, j ≠ k → ∀ K, (k, (S, .full K)) ∈ F.grp.rowMsgs → minVal (common L K) = some v) ∧
       (∀ k ∈ rowKeep S, k ∉ rowFull S → ∀ P, (k, (S, .pref P)) ∈ F.grp.rowMsgs →
         minVal (commonPref L P) = some v)) := by
   unfold Fast.certifies at h
   dsimp only at h
-  rw [Bool.and_eq_true, Bool.and_eq_true, Bool.or_eq_true, Bool.and_eq_true,
-    List.all_eq_true, List.all_eq_true, List.all_eq_true, isQuorumB_eq, decide_eq_true_iff] at h
-  refine ⟨?_, fun j hj L hL => ?_⟩
-  · rcases h.1.1 with hS | ⟨hRK, hQ⟩
-    · refine ⟨S, hq, fun j hj => (mem_rowKeep_mem hj).2, fun j hj => ?_⟩
-      have h1 := hS j hj
-      rw [Bool.or_eq_true, inNats_iff, inNats_iff] at h1
-      rcases h1 with h1 | h1
-      · obtain ⟨-, o, h2, h3⟩ := Fast.mem_voters.1 h1
-        rw [isVoteFor_iff.1 h3] at h2
-        exact .inl h2
-      · exact .inr (Fast.mem_rowSenders.1 h1).2
-    · refine ⟨F.voters (isVoteFor v) ++ rowKeep S, hQ, List.subset_append_right _ _, fun j hj => ?_⟩
-      rcases List.mem_append.1 hj with h1 | hjRK
-      · obtain ⟨-, o, h2, h3⟩ := Fast.mem_voters.1 h1
-        rw [isVoteFor_iff.1 h3] at h2
-        exact .inl h2
-      · have h1 := hRK j hjRK
-        rw [Bool.or_eq_true, inNats_iff, inNats_iff] at h1
-        rcases h1 with h1 | h1
-        · obtain ⟨-, o, h2, h3⟩ := Fast.mem_voters.1 h1
-          rw [isVoteFor_iff.1 h3] at h2
-          exact .inl h2
-        · exact .inr (Fast.mem_rowSenders.1 h1).2
-  · have h1 := h.1.2 (j, L) (Fast.mem_lists.2 ⟨hL, hj⟩)
-    rw [Bool.and_eq_true, Bool.and_eq_true, List.all_eq_true, List.all_eq_true] at h1
-    refine ⟨mem_of_isValid h1.1.1, fun k hk hne K hK => ?_, fun k hk hnf P hP => ?_⟩
-    · have h2 := h1.1.2 (k, K) (Fast.mem_lists.2 ⟨hK, hk⟩)
-      rw [Bool.or_eq_true, decide_eq_true_eq] at h2
-      exact isVoteFor_iff.1 (h2.resolve_left hne)
-    · have h2 := h1.2 (k, P) (Fast.mem_prefLists.2 ⟨hP, hk, hnf⟩)
-      exact isVoteFor_iff.1 h2
-
-variable [ConsensusValSerial] in
-/-- Spec of `Fast.certifiesFor`: produces a certifying quorum `Q` containing both `rowKeep S` and
-`nid`. -/
-theorem _root_.Das.Fast.certifiesFor_spec {nid : ℕ} {F : Fast} {S : List ℕ} {v : ConsensusVal}
-    (hq : IsQuorum S) (h : F.certifiesFor nid S v = true) :
-    (∃ Q : List ℕ, IsQuorum Q ∧ rowKeep S ⊆ Q ∧ nid ∈ Q ∧
-      ∀ j ∈ Q, (j, some v) ∈ F.voteMsgs ∨ ∃ body, (j, (S, body)) ∈ F.grp.rowMsgs) ∧
-    (∀ j ∈ rowFull S, ∀ L, (j, (S, .full L)) ∈ F.grp.rowMsgs → v ∈ L ∧
-      (∀ k ∈ rowFull S, j ≠ k → ∀ K, (k, (S, .full K)) ∈ F.grp.rowMsgs → minVal (common L K) = some v) ∧
-      (∀ k ∈ rowKeep S, k ∉ rowFull S → ∀ P, (k, (S, .pref P)) ∈ F.grp.rowMsgs →
-        minVal (commonPref L P) = some v)) := by
-  unfold Fast.certifiesFor at h
-  dsimp only at h
-  rw [Bool.and_eq_true, Bool.and_eq_true, Bool.or_eq_true, Bool.and_eq_true, Bool.and_eq_true,
-    Bool.and_eq_true, inNats_iff, inNats_iff, List.all_eq_true, List.all_eq_true, List.all_eq_true,
-    isQuorumB_eq, decide_eq_true_iff] at h
-  refine ⟨?_, fun j hj L hL => ?_⟩
-  · rcases h.1.1 with ⟨hnS, hS⟩ | ⟨⟨hnRK, hRK⟩, hQ⟩
-    · refine ⟨S, hq, fun j hj => (mem_rowKeep_mem hj).2, hnS, fun j hj => ?_⟩
-      have h1 := hS j hj
-      rw [Bool.or_eq_true, inNats_iff, inNats_iff] at h1
-      rcases h1 with h1 | h1
-      · obtain ⟨-, o, h2, h3⟩ := Fast.mem_voters.1 h1
-        rw [isVoteFor_iff.1 h3] at h2
-        exact .inl h2
-      · exact .inr (Fast.mem_rowSenders.1 h1).2
-    · refine ⟨F.voters (isVoteFor v) ++ rowKeep S, hQ, List.subset_append_right _ _,
-        List.mem_append_right _ hnRK, fun j hj => ?_⟩
-      rcases List.mem_append.1 hj with h1 | hjRK
-      · obtain ⟨-, o, h2, h3⟩ := Fast.mem_voters.1 h1
-        rw [isVoteFor_iff.1 h3] at h2
-        exact .inl h2
-      · have h1 := hRK j hjRK
-        rw [Bool.or_eq_true, inNats_iff, inNats_iff] at h1
-        rcases h1 with h1 | h1
-        · obtain ⟨-, o, h2, h3⟩ := Fast.mem_voters.1 h1
-          rw [isVoteFor_iff.1 h3] at h2
-          exact .inl h2
-        · exact .inr (Fast.mem_rowSenders.1 h1).2
+  rw [Bool.and_eq_true, Bool.and_eq_true, List.all_eq_true, List.all_eq_true] at h
+  refine ⟨fun j hj => ?_, fun j hj L hL => ?_⟩
+  · have h1 := h.1.1 j hj
+    rw [Bool.or_eq_true, inNats_iff, inNats_iff] at h1
+    rcases h1 with h1 | h1
+    · obtain ⟨-, o, h2, h3⟩ := Fast.mem_voters.1 h1
+      rw [isVoteFor_iff.1 h3] at h2
+      exact .inl h2
+    · exact .inr (Fast.mem_rowSenders.1 h1).2
   · have h1 := h.1.2 (j, L) (Fast.mem_lists.2 ⟨hL, hj⟩)
     rw [Bool.and_eq_true, Bool.and_eq_true, List.all_eq_true, List.all_eq_true] at h1
     refine ⟨mem_of_isValid h1.1.1, fun k hk hne K hK => ?_, fun k hk hnf P hP => ?_⟩
@@ -4560,7 +4496,7 @@ theorem _root_.Das.Fast.grpDecided_spec {F : Fast} {b : Ballot} (h : F.grpDecide
     Bool.or_eq_true, isWeakQuorumB_eq, decide_eq_true_iff, List.all_eq_true, List.all_eq_true] at h1
   refine ⟨h1.1.1, ?_, fun j hj => ?_⟩
   · rcases h1.1.2 with (hc | hsf) | hwq
-    · exact .inl ⟨F.grp.rowMsgs, List.Subset.refl _, Fast.certifies_spec h1.1.1 hc⟩
+    · exact .inl ⟨F.grp.rowMsgs, List.Subset.refl _, Fast.certifies_spec hc⟩
     · exact .inr (.inl fun j hj => hconf j (hsf j hj))
     · exact .inr (.inr ⟨participants.filter fun j => F.confirms b j, hwq,
         fun j hj => hconf j (List.mem_filter.1 hj).2⟩)
@@ -4582,7 +4518,7 @@ row-quorum commit (a group with a row received, a quorum with `nid`, whose repor
 theorem _root_.Das.Fast.commit_spec {nid : ℕ} {F : Fast} {b : Ballot} (h : F.commit nid = some b) :
     IsQuorum b.1 ∧ nid ∈ b.1 ∧
       ((b.1.length ≤ participants.length ∧ ∀ j ∈ b.1, (j, some b.2) ∈ F.voteMsgs) ∨
-        ((∃ e ∈ F.grp.rowMsgs, e.2.1 = b.1) ∧ F.certifiesFor nid b.1 b.2 = true)) := by
+        ((∃ e ∈ F.grp.rowMsgs, e.2.1 = b.1) ∧ F.certifies b.1 b.2 = true)) := by
   unfold Fast.commit at h
   cases hf : (F.voteMsgs.filterMap Prod.snd).find? (fun v =>
       inNats nid (F.voters (isVoteFor v)) && isQuorumB (F.voters (isVoteFor v))) with
@@ -4602,8 +4538,7 @@ theorem _root_.Das.Fast.commit_spec {nid : ℕ} {F : Fast} {b : Ballot} (h : F.c
     split_ifs at h with hc
     rw [Bool.and_eq_true, isQuorumB_eq, decide_eq_true_iff, inNats_iff] at hc
     obtain ⟨v, hv, rfl⟩ := Option.map_eq_some_iff.1 h
-    have hv' := List.find?_some hv
-    exact ⟨hc.1, hc.2, .inr ⟨⟨e, he, rfl⟩, hv'⟩⟩
+    exact ⟨hc.1, hc.2, .inr ⟨⟨e, he, rfl⟩, (Option.filter_eq_some_iff.1 hv).2⟩⟩
 
 variable [ConsensusValSerial] in
 theorem _root_.Das.Fast.fix_fields (nid : ℕ) (tro : Bool) (F : Fast) :
@@ -9191,14 +9126,12 @@ theorem step_grp {st st' : (impl f).State} (hstep : (impl f).sem.step st st') (n
         ∃ msg ∈ st.1.1.sent, (impl f).node st' n = ((impl f).node st n).handleMsg msg)) :=
   (step_fast hstep n).imp (fun h => by rw [h]) id
 
-/-- The reports of a quorum containing `rowKeep b.1` certify its value: each honest member has
-voted for it or cast a row for the group, every honest member of `rowFull b.1` that cast a row
-includes `b.2` in its full list, and `b.2` is the smallest common value of every full-full pair
-and every full-prefix pair. -/
+/-- The reports of the honest members of the group of `b` certify its value: each has voted for it or cast a
+row for the group, every honest member of `rowFull b.1` that cast a row includes `b.2` in its full list,
+and `b.2` is the smallest common value of every full-full pair and every full-prefix pair. -/
 structure Certified (st : (impl f).State) (b : Ballot) : Prop where
-  quorum : ∃ Q : List ℕ, IsQuorum Q ∧ rowKeep b.1 ⊆ Q ∧
-    ∀ j ∈ Q, nodeIsByz j = false → ((impl f).node st j).fast.vote = some (some b.2) ∨
-      ∃ body, ((impl f).node st j).fast.grp.row = some (b.1, body)
+  report : ∀ j ∈ b.1, nodeIsByz j = false → ((impl f).node st j).fast.vote = some (some b.2) ∨
+    ∃ body, ((impl f).node st j).fast.grp.row = some (b.1, body)
   keep : ∀ j ∈ rowFull b.1, nodeIsByz j = false → ((impl f).node st j).fast.vote = some (some b.2) ∨
     ∃ L, ((impl f).node st j).fast.grp.row = some (b.1, .full L) ∧ b.2 ∈ L
   pairFull : ∀ j ∈ rowFull b.1, ∀ k ∈ rowFull b.1, j ≠ k → nodeIsByz j = false → nodeIsByz k = false →
@@ -9258,10 +9191,7 @@ structure GroupInv (st : (impl f).State) : Prop where
   rowLen : ∀ n, ∀ e ∈ ((impl f).node st n).fast.grp.rowMsgs, e.2.1.length ≤ participants.length
   ownRowLen : ∀ n, ∀ e ∈ ((impl f).node st n).fast.grp.ownRowMsgs, e.2.1.length ≤ participants.length
   commit : ∀ n b, ((impl f).node st n).fast.grp.state = some (some b) →
-    n ∈ participants ∧ b.1.length ≤ participants.length ∧ IsQuorum b.1 ∧
-      (nodeIsByz n = false → ((impl f).node st n).fast.vote = some (some b.2) ∨
-        ∃ body, ((impl f).node st n).fast.grp.row = some (b.1, body)) ∧
-      Certified st b
+    n ∈ participants ∧ b.1.length ≤ participants.length ∧ IsQuorum b.1 ∧ n ∈ b.1 ∧ Certified st b
 
 omit [ConsensusValSerial] [ConsensusParticipant] [ConsensusCommittee] [ConsensusNodeAssump]
   [AsksConfig] [TroConfig] in
@@ -9405,26 +9335,23 @@ theorem Certified.mono {st st' : (impl f).State} {b : Ballot} (h : Certified st 
       ((impl f).node st' j).fast.grp.row = some r)
     (hb : ∀ j r, ((impl f).node st' j).fast.grp.row = some r →
       ((impl f).node st' j).fast.vote = some none) : Certified st' b := by
-  obtain ⟨Q, hQ, hRK, hrep⟩ := h.quorum
-  have key : ∀ j ∈ rowKeep b.1, nodeIsByz j = false → ∀ body,
+  have key : ∀ j ∈ b.1, nodeIsByz j = false → ∀ body,
       ((impl f).node st' j).fast.grp.row = some (b.1, body) →
       ((impl f).node st j).fast.grp.row = some (b.1, body) := fun j hj hh body hL => by
-    rcases hrep j (hRK hj) hh with h1 | ⟨K, h1⟩
+    rcases h.report j hj hh with h1 | ⟨K, h1⟩
     · have h2 := hb j _ hL
       rw [hv j _ h1] at h2
       cases h2
     · rw [← hL, hr j _ h1]
       exact h1
-  refine ⟨⟨Q, hQ, hRK, fun j hj hh => (hrep j hj hh).imp (hv j _) fun ⟨body, h1⟩ => ⟨body, hr j _ h1⟩⟩,
+  refine ⟨fun j hj hh => (h.report j hj hh).imp (hv j _) fun ⟨body, h1⟩ => ⟨body, hr j _ h1⟩,
     fun j hj hh => (h.keep j hj hh).imp (hv j _) fun ⟨L, h1, h2⟩ => ⟨L, hr j _ h1, h2⟩,
     fun j hj k hk hne hjh hkh L K hL hK => ?_,
     fun j hj k hk hnf hjh hkh L P hL hP => ?_⟩
   · exact h.pairFull j hj k hk hne hjh hkh L K
-      (key j ((rowFull_sublist_rowKeep b.1).subset hj) hjh _ hL)
-      (key k ((rowFull_sublist_rowKeep b.1).subset hk) hkh _ hK)
+      (key j (mem_rowFull_mem hj).2 hjh _ hL) (key k (mem_rowFull_mem hk).2 hkh _ hK)
   · exact h.pairPref j hj k hk hnf hjh hkh L P
-      (key j ((rowFull_sublist_rowKeep b.1).subset hj) hjh _ hL)
-      (key k hk hkh _ hP)
+      (key j (mem_rowFull_mem hj).2 hjh _ hL) (key k (mem_rowKeep_mem hk).2 hkh _ hP)
 
 /-- The node `j` has cast the row that `h` refers to: its early candidate values, then the late body. -/
 def HintRowAt (st : (impl f).State) (j : ℕ) (h : List ℕ × Option ℕ × RowBody) : Prop :=
@@ -10123,18 +10050,10 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
     -- 14. commit
     · have hcert : Certified st b → Certified st' b := fun h =>
         h.mono (fun _ _ => step_vote_mono hstep) (fun j => (M j).1) fun j r hr => (hrow j r hr).1
-      have hselfMono : (nodeIsByz n = false → ((impl f).node st n).fast.vote = some (some b.2) ∨
-          ∃ body, ((impl f).node st n).fast.grp.row = some (b.1, body)) →
-          (nodeIsByz n = false → ((impl f).node st' n).fast.vote = some (some b.2) ∨
-          ∃ body, ((impl f).node st' n).fast.grp.row = some (b.1, body)) := fun h hh =>
-        (h hh).imp (step_vote_mono hstep) fun ⟨body, hr⟩ => ⟨body, (M n).1 _ hr⟩
       have hold : ((impl f).node st n).fast.grp.state = some (some b) → n ∈ participants ∧
-          b.1.length ≤ participants.length ∧ IsQuorum b.1 ∧
-          (nodeIsByz n = false → ((impl f).node st' n).fast.vote = some (some b.2) ∨
-            ∃ body, ((impl f).node st' n).fast.grp.row = some (b.1, body)) ∧
-          Certified st' b := fun h => by
+          b.1.length ≤ participants.length ∧ IsQuorum b.1 ∧ n ∈ b.1 ∧ Certified st' b := fun h => by
         obtain ⟨h1, h2, h3, h4, h5⟩ := ih.commit n b h
-        exact ⟨h1, h2, h3, hselfMono h4, hcert h5⟩
+        exact ⟨h1, h2, h3, h4, hcert h5⟩
       rcases step_grp hstep n with e1 | ⟨hn, e1 | ⟨msg, hm, e1⟩⟩
       · rw [e1] at h; exact hold h
       · rw [e1, (Node.fastSend_fast _ _).2.2.2.2] at h
@@ -10142,9 +10061,8 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
         · exact hold h
         · obtain ⟨h1, h2, hspec⟩ := Fast.commit_spec h
           rcases hspec with ⟨hlen, hvall⟩ | ⟨⟨e, he, h3⟩, h4⟩
-          · refine ⟨hn, hlen, h1, hselfMono (fun hh => .inl (F.voteRecv n _ (hvall n h2) hh)), hcert ?_⟩
-            refine ⟨⟨b.1, h1, fun j hj => (mem_rowKeep_mem hj).2,
-                fun j hj hh => .inl (F.voteRecv n _ (hvall j hj) hh)⟩,
+          · refine ⟨hn, hlen, h1, h2, hcert ?_⟩
+            refine ⟨fun j hj hh => .inl (F.voteRecv n _ (hvall j hj) hh),
               fun j hj hh => .inl (F.voteRecv n _ (hvall j (mem_rowFull_mem hj).2) hh),
               fun j hj _ _ _ hjh _ _ _ hL _ => ?_,
               fun j hj _ _ _ hjh _ _ _ hL _ => ?_⟩
@@ -10154,37 +10072,34 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
             · have h8 := F.voteRecv n _ (hvall j (mem_rowFull_mem hj).2) hjh
               rw [(ih.row j _ hL).1] at h8
               cases h8
-          · obtain ⟨⟨Q, hQ, hRK, hnQ, h5⟩, h6⟩ := Fast.certifiesFor_spec h1 h4
-            refine ⟨hn, h3 ▸ ih.rowLen n e he, h1, hselfMono fun hh => ?_, hcert ?_⟩
-            · rcases h5 n hnQ with h7 | ⟨body, h7⟩
+          · obtain ⟨h5, h6⟩ := Fast.certifies_spec h4
+            refine ⟨hn, h3 ▸ ih.rowLen n e he, h1, h2, hcert ?_⟩
+            have key : ∀ j ∈ b.1, nodeIsByz j = false → ∀ body,
+                ((impl f).node st j).fast.grp.row = some (b.1, body) →
+                (j, (b.1, body)) ∈ ((impl f).node st n).fast.grp.rowMsgs := fun j hj hh body hL => by
+              rcases h5 j hj with h7 | ⟨K, h7⟩
+              · have h8 := F.voteRecv n _ h7 hh
+                rw [(ih.row j _ hL).1] at h8
+                cases h8
+              · have h8 := ih.rowRecv n _ h7 hh
+                rw [hL] at h8
+                cases h8
+                exact h7
+            refine ⟨fun j hj hh => ?_, fun j hj hh => ?_,
+              fun j hj k hk hne hjh hkh L K hL hK => ?_,
+              fun j hj k hk hnf hjh hkh L P hL hP => ?_⟩
+            · rcases h5 j hj with h7 | ⟨body, h7⟩
               · exact .inl (F.voteRecv n _ h7 hh)
               · exact .inr ⟨body, ih.rowRecv n _ h7 hh⟩
-            · have key : ∀ j ∈ rowKeep b.1, nodeIsByz j = false → ∀ body,
-                  ((impl f).node st j).fast.grp.row = some (b.1, body) →
-                  (j, (b.1, body)) ∈ ((impl f).node st n).fast.grp.rowMsgs := fun j hj hh body hL => by
-                rcases h5 j (hRK hj) with h7 | ⟨K, h7⟩
-                · have h8 := F.voteRecv n _ h7 hh
-                  rw [(ih.row j _ hL).1] at h8
-                  cases h8
-                · have h8 := ih.rowRecv n _ h7 hh
-                  rw [hL] at h8
-                  cases h8
-                  exact h7
-              refine ⟨⟨Q, hQ, hRK, fun j hj hh => ?_⟩, fun j hj hh => ?_,
-                fun j hj k hk hne hjh hkh L K hL hK => ?_,
-                fun j hj k hk hnf hjh hkh L P hL hP => ?_⟩
-              · rcases h5 j hj with h7 | ⟨body, h7⟩
-                · exact .inl (F.voteRecv n _ h7 hh)
-                · exact .inr ⟨body, ih.rowRecv n _ h7 hh⟩
-              · rcases h5 j (hRK ((rowFull_sublist_rowKeep b.1).subset hj)) with h7 | ⟨body, h7⟩
-                · exact .inl (F.voteRecv n _ h7 hh)
-                · have hr := ih.rowRecv n _ h7 hh
-                  obtain ⟨L, rfl⟩ := (ih.row j _ hr).2.2.2.2.2.1 hj
-                  exact .inr ⟨L, hr, (h6 j hj L h7).1⟩
-              · exact (h6 j hj L (key j ((rowFull_sublist_rowKeep b.1).subset hj) hjh _ hL)).2.1
-                  k hk hne K (key k ((rowFull_sublist_rowKeep b.1).subset hk) hkh _ hK)
-              · exact (h6 j hj L (key j ((rowFull_sublist_rowKeep b.1).subset hj) hjh _ hL)).2.2
-                  k hk hnf P (key k hk hkh _ hP)
+            · rcases h5 j (mem_rowFull_mem hj).2 with h7 | ⟨body, h7⟩
+              · exact .inl (F.voteRecv n _ h7 hh)
+              · have hr := ih.rowRecv n _ h7 hh
+                obtain ⟨L, rfl⟩ := (ih.row j _ hr).2.2.2.2.2.1 hj
+                exact .inr ⟨L, hr, (h6 j hj L h7).1⟩
+            · exact (h6 j hj L (key j (mem_rowFull_mem hj).2 hjh _ hL)).2.1 k hk hne K
+                (key k (mem_rowFull_mem hk).2 hkh _ hK)
+            · exact (h6 j hj L (key j (mem_rowFull_mem hj).2 hjh _ hL)).2.2 k hk hnf P
+                (key k (mem_rowKeep_mem hk).2 hkh _ hP)
       · rw [e1, (handleMsg_grp_own _ _).2.1] at h; exact hold h
 
 end FastInv

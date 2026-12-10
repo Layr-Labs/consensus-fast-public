@@ -1901,13 +1901,11 @@ theorem Fast.preNomStep_spec (nid : ℕ) (votes : List ConsensusVal) (F : Fast) 
     | none => exact .inl ⟨rfl, rfl⟩
     | some u =>
       dsimp only
-      split_ifs with hready
-      · cases hi : hintIndex u F.hintOut with
-        | none =>
-          exact .inr ⟨u, h1.1.1, h1.1.2, h1.2, rfl, .inl rfl⟩
-        | some k =>
-          exact .inr ⟨u, h1.1.1, h1.1.2, h1.2, rfl, .inr ⟨k, hintIndex_spec hi, rfl⟩⟩
-      · exact .inl ⟨rfl, rfl⟩
+      cases hi : hintIndex u F.hintOut with
+      | none =>
+        exact .inr ⟨u, h1.1.1, h1.1.2, h1.2, rfl, .inl rfl⟩
+      | some k =>
+        exact .inr ⟨u, h1.1.1, h1.1.2, h1.2, rfl, .inr ⟨k, hintIndex_spec hi, rfl⟩⟩
   · exact .inl ⟨rfl, rfl⟩
   · exact .inl ⟨rfl, rfl⟩
 
