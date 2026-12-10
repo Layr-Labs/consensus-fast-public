@@ -2623,6 +2623,48 @@ def Fast.safeNo0Gate (nid : ℕ) (c : List (ℕ × ConsensusVal)) : Bool :=
       decide (participants.length * w1Max < kHon m.1 nid * (inputBaseBytes + inputPadFor m.1 m.2))).length
     decide (3 ≤ cntNid) && decide (1 ≤ cntN)
 
+/-- Whether the row that the node would cast now should use the certified early gate: a short row is
+processed by every receiver before the Hop-2 reports that are sent one step later, and a very long
+row is limited by its transmission time and needs the head start; a row of intermediate length
+sent early arrives among the positive votes of the same hop and is processed before votes that
+its receivers are waiting for, while it reaches no receiver before the short rows sent on time. -/
+def Fast.rowEarlyOk (nid : ℕ) (proposal : Option ConsensusVal) (votes : List ConsensusVal)
+    (c : List (ℕ × ConsensusVal)) (F : Fast) : Bool :=
+  let S := c.map Prod.fst
+  match minVal (c.map Prod.snd) with
+  | some v =>
+    let ownMatch :=
+      match proposal with
+      | some pv => inNats nid (rowFull S) &&
+          bytesEqual (ConsensusValSerial.encode pv) (ConsensusValSerial.encode v)
+      | none => false
+    let out :=
+      if ownMatch then
+        let e := ConsensusValSerial.encode v
+        let L_strict := sortByHead16 (votes.filter fun w => lexLt (ConsensusValSerial.encode w) e)
+        (F.castRow nid (S, .full (v :: L_strict)) (encodeCastOwn S v L_strict)).2
+      else
+        (F.castRow nid (S, rowBody nid S v votes) (encodeCast (S, rowBody nid S v votes))).2
+    out.all fun m => decide (m.length ≤ 70) || decide (250 ≤ m.length)
+  | none => true
+
+/-- The node is the stub of its quorum, the quorum contains participant `0`, and at most 5
+validated value(s) are smaller than the quorum's minimum. The stub's row is the shortest Hop-2
+report of the quorum; sent with the votes it reaches every member that commits on positive votes
+ahead of any vote that carries a full value or was cast late, and costs that member one processing
+step. Sent one step later it still reaches every member that commits on rows in time, as long as
+one of the other three rows is short enough to start that member's processing chain; the bound on
+the smaller validated values keeps the other rows short, because only those values can lengthen
+them. -/
+def Fast.stubHold (nid : ℕ) (votes : List ConsensusVal) (c : List (ℕ × ConsensusVal)) : Bool :=
+  let S := c.map Prod.fst
+  inNats 0 S && inNats nid S && !inNats nid (rowKeep S) &&
+    match minVal (c.map Prod.snd) with
+    | some v =>
+      let e := ConsensusValSerial.encode v
+      decide ((votes.filter fun w => lexLt (ConsensusValSerial.encode w) e).length ≤ 5)
+    | none => false
+
 /-- Cast the vote: for the smallest input once the inputs of all participants are there and valid
 (or an order-certified early-vote set is known, or the local validated minimum is already advertised);
 a row if the node has the valid inputs of a quorum and either its ping or early-candidate self-delivery
@@ -2656,8 +2698,11 @@ def Fast.castVote (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
     else
       let S := c.map Prod.fst
       let rowGate :=
-        inNats nid F.pingMsgs || F.selfGate nid c.length ||
-          Fast.safeNo0Gate nid c ||
+        inNats nid F.pingMsgs ||
+          (F.selfGate nid c.length && (inNats nid F.hint1Recv || !Fast.stubHold nid votes c)) ||
+          (Fast.safeNo0Gate nid c &&
+            (!inNats (participants.length - 1) (c.map Prod.fst) ||
+              F.rowEarlyOk nid proposal votes c)) ||
           decide (participants.length ≤ F.inMsgs.length) ||
           F.inMsgs.any fun m => !isValid votes m.2
       if F.ready votes && rowGate then
