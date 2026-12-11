@@ -1369,11 +1369,13 @@ theorem das_certified_uniq_5_5 {st : (impl f).State} (hval : (impl f).sem.ValidS
   · rw [← hS] at hn'RK hle'
     rcases Nat.le_total n n' with hnn' | hn'n
     · have h1 := hnv hnb
-      have h2 := hle' n hnRK hnn' hnb
-      rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
-    · have h1 := hle n' hn'RK hn'n hnb'
-      have h2 := hn'v hnb'
-      rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
+      rcases hle' n hnRK hnn' hnb with h2 | ⟨B, hB⟩
+      · rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
+      · rw [(G.row n _ hB).1] at h1; cases h1
+    · have h2 := hn'v hnb'
+      rcases hle n' hn'RK hn'n hnb' with h1 | ⟨B, hB⟩
+      · rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
+      · rw [(G.row n' _ hB).1] at h2; cases h2
   · rw [← hS] at htake'
     by_cases hnT : n ∈ (rowKeep b.1).take 3
     · have h1 := hnv hnb
@@ -1381,9 +1383,10 @@ theorem das_certified_uniq_5_5 {st : (impl f).State} (hval : (impl f).sem.ValidS
       rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
     · obtain ⟨k, hk, hkh⟩ := weak_quorum_exists_honest hTakeWQ
       have hkb := (node_is_byz_false k).2 hkh
-      have h1 := hle k (List.take_subset 3 _ hk) (hLeOfNotTake hnRK hnT k hk) hkb
       have h2 := htake' k hk hkb
-      rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
+      rcases hle k (List.take_subset 3 _ hk) (hLeOfNotTake hnRK hnT k hk) hkb with h1 | ⟨B, hB⟩
+      · rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
+      · rw [(G.row k _ hB).1] at h2; cases h2
   · rw [← hS] at hr0'RK hall'
     by_cases hnr : n = r0'
     · subst hnr
@@ -1401,8 +1404,9 @@ theorem das_certified_uniq_5_5 {st : (impl f).State} (hval : (impl f).sem.ValidS
     · obtain ⟨k, hk, hkh⟩ := weak_quorum_exists_honest hTakeWQ
       have hkb := (node_is_byz_false k).2 hkh
       have h1 := htake k hk hkb
-      have h2 := hle' k (List.take_subset 3 _ hk) (hLeOfNotTake hn'RK hn'T k hk) hkb
-      rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
+      rcases hle' k (List.take_subset 3 _ hk) (hLeOfNotTake hn'RK hn'T k hk) hkb with h2 | ⟨B, hB⟩
+      · rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
+      · rw [(G.row k _ hB).1] at h1; cases h1
   · rw [← hS] at htake'
     obtain ⟨k, hk, hkh⟩ := weak_quorum_exists_honest hTakeWQ
     have hkb := (node_is_byz_false k).2 hkh

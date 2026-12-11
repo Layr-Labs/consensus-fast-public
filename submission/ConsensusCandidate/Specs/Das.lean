@@ -3021,7 +3021,8 @@ def Fast.certifiesFor (nid : ℕ) (S : List ℕ) (v : ConsensusVal) (F : Fast) :
   let cert5 :=
     decide (participants.length = 7) && decide (fullStateSize = 3) &&
       decide (cS.length = 5) && decide (4 ≤ V.length) && !rNonEkr.isEmpty &&
-      ((inNats nid V && inNats nid rk && rk.all (fun j => decide (nid < j) || inNats j V)) ||
+      ((inNats nid V && inNats nid rk &&
+          rk.all (fun j => decide (nid < j) || inNats j V || inNats j rNonEkr)) ||
         ((inNats nid V || inNats nid rNonEkr) && (rk.take 3).all (fun j => inNats j V)) ||
         rNonEkr.any (fun r =>
           inNats r rk && (inNats nid V || decide (nid = r)) &&
