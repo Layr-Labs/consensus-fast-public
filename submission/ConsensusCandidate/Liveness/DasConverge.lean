@@ -1152,7 +1152,7 @@ theorem das_netInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : N
         subst hρ
         rw [hn']
         exact Node.activate_mem_le hr
-      · rw [he, decodeActivated_encodeInput] at hρ
+      · rw [he, decodeActivated_encodeInputMsg] at hρ
         cases hρ
       · rw [he] at hρ
         simp [encodePing, decodeActivated] at hρ
