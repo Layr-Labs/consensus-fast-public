@@ -2001,8 +2001,13 @@ def encodeHintRow (S : List ℕ) (c : ℕ) (isFinal : Bool) (body : RowBody) : B
     | none, _, _ => 253 :: 18 :: (encodeNat (maskOfNodes S) ++ (encodeNat c ++ encodeRowValues late))
   | .pref lateP =>
     match packQuorum5 S, isFinal, lateP with
-    | some idx, true, [] => [(104 + idx).toUInt8]
-    | some idx, _, ps =>
+    | some idx, true, ps =>
+      if ps.all (fun p => p.length == prefWidth) && decide (ps.length ≤ 20) then
+        (104 + idx).toUInt8 :: ps.flatMap id
+      else if c < 256 && ps.all (fun p => p.length == prefWidth) then
+        (21 + idx).toUInt8 :: c.toUInt8 :: ps.flatMap id
+      else 253 :: 21 :: (encodeNat (maskOfNodes S) ++ (encodeNat c ++ encodePrefixes ps))
+    | some idx, false, ps =>
       if c < 256 && ps.all (fun p => p.length == prefWidth) then
         (21 + idx).toUInt8 :: c.toUInt8 :: ps.flatMap id
       else 253 :: 21 :: (encodeNat (maskOfNodes S) ++ (encodeNat c ++ encodePrefixes ps))
@@ -2049,6 +2054,11 @@ def decodeHintRow (n : ℕ) : ByteString → Option (List ℕ × Option ℕ × R
       let code := b0.toNat - 42
       (decodeComb16Vals3 (code % 3) (b1 :: e)).map fun l =>
         (unpackQuorum5 (code / 3), none, .full l)
+    else if decide (104 ≤ b0.toNat) && decide (b0.toNat < 125) &&
+        decide ((b1 :: e).length ≤ 60) && decide ((b1 :: e).length % prefWidth = 0) &&
+        decide (5 ≤ n) then
+      some (unpackQuorum5 (b0.toNat - 104), none,
+        .pref (splitFixed prefWidth ((b1 :: e).length / prefWidth) (b1 :: e)))
     else none
   | _ => none
 
@@ -2515,6 +2525,25 @@ quorums containing the last participant. -/
 def isLateHintNode (nid n : ℕ) : Bool :=
   decide (nid ≤ n / 2) || decide (n ≤ nid + 2)
 
+/-- Late-hint final-chunk threshold `c3` for node `nid` in an `n`-node committee. -/
+def hintC3 (nid n : ℕ) : ℕ :=
+  if n = 7 then
+    if nid = 0 || nid = 2 then 28
+    else if nid = 3 then 27
+    else if nid = 4 || nid = 6 then 22
+    else 26
+  else 3 * n
+
+/-- Select the member of a non-empty list with minimum `hintC3 j n`, breaking ties by highest ID
+(`tieHi = true`) or lowest ID (`tieHi = false`) on ascending lists. -/
+def minHintNode (n : ℕ) (tieHi : Bool) : List ℕ → ℕ
+  | [] => 0
+  | x :: xs =>
+    xs.foldl (fun best j =>
+      let cj := hintC3 j n
+      let cb := hintC3 best n
+      if cj < cb || (tieHi && cj == cb) then j else best) x
+
 /-- EKR 0-byte stub rows disabled so every stub row identifies its quorum explicitly (`72 B` wire),
 enabling `cert5` across all 21 quorums and freeing all 7 participants for 0-byte `row_ack`. -/
 def isEkrStub (_ : ℕ) (_ : List ℕ) : Bool := false
@@ -2534,16 +2563,12 @@ def rowKeep (S : List ℕ) : List ℕ :=
 
 /-- Full-value members of `rowKeep S` (`f + 1` members in `StandardConfig f`, guaranteeing at least
 one honest full sender). When `rowKeep S` has `fullStateSize + 1` members, assigns the compact
-prefix role (`rowKeep \ rowFull`) to `k[2]` if `k[2]` uses the early-hint schedule
-(`!isLateHintNode`), or to `k.getLast?` otherwise, ensuring every `rowFull S` member uses a capped
-late-hint schedule across all canonical quorums. -/
+prefix role (`rowKeep \ rowFull`) to the member with earliest final hint threshold (tie-breaking
+by lowest ID so higher-ID bottleneck receivers keep zero-wire self-loopback on full rows). -/
 def rowFull (S : List ℕ) : List ℕ :=
   let k := rowKeep S
   if k.length = fullStateSize + 1 && 2 < k.length then
-    if !isLateHintNode (k.getD 2 0) participants.length then
-      k.take 2 ++ k.drop 3
-    else
-      k.dropLast
+    k.erase (minHintNode participants.length false k)
   else
     k.drop (k.length - fullStateSize)
 
@@ -2583,7 +2608,7 @@ def Fast.castRow (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) : Fast × 
     if inNats nid (rowKeep r.1) && !inNats nid (rowFull r.1) && !F.hintOut.isEmpty &&
         (nodesOfMask (maskOfNodes r.1) == r.1) && !F.rowResent then
       let lateP := P.filter fun p => !F.hintOut.any fun w => bytesEqual (valPrefix w) p
-      let isFinal := false
+      let isFinal := F.hintFinalSent
       ({ F with vote := some none,
                 grp := { F.grp with row := some (r.1, .pref (F.hintOut.map valPrefix ++ lateP)) } },
         [encodeHintRow r.1 F.hintOut.length isFinal (.pref lateP)])
@@ -3385,13 +3410,6 @@ def hintC2 (nid n : ℕ) : ℕ :=
   if n = 7 then
     if nid = 4 || nid = 6 then 22 else 19
   else 2 * n
-def hintC3 (nid n : ℕ) : ℕ :=
-  if n = 7 then
-    if nid = 0 || nid = 2 then 28
-    else if nid = 3 then 27
-    else if nid = 4 || nid = 6 then 22
-    else 26
-  else 3 * n
 def hintC4 (nid n : ℕ) : ℕ :=
   if n = 7 then hintC3 nid n
   else hintChunks * n
