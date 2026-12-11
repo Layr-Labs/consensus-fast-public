@@ -55,6 +55,13 @@ theorem das_resent_mono {st st' : (impl f).State} (hr : (impl f).sem.Reachable s
       rfl
     · rw [e, Node.handleMsg_rowResent]; exact ih
 
+/-- Along a reachable execution, recorded 4-byte input prefixes persist. -/
+theorem das_inPrefMsgs_mono {st st' : (impl f).State} (hr : (impl f).sem.Reachable st st') (n : ℕ) :
+    ((impl f).node st n).fast.inPrefMsgs ⊆ ((impl f).node st' n).fast.inPrefMsgs := by
+  induction hr with
+  | refl => exact List.Subset.refl _
+  | tail _ hstep ih => exact List.Subset.trans ih (step_inPrefMsgs_mono hstep n)
+
 /-- Once a node has the valid inputs of a quorum, it keeps them. -/
 theorem das_ready_mono {st st' : (impl f).State} (hr : (impl f).sem.Reachable st st') (n : ℕ)
     (h : ((impl f).node st n).fast.ready ((impl f).node st n).validVotes = true) :
@@ -62,11 +69,23 @@ theorem das_ready_mono {st st' : (impl f).State} (hr : (impl f).sem.Reachable st
   simp only [Fast.ready, isQuorumB_eq, decide_eq_true_eq] at h ⊢
   apply is_quorum_superset h
   intro j hj
-  obtain ⟨m, hm, rfl⟩ := List.mem_map.1 hj
-  obtain ⟨hm, hval⟩ := List.mem_filter.1 hm
-  refine List.mem_map.2 ⟨m, List.mem_filter.2 ⟨(das_bootstrap_mono hr n).2.2.2.1 hm, ?_⟩, rfl⟩
-  simp only [isValid, List.any_eq_true] at hval ⊢
-  obtain ⟨w, hw, he⟩ := hval
-  exact ⟨w, das_valid_vote_mono hr n hw, he⟩
+  rcases List.mem_append.1 hj with hj | hj
+  · apply List.mem_append_left
+    obtain ⟨m, hm, rfl⟩ := List.mem_map.1 hj
+    obtain ⟨hm, hval⟩ := List.mem_filter.1 hm
+    refine List.mem_map.2 ⟨m, List.mem_filter.2 ⟨(das_bootstrap_mono hr n).2.2.2.1 hm, ?_⟩, rfl⟩
+    simp only [isValid, List.any_eq_true] at hval ⊢
+    obtain ⟨w, hw, he⟩ := hval
+    exact ⟨w, das_valid_vote_mono hr n hw, he⟩
+  · apply List.mem_append_right
+    split_ifs at hj ⊢
+    · obtain ⟨m, hm, rfl⟩ := List.mem_map.1 hj
+      obtain ⟨hm, hres⟩ := List.mem_filter.1 hm
+      refine List.mem_map.2 ⟨m, List.mem_filter.2 ⟨das_inPrefMsgs_mono hr n hm, ?_⟩, rfl⟩
+      obtain ⟨w, hw⟩ := Option.isSome_iff_exists.1 hres
+      have hmem := List.mem_of_find?_eq_some hw
+      have hpred := List.find?_some hw
+      exact List.find?_isSome.2 ⟨w, das_valid_vote_mono hr n hmem, hpred⟩
+    · exact hj
 
 end Das
