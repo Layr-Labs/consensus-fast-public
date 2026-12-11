@@ -1944,29 +1944,40 @@ theorem Fast.revote_mem {F : Fast} {v : ConsensusVal} (hv : F.vote = some (some 
 
 variable [ConsensusValSerial] in
 omit [ConsensusCommittee] in
-/-- Spec of `Fast.preNomStep`: either no change and no message, or participant `1` sets `preNomOut`
-from `none` to `some u` and emits `encodePreNomVal u` or `encodePreNomHint k` with `hintOut[k]? = some u`. -/
+/-- Spec of `Fast.preNomStep`: either no change and no message, or an `isZeroVotePreNom` participant
+sets `preNomOut` from `none` to `some u` and emits `encodePreNomVal u` or `encodePreNomHint k`
+with `hintOut[k]? = some u`. -/
 theorem Fast.preNomStep_spec (nid : ℕ) (votes : List ConsensusVal) (F : Fast) :
     ((F.preNomStep nid votes).1 = F.preNomOut ∧ (F.preNomStep nid votes).2 = []) ∨
-      ∃ u, nid = 1 ∧ F.vote = none ∧ F.preNomOut = none ∧ (F.preNomStep nid votes).1 = some u ∧
+      ∃ u, isZeroVotePreNom nid = true ∧ F.vote = none ∧ F.preNomOut = none ∧
+        (F.preNomStep nid votes).1 = some u ∧
         ((F.preNomStep nid votes).2 = [encodePreNomVal u] ∨
           ∃ k, F.hintOut[k]? = some u ∧ (F.preNomStep nid votes).2 = [encodePreNomHint k]) := by
   unfold Fast.preNomStep
   dsimp only
-  split_ifs with h1 h2
-  · simp only [Bool.and_eq_true, decide_eq_true_eq, Option.isNone_iff_eq_none] at h1
-    cases hm : minVal ((F.validInputs votes).map Prod.snd) with
-    | none => exact .inl ⟨rfl, rfl⟩
-    | some u =>
-      dsimp only
-      split_ifs with hready
-      · cases hi : hintIndex u F.hintOut with
-        | none =>
-          exact .inr ⟨u, h1.1.1, h1.1.2, h1.2, rfl, .inl rfl⟩
-        | some k =>
-          exact .inr ⟨u, h1.1.1, h1.1.2, h1.2, rfl, .inr ⟨k, hintIndex_spec hi, rfl⟩⟩
-      · exact .inl ⟨rfl, rfl⟩
-  · exact .inl ⟨rfl, rfl⟩
-  · exact .inl ⟨rfl, rfl⟩
+  by_cases h1 : (isZeroVotePreNom nid && F.vote.isNone && F.preNomOut.isNone) = true
+  · rw [if_pos h1]
+    simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h1
+    by_cases h2 : decide (3 ≤ (F.validInputs votes).length) = true
+    · rw [if_pos h2]
+      cases hm : minVal ((F.validInputs votes).map Prod.snd) with
+      | none => exact .inl ⟨rfl, rfl⟩
+      | some u =>
+        dsimp only
+        by_cases hnid : nid = 1
+        · rw [if_pos hnid]
+          split_ifs
+          · cases hi : hintIndex u F.hintOut with
+            | none => exact .inr ⟨u, h1.1.1, h1.1.2, h1.2, rfl, .inl rfl⟩
+            | some k => exact .inr ⟨u, h1.1.1, h1.1.2, h1.2, rfl, .inr ⟨k, hintIndex_spec hi, rfl⟩⟩
+          · exact .inl ⟨rfl, rfl⟩
+        · rw [if_neg hnid]
+          split_ifs
+          · cases hi : hintIndex u F.hintOut with
+            | none => exact .inl ⟨rfl, rfl⟩
+            | some k => exact .inr ⟨u, h1.1.1, h1.1.2, h1.2, rfl, .inr ⟨k, hintIndex_spec hi, rfl⟩⟩
+          · exact .inl ⟨rfl, rfl⟩
+    · rw [if_neg h2]; exact .inl ⟨rfl, rfl⟩
+  · rw [if_neg h1]; exact .inl ⟨rfl, rfl⟩
 
 end Das
