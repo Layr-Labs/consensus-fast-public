@@ -1409,7 +1409,7 @@ theorem dnode_doSend_grp (n : ℕ) (st : (Net f).State) :
   refine ⟨fun b h => ?_,
     fun o h hs => (h2 o h hs).imp id fun h => MvaImpl.mem_sent_doSend (send_dasPayload f n _ h),
     fun h => ?_⟩
-  · rcases h1 b h with h | h | ⟨v, L, hp, hb, hins, hown⟩ | hrs
+  · rcases h1 b h with h | h | ⟨v, L, hp, hb, hins, hown⟩ | ⟨isFinal, body, hrs, -⟩
     · exact .inl h
     · exact .inr (.inl (MvaImpl.mem_sent_doSend (send_dasPayload f n _ h)))
     · exact .inr (.inr (.inl ⟨v, L, (hprop _).trans hp, hb, hins,
@@ -1657,10 +1657,11 @@ theorem groupNet_of_valid (RT : TroRefinement (DasRound.impl f)) {st : (Net f).S
                   · rw [ef] at hw2; exact absurd ⟨w2, hw2⟩ hin1
                   · rw [ef, (Node.fastSend_fast _ _).1] at hw2; exact absurd ⟨w2, hw2⟩ hin1
                   · rw [ef] at hw2 ⊢
-                    rcases Node.handleMsg_inMsgs hw2 with hprev | ⟨hsrc, hdq⟩
+                    rcases Node.handleMsg_inMsgs hw2 with hprev | ⟨q, hmeq, hdq⟩
                     · exact absurd ⟨w2, hprev⟩ hin1
-                    · rw [show msg' = (src, msg'.2) from Prod.ext hsrc rfl,
-                        Node.handleMsg_decodeInputMsg _ hdq]
+                    · rw [hmeq]
+                      have hda : decodeActivated (253 :: 1 :: q) = none := rfl
+                      simp only [Node.handleMsg, hda, Fast.recv, ite_true, hdq]
                       change ∃ c, (src, c) ∈ (((impl f).node b1 k).fast.recvInput src w2).grp.rowMsgs
                       unfold Fast.recvInput
                       dsimp only
@@ -1711,9 +1712,9 @@ theorem groupNet_of_valid (RT : TroRefinement (DasRound.impl f)) {st : (Net f).S
           · rcases (Node.handleMsg_ownRow_rec src _ S v L hl).1 with h1 | h2
             · exact .inl h1
             · refine .inr ⟨h2, fun ⟨w, hw⟩ => ?_⟩
-              rcases Node.handleMsg_inMsgs hw with hprev | ⟨-, hdq⟩
+              rcases Node.handleMsg_inMsgs hw with hprev | ⟨q, hmeq, -⟩
               · exact hin ⟨w, hprev⟩
-              · rw [decodeInputMsg_encodeCastOwn] at hdq; cases hdq
+              · exact encodeCastOwn_ne_253 (sub := 1) (by decide) (by decide) (by decide) (Prod.mk.inj hmeq).2
         · exact hold hd
       · exact hold hd
     · have hold : (k, (src, dasPayload (encodeState v))) ∈ st.delivered →
@@ -2227,7 +2228,7 @@ structure BootstrapNet (st : (Net f).State) : Prop where
   hint1Sent : ∀ n, 2 ≤ (dnode f st n).fast.hintCount → ∃ isFinal off vals, 0 < off ∧
     (n, dasPayload (encodeHint isFinal off vals)) ∈ st.sent
   voteSent : ∀ n, (dnode f st n).fast.vote ≠ none →
-    (∃ p, VotePayload n p ∧ (n, dasPayload p) ∈ st.sent) ∨
+    (∃ p, VotePayload p ∧ (n, dasPayload p) ∈ st.sent) ∨
       (∃ v, (dnode f st n).fast.inSent = true ∧ (dnode f st n).proposal = some v ∧
         (n, dasPayload (encodeVoteOwnFor n)) ∈ st.sent) ∨
       ∃ v, (dnode f st n).fast.vote = some (some v) ∧
@@ -2242,7 +2243,7 @@ structure BootstrapNet (st : (Net f).State) : Prop where
   hint1Recv : ∀ n src isFinal off vals, 0 < off →
     (n, (src, dasPayload (encodeHint isFinal off vals))) ∈ st.delivered →
     src ∈ (dnode f st n).fast.hint1Recv
-  voteRecv : ∀ n src p, VotePayload src p → (n, (src, dasPayload p)) ∈ st.delivered →
+  voteRecv : ∀ n src p, VotePayload p → (n, (src, dasPayload p)) ∈ st.delivered →
     ∃ o, (src, o) ∈ (dnode f st n).fast.voteMsgs
   voteOwnRecv : ∀ n src, (n, (src, dasPayload (encodeVoteOwnFor src))) ∈ st.delivered →
     (∃ o, (src, o) ∈ (dnode f st n).fast.voteMsgs) ∨
@@ -2481,10 +2482,11 @@ theorem bootstrapNet_of_valid {st : (Net f).State} (hv : (Net f).sem.ValidState 
                   · rw [ef] at hw2; exact absurd ⟨w2, hw2⟩ hin1
                   · rw [ef, (Node.fastSend_fast _ _).1] at hw2; exact absurd ⟨w2, hw2⟩ hin1
                   · rw [ef] at hw2 ⊢
-                    rcases Node.handleMsg_inMsgs hw2 with hprev | ⟨hsrc, hdq⟩
+                    rcases Node.handleMsg_inMsgs hw2 with hprev | ⟨q, hmeq, hdq⟩
                     · exact absurd ⟨w2, hprev⟩ hin1
-                    · rw [show msg' = (src, msg'.2) from Prod.ext hsrc rfl,
-                        Node.handleMsg_decodeInputMsg _ hdq]
+                    · rw [hmeq]
+                      have hda : decodeActivated (253 :: 1 :: q) = none := rfl
+                      simp only [Node.handleMsg, hda, Fast.recv, ite_true, hdq]
                       unfold Fast.recvInput
                       dsimp only
                       have hni : inNats src (((impl f).node b1 n).fast.inMsgs.map Prod.fst) = false := by
@@ -2509,9 +2511,10 @@ theorem bootstrapNet_of_valid {st : (Net f).State} (hv : (Net f).sem.ValidState 
         by_cases hin : ∃ w, (src, w) ∈ (dnode f st n).fast.inMsgs
         · exact .inl ((Node.handleMsg_voteOwn_rec src _).2 hin)
         · refine .inr ⟨(Node.handleMsg_voteOwn_rec src _).1, fun ⟨w, hw⟩ => ?_⟩
-          rcases Node.handleMsg_inMsgs hw with hprev | ⟨-, hdq⟩
+          rcases Node.handleMsg_inMsgs hw with hprev | ⟨q, hmeq, -⟩
           · exact hin ⟨w, hprev⟩
-          · rw [decodeInputMsg_encodeVoteOwnFor] at hdq; cases hdq
+          · have h2 := (Prod.mk.inj hmeq).2
+            exact absurd h2 encodeVoteOwnFor_ne_253
 
 /-- A validation period enables each advertisement. A second validation period after delivery
 spreads the advertised values before the ping, vote and `bootDelay` steps. -/

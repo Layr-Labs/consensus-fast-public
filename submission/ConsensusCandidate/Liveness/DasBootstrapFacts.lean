@@ -37,38 +37,34 @@ theorem Node.mem_rounds {s : Node} {r : ℕ} : r ∈ s.rounds ↔ s.fast.Gate �
 
 variable [ConsensusValSerial]
 
-/-- The payloads that report the vote of `src`: a vote, a row, an own-input-omitted row, a
-hint-backed row, or an EKR 0-byte stub row from a `isZeroStubRow` participant. -/
-def VotePayload (src : ℕ) (p : ByteString) : Prop :=
+/-- The payloads that report the vote of a node: a vote, a row, or an own-input-omitted row of at
+most all participants. -/
+def VotePayload (p : ByteString) : Prop :=
   (∃ o, p = encodeVote o) ∨ (∃ b : Row, b.1.length ≤ participants.length ∧ p = encodeCast b) ∨
     (∃ (S : List ℕ) (v : ConsensusVal) (L : List ConsensusVal),
       S.length ≤ participants.length ∧ p = encodeCastOwn S v L) ∨
-    (∃ (S : List ℕ) (c : ℕ) (isFinal : Bool) (body : RowBody),
+    ∃ (S : List ℕ) (c : ℕ) (isFinal : Bool) (body : RowBody),
       S.length ≤ participants.length ∧ nodesOfMask (maskOfNodes S) = S ∧
-      p = encodeHintRow S c isFinal body) ∨
-    (isZeroStubRow src = true ∧ p = [])
+      p = encodeHintRow S c isFinal body
 
-/-- A row is reported by a payload: the given one, an EKR 0-byte stub row, or a reference to the
-early candidate values. -/
+/-- A row is reported by a payload: the given one, or a reference to the early candidate values. -/
 theorem Fast.castRow_votePayload (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast)
-    (hlen : r.1.length ≤ participants.length) (hd : VotePayload nid dflt) :
-    ∃ p ∈ (F.castRow nid r dflt).2, VotePayload nid p := by
+    (hlen : r.1.length ≤ participants.length) (hd : VotePayload dflt) :
+    ∃ p ∈ (F.castRow nid r dflt).2, VotePayload p := by
   rcases (Fast.castRow_spec nid r dflt F).2 with
-    ⟨-, hm⟩ | ⟨-, hekr, -, hm⟩ | ⟨L, -, -, -, hmk, -, -, hm⟩ | ⟨P, -, -, -, -, hmk, -, -, hm⟩
+    ⟨-, hm⟩ | ⟨L, -, -, -, hmk, -, -, hm⟩ | ⟨P, -, -, -, -, hmk, -, -, hm⟩
   · exact ⟨dflt, by rw [hm]; exact List.mem_singleton_self _, hd⟩
-  · exact ⟨[], by rw [hm]; exact List.mem_singleton_self _,
-      .inr (.inr (.inr (.inr ⟨isZeroStubRow_of_isEkrStub hekr, rfl⟩)))⟩
   · exact ⟨_, by rw [hm]; exact List.mem_singleton_self _,
-      .inr (.inr (.inr (.inl ⟨_, _, _, _, hlen, hmk, rfl⟩)))⟩
+      .inr (.inr (.inr ⟨_, _, _, _, hlen, hmk, rfl⟩))⟩
   · exact ⟨_, by rw [hm]; exact List.mem_singleton_self _,
-      .inr (.inr (.inr (.inl ⟨_, _, _, _, hlen, hmk, rfl⟩)))⟩
+      .inr (.inr (.inr ⟨_, _, _, _, hlen, hmk, rfl⟩))⟩
 
 /-- A new vote is reported by an outgoing message, either as a direct vote/row payload or as an
 own-proposal vote (`encodeVoteOwnFor nid`) when `proposal = some v`. -/
 theorem Fast.castVote_report {F : Fast} {nid : ℕ} {proposal : Option ConsensusVal}
     {votes : List ConsensusVal} {tro : Bool}
     (hold : F.vote = none) (hnew : (F.castVote nid proposal votes tro).1.vote ≠ none) :
-    (∃ p ∈ (F.castVote nid proposal votes tro).2, VotePayload nid p) ∨
+    (∃ p ∈ (F.castVote nid proposal votes tro).2, VotePayload p) ∨
       (∃ v, proposal = some v ∧ encodeVoteOwnFor nid ∈ (F.castVote nid proposal votes tro).2) ∨
       ∃ v, (F.castVote nid proposal votes tro).1.vote = some (some v) ∧ F.rowResent = false ∧
         F.voteTicks = 0 ∧ tro = false := by
@@ -109,7 +105,9 @@ omit [ConsensusCommittee] in
 /-- Handling an input ensures an input from its sender has been recorded. -/
 theorem handleMsg_input (s : Node) (src : ℕ) (v : ConsensusVal) :
     ∃ w, (src, w) ∈ (s.handleMsg (src, encodeInput src v)).fast.inMsgs := by
-  rw [handleMsg_decodeInputMsg s (decodeInputMsg_encodeInput src v)]
+  have h : decodeActivated (encodeInput src v) = none := decodeActivated_input _
+  simp only [handleMsg, h, Fast.recv, encodeInput, ite_true, decodeInput_encodeInput]
+  change ∃ w, (src, w) ∈ (s.fast.recvInput src v).inMsgs
   rw [Fast.recvInput_inMsgs]
   split_ifs with h
   · obtain ⟨⟨j, w⟩, he, hes⟩ := List.mem_map.1 ((inNats_iff _ _).1 h)
@@ -120,25 +118,13 @@ theorem handleMsg_input (s : Node) (src : ℕ) (v : ConsensusVal) :
 
 omit [ConsensusCommittee] in
 /-- Handling the report of a vote ensures a vote from its sender has been recorded. -/
-theorem handleMsg_votePayload (s : Node) (src : ℕ) {p : ByteString} (hp : VotePayload src p) :
+theorem handleMsg_votePayload (s : Node) (src : ℕ) {p : ByteString} (hp : VotePayload p) :
     ∃ o, (src, o) ∈ (s.handleMsg (src, p)).fast.voteMsgs := by
-  rcases hp with ⟨o, rfl⟩ | ⟨b, hb, rfl⟩ | ⟨S, v, L, hS, rfl⟩ | ⟨S, c, isFinal, body, hS, hmk, rfl⟩ | ⟨hzs, rfl⟩
+  rcases hp with ⟨o, rfl⟩ | ⟨b, hb, rfl⟩ | ⟨S, v, L, hS, rfl⟩ | ⟨S, c, isFinal, body, hS, hmk, rfl⟩
   · exact (handleMsg_vote_rec src s).1 o
   · exact (handleMsg_vote_rec src s).2.1 b hb
   · exact (handleMsg_vote_rec src s).2.2 S v L hS
   · exact handleMsg_hintRow_rec src s S c isFinal body hmk hS
-  · have hzv : isZeroVoteOwn src = false ∧ src ≠ 1 := by
-      unfold isZeroStubRow at hzs
-      rw [Bool.or_eq_true, decide_eq_true_eq, decide_eq_true_eq] at hzs
-      rcases hzs with rfl | rfl <;> exact ⟨rfl, by decide⟩
-    have hfm : (s.handleMsg (src, [])).fast.voteMsgs = (s.fast.recvVote src none).voteMsgs := by
-      simp [Node.handleMsg, decodeActivated, Fast.recv, hzv.2, hzv.1, hzs]
-    rw [hfm]
-    unfold Fast.recvVote
-    split_ifs with hm
-    · obtain ⟨⟨a, o⟩, h1, h2⟩ := List.mem_map.1 ((inNats_iff _ _).1 hm)
-      dsimp only at h2; subst h2; exact ⟨o, h1⟩
-    · exact ⟨none, List.mem_append_right _ (List.mem_singleton_self _)⟩
 
 /-- A node with a validated advertisement sends it on its next fast send. -/
 theorem fastSend_inSent (nid : ℕ) (s : Node) (hp : s.advertisement ≠ none) :
@@ -176,7 +162,7 @@ theorem fastSend_voted (nid : ℕ) (s : Node) (h : s.fast.vote ≠ none) :
 own-proposal vote `encodeVoteOwnFor nid` with `inSent = true`). -/
 theorem fastSend_vote_report (nid : ℕ) (s : Node)
     (hnew : (s.fastSend nid).1.fast.vote ≠ none) (hold : s.fast.vote = none) :
-    (∃ p ∈ (s.fastSend nid).2, VotePayload nid p) ∨
+    (∃ p ∈ (s.fastSend nid).2, VotePayload p) ∨
       (∃ v, s.proposal = some v ∧ (s.fastSend nid).1.fast.inSent = true ∧
         encodeVoteOwnFor nid ∈ (s.fastSend nid).2) ∨
       ∃ v, (s.fastSend nid).1.fast.vote = some (some v) ∧ s.fast.rowResent = false ∧
@@ -251,7 +237,6 @@ theorem handleMsg_bootTicks (msg : Message) (s : Node) :
     · split_ifs
       · exact hvpn _
       · exact hvo _
-      · exact hv _ _ _
       · rfl
     · split
       · split
@@ -285,9 +270,6 @@ theorem handleMsg_bootTicks (msg : Message) (s : Node) :
                   · rfl
                   · split_ifs
                     · rfl
-                    · split
-                      · exact hi _ _
-                      · rfl
                     · exact (Fast.recvHints_spec _ _ _ _).1.bootTicks
 
 omit [ConsensusCommittee] in
@@ -334,7 +316,6 @@ theorem handleMsg_rowResent (msg : Message) (s : Node) :
     · split_ifs
       · exact hvpn _
       · exact hvo _
-      · exact hv _ _ _
       · rfl
     · split
       · split
@@ -368,9 +349,6 @@ theorem handleMsg_rowResent (msg : Message) (s : Node) :
                   · rfl
                   · split_ifs
                     · rfl
-                    · split
-                      · exact hi _ _
-                      · rfl
                     · exact (Fast.recvHints_spec _ _ _ _).1.rowResent
 
 omit [ConsensusCommittee] in
@@ -417,7 +395,6 @@ theorem handleMsg_voteTicks (msg : Message) (s : Node) :
     · split_ifs
       · exact hvpn _
       · exact hvo _
-      · exact hv _ _ _
       · rfl
     · split
       · split
@@ -451,9 +428,6 @@ theorem handleMsg_voteTicks (msg : Message) (s : Node) :
                   · rfl
                   · split_ifs
                     · rfl
-                    · split
-                      · exact hi _ _
-                      · rfl
                     · exact (Fast.recvHints_spec _ _ _ _).1.voteTicks
 
 private abbrev beforeLock (nid : ℕ) (s : Node) : Fast :=
