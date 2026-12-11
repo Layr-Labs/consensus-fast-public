@@ -4525,23 +4525,43 @@ theorem _root_.Das.rowKeep_sublist_canonNodes (S : List ℕ) :
   unfold rowKeep
   dsimp only
   split_ifs
+  · exact List.filter_sublist
   · exact List.dropLast_sublist _
   · exact List.drop_sublist _ _
 
 omit [ConsensusInputConfig] in
 theorem _root_.Das.isZeroStubRow_of_isEkrStub {nid : ℕ} {S : List ℕ}
     (h : isEkrStub nid S = true) : isZeroStubRow nid = true := by
-  simp [isEkrStub] at h
+  unfold isEkrStub at h
+  dsimp only at h
+  split_ifs at h
+  · rw [decide_eq_true_eq] at h; subst h; rfl
+  · rw [decide_eq_true_eq] at h; subst h; rfl
 
 omit [ConsensusInputConfig] in
 theorem _root_.Das.isEkrStub_uniq {j k : ℕ} {S : List ℕ}
-    (hj : isEkrStub j S = true) (_hk : isEkrStub k S = true) : j = k := by
-  simp [isEkrStub] at hj
+    (hj : isEkrStub j S = true) (hk : isEkrStub k S = true) : j = k := by
+  unfold isEkrStub at hj hk
+  dsimp only at hj hk
+  split_ifs at hj hk
+  · rw [decide_eq_true_eq] at hj hk; exact hj.trans hk.symm
+  · rw [decide_eq_true_eq] at hj hk; exact hj.trans hk.symm
 
 omit [ConsensusInputConfig] in
 theorem _root_.Das.ekrCands_length_le {j : ℕ} {S : List ℕ} (h : S ∈ ekrCands j) :
     S.length ≤ participants.length := by
-  simp [ekrCands] at h
+  unfold ekrCands at h
+  split_ifs at h with h7 h6 h5
+  · simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h7
+    rw [h7.1]
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+    rcases h with rfl | rfl | rfl | rfl | rfl <;> decide
+  · simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h7
+    rw [h7.1]
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at h
+    rcases h with rfl | rfl | rfl | rfl <;> decide
+  · simp at h
+  · simp at h
 
 omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
 theorem _root_.Das.minHintNode_mem {n : ℕ} {tieHi : Bool} {l : List ℕ} (hl : l ≠ []) :
@@ -8272,7 +8292,9 @@ theorem _root_.Das.decodePreNomHint_encodeRowAckFor (nid : ℕ) :
 omit [ConsensusParticipant] [ConsensusCommittee] in
 theorem _root_.Das.isZeroVoteOwn_of_isZeroStubRow {nid : ℕ} (h : isZeroStubRow nid = true) :
     isZeroVoteOwn nid = false ∧ nid ≠ 1 := by
-  simp [isZeroStubRow] at h
+  unfold isZeroStubRow at h
+  rw [Bool.or_eq_true, decide_eq_true_eq, decide_eq_true_eq] at h
+  rcases h with rfl | rfl <;> exact ⟨rfl, by decide⟩
 
 theorem _root_.Das.PreNomMsg.ne_253 {nid : ℕ} {p : ByteString} {F : Fast}
     (h : PreNomMsg nid p F) {sub : UInt8} {q : ByteString} (h23 : sub ≠ 23) :
@@ -9942,7 +9964,45 @@ omit [ConsensusInputConfig] [ConsensusValSerial] [ConsensusNodeAssump] [AsksConf
 /-- In a standard configuration, an EKR 0-byte stub sender `j` for `S` is never in `rowKeep S`. -/
 theorem _root_.Das.not_mem_rowKeep_of_isEkrStub (f : ℕ) [StandardConfig f] {j : ℕ} {S : List ℕ}
     (h : isEkrStub j S = true) : j ∉ rowKeep S := by
-  simp [isEkrStub] at h
+  have hpart : participants = List.range (3 * f + 1) := StandardConfig.participants_eq (f := f)
+  unfold isEkrStub at h
+  dsimp only at h
+  split_ifs at h with hcond h5 h4
+  · rw [decide_eq_true_eq] at h
+    subst h
+    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, inNats_iff] at hcond
+    rcases hcond with ⟨⟨⟨hplen, hfrs⟩, hclen⟩, h6c⟩
+    have h7 : 3 * f + 1 = 7 := by rw [hpart, List.length_range] at hplen; exact hplen
+    have hsub : (canonNodes S).Sublist (List.range 7) := by
+      rw [← h7, ← hpart]; exact List.filter_sublist
+    have hpw : (canonNodes S).Pairwise (· < ·) := List.pairwise_lt_range.sublist hsub
+    have h5f : inNats 5 (canonNodes S) = false := by
+      cases hc5 : inNats 5 (canonNodes S) <;> simp [hc5] at h5 ⊢
+    have hrk : rowKeep S = (canonNodes S).dropLast := by
+      unfold rowKeep; dsimp only
+      simp [hclen, hfrs, h5f]
+    rw [hrk]
+    intro h6d
+    have hne : canonNodes S ≠ [] := by intro he; rw [he] at hclen; cases hclen
+    have hsplit : canonNodes S = (canonNodes S).dropLast ++ [(canonNodes S).getLast hne] :=
+      (List.dropLast_append_getLast hne).symm
+    rw [hsplit, List.pairwise_append] at hpw
+    have hlt := hpw.2.2 6 h6d ((canonNodes S).getLast hne) (List.mem_singleton_self _)
+    have hgl : (canonNodes S).getLast hne < 7 :=
+      List.mem_range.1 (hsub.subset (List.getLast_mem hne))
+    omega
+  · rw [decide_eq_true_eq] at h
+    subst h
+    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, inNats_iff] at hcond
+    rcases hcond with ⟨⟨⟨hplen, hfrs⟩, hclen⟩, h6c⟩
+    have h5c : inNats 5 (canonNodes S) = true := by
+      cases hc5 : inNats 5 (canonNodes S) <;> simp [hc5] at h5 ⊢
+    have hrk : rowKeep S = (canonNodes S).filter fun k => decide (k ≠ 5) := by
+      unfold rowKeep; dsimp only
+      simp [hclen, hfrs, hplen, (inNats_iff 6 (canonNodes S)).2 h6c, h5c, h4]
+    rw [hrk, List.mem_filter]
+    intro hc
+    simp at hc
 
 /-- The reports of a quorum containing `rowKeep b.1` certify its value: each honest member has
 voted for it, cast a row for the group, or cast a 0-byte EKR stub row for the group's intersecting
