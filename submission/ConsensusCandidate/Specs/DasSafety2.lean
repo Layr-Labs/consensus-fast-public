@@ -1106,20 +1106,20 @@ theorem das_ekrStub_overlap (f : ℕ) [StandardConfig f] {j : ℕ} {S S' : List 
   split_ifs at hS with h1 h5 h4
   · rw [decide_eq_true_eq] at hS; subst hS
     split_ifs at hS' with h1' h5' h4'
-    simp only [Bool.and_eq_true, decide_eq_true_eq, inNats_iff] at h1 h1'
+    simp only [Bool.and_eq_true, decide_eq_true_eq, inNats_iff] at h1 h1' h5 h5'
     have hnp1 : 5 ∉ canonNodes S := fun hm => by
-      have := (inNats_iff 5 (canonNodes S)).2 hm; rw [this] at h5; cases h5
+      have := (inNats_iff 5 (canonNodes S)).2 hm; rw [this] at h5; cases h5.2
     have hnp2 : 5 ∉ canonNodes S' := fun hm => by
-      have := (inNats_iff 5 (canonNodes S')).2 hm; rw [this] at h5'; cases h5'
-    exact key 5 (by decide) h1.1.1.1 h1.1.2 h1'.1.2 hnp1 hnp2
+      have := (inNats_iff 5 (canonNodes S')).2 hm; rw [this] at h5'; cases h5'.2
+    exact key 5 (by decide) h1.1.1 h1.2 h1'.2 hnp1 hnp2
   · rw [decide_eq_true_eq] at hS; subst hS
     split_ifs at hS' with h1' h5' h4'
-    simp only [Bool.and_eq_true, decide_eq_true_eq, inNats_iff] at h1 h1'
+    simp only [Bool.and_eq_true, decide_eq_true_eq, inNats_iff] at h1 h1' h4 h4'
     have hnp1 : 4 ∉ canonNodes S := fun hm => by
-      have := (inNats_iff 4 (canonNodes S)).2 hm; rw [this] at h4; cases h4
+      have := (inNats_iff 4 (canonNodes S)).2 hm; rw [this] at h4; cases h4.2
     have hnp2 : 4 ∉ canonNodes S' := fun hm => by
-      have := (inNats_iff 4 (canonNodes S')).2 hm; rw [this] at h4'; cases h4'
-    exact key 4 (by decide) h1.1.1.1 h1.1.2 h1'.1.2 hnp1 hnp2
+      have := (inNats_iff 4 (canonNodes S')).2 hm; rw [this] at h4'; cases h4'.2
+    exact key 4 (by decide) h1.1.1 h1.2 h1'.2 hnp1 hnp2
 
 /-- If a snapshot `R ⊆ rowMsgs` and `E ⊆ ekrStubMsgs` together with `voteMsgs` at node `m`
 certifies `b`, then `b` is certified in the global state. -/

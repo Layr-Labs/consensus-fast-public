@@ -4500,7 +4500,7 @@ theorem _root_.Das.ekrCands_length_le {j : ℕ} {S : List ℕ} (h : S ∈ ekrCan
   · simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h7
     rw [h7.1]
     simp only [List.mem_cons, List.not_mem_nil, or_false] at h
-    rcases h with rfl | rfl | rfl | rfl <;> decide
+    rcases h with rfl | rfl | rfl | rfl | rfl <;> decide
   · simp at h
   · simp at h
 
@@ -9840,17 +9840,17 @@ theorem _root_.Das.not_mem_rowKeep_of_isEkrStub (f : ℕ) [StandardConfig f] {j 
   have hpart : participants = List.range (3 * f + 1) := StandardConfig.participants_eq (f := f)
   unfold isEkrStub at h
   dsimp only at h
-  split_ifs at h with hcond h5 h4
+  split_ifs at h with hcond h65 h54
   · rw [decide_eq_true_eq] at h
     subst h
-    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, inNats_iff] at hcond
-    rcases hcond with ⟨⟨⟨hplen, hfrs⟩, hclen⟩, h6c⟩
+    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, inNats_iff] at hcond h65
+    rcases hcond with ⟨⟨hplen, hfrs⟩, hclen⟩
     have h7 : 3 * f + 1 = 7 := by rw [hpart, List.length_range] at hplen; exact hplen
     have hsub : (canonNodes S).Sublist (List.range 7) := by
       rw [← h7, ← hpart]; exact List.filter_sublist
     have hpw : (canonNodes S).Pairwise (· < ·) := List.pairwise_lt_range.sublist hsub
     have h5f : inNats 5 (canonNodes S) = false := by
-      cases hc5 : inNats 5 (canonNodes S) <;> simp [hc5] at h5 ⊢
+      cases hc5 : inNats 5 (canonNodes S) <;> simp [hc5] at h65 ⊢
     have hrk : rowKeep S = (canonNodes S).dropLast := by
       unfold rowKeep; dsimp only
       simp [hclen, hfrs, h5f]
@@ -9866,13 +9866,11 @@ theorem _root_.Das.not_mem_rowKeep_of_isEkrStub (f : ℕ) [StandardConfig f] {j 
     omega
   · rw [decide_eq_true_eq] at h
     subst h
-    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, inNats_iff] at hcond
-    rcases hcond with ⟨⟨⟨hplen, hfrs⟩, hclen⟩, h6c⟩
-    have h5c : inNats 5 (canonNodes S) = true := by
-      cases hc5 : inNats 5 (canonNodes S) <;> simp [hc5] at h5 ⊢
+    simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hcond h54
+    rcases hcond with ⟨⟨hplen, hfrs⟩, hclen⟩
     have hrk : rowKeep S = (canonNodes S).filter fun k => decide (k ≠ 5) := by
       unfold rowKeep; dsimp only
-      simp [hclen, hfrs, hplen, (inNats_iff 6 (canonNodes S)).2 h6c, h5c, h4]
+      simp [hclen, hfrs, hplen, h54.1, h54.2]
     rw [hrk, List.mem_filter]
     intro hc
     simp at hc
