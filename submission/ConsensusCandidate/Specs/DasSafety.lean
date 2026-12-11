@@ -4478,13 +4478,38 @@ private theorem take_append_drop_sublist {α : Type} (k : ℕ) (l : List α) :
   rw [this]
   exact List.drop_sublist 1 _
 
+omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
+theorem _root_.Das.minHintNode_mem {n : ℕ} {tieHi : Bool} {l : List ℕ} (hl : l ≠ []) :
+    minHintNode n tieHi l ∈ l := by
+  cases l with
+  | nil => exact absurd rfl hl
+  | cons x xs =>
+    unfold minHintNode
+    have hfold : ∀ (ys : List ℕ) (acc : ℕ), acc ∈ x :: xs → (∀ y ∈ ys, y ∈ x :: xs) →
+        ys.foldl (fun best j =>
+          let cj := hintC3 j n
+          let cb := hintC3 best n
+          if cj < cb || (tieHi && cj == cb) then j else best) acc ∈ x :: xs := by
+      intro ys
+      induction ys with
+      | nil => intro acc ha _; exact ha
+      | cons y ys ih =>
+        intro acc ha hsub
+        dsimp only [List.foldl]
+        apply ih
+        · split_ifs
+          · exact hsub y List.mem_cons_self
+          · exact ha
+        · intro z hz; exact hsub z (List.mem_cons_of_mem _ hz)
+    exact hfold xs x List.mem_cons_self fun y hy => List.mem_cons_of_mem _ hy
+
 omit [ConsensusInputConfig] in
 theorem _root_.Das.rowKeep_sublist_canonNodes (S : List ℕ) :
     (rowKeep S).Sublist (canonNodes S) := by
   unfold rowKeep
   dsimp only
   split_ifs
-  · exact List.dropLast_sublist _
+  · exact List.erase_sublist
   · exact List.drop_sublist _ _
 
 omit [ConsensusInputConfig] in
@@ -4508,8 +4533,7 @@ theorem _root_.Das.rowFull_sublist_rowKeep (S : List ℕ) :
   unfold rowFull
   dsimp only
   split_ifs
-  · exact take_append_drop_sublist 2 (rowKeep S)
-  · exact List.dropLast_sublist _
+  · exact List.erase_sublist
   · exact List.drop_sublist _ _
 
 omit [ConsensusInputConfig] in
