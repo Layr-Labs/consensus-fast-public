@@ -105,9 +105,7 @@ omit [ConsensusCommittee] in
 /-- Handling an input ensures an input from its sender has been recorded. -/
 theorem handleMsg_input (s : Node) (src : ℕ) (v : ConsensusVal) :
     ∃ w, (src, w) ∈ (s.handleMsg (src, encodeInput src v)).fast.inMsgs := by
-  have h : decodeActivated (encodeInput src v) = none := decodeActivated_input _
-  simp only [handleMsg, h, Fast.recv, encodeInput, ite_true, decodeInput_encodeInput]
-  change ∃ w, (src, w) ∈ (s.fast.recvInput src v).inMsgs
+  rw [handleMsg_decodeInputMsg s (decodeInputMsg_encodeInput src v)]
   rw [Fast.recvInput_inMsgs]
   split_ifs with h
   · obtain ⟨⟨j, w⟩, he, hes⟩ := List.mem_map.1 ((inNats_iff _ _).1 h)
@@ -270,6 +268,9 @@ theorem handleMsg_bootTicks (msg : Message) (s : Node) :
                   · rfl
                   · split_ifs
                     · rfl
+                    · split
+                      · exact hi _ _
+                      · rfl
                     · exact (Fast.recvHints_spec _ _ _ _).1.bootTicks
 
 omit [ConsensusCommittee] in
@@ -349,6 +350,9 @@ theorem handleMsg_rowResent (msg : Message) (s : Node) :
                   · rfl
                   · split_ifs
                     · rfl
+                    · split
+                      · exact hi _ _
+                      · rfl
                     · exact (Fast.recvHints_spec _ _ _ _).1.rowResent
 
 omit [ConsensusCommittee] in
@@ -428,6 +432,9 @@ theorem handleMsg_voteTicks (msg : Message) (s : Node) :
                   · rfl
                   · split_ifs
                     · rfl
+                    · split
+                      · exact hi _ _
+                      · rfl
                     · exact (Fast.recvHints_spec _ _ _ _).1.voteTicks
 
 private abbrev beforeLock (nid : ℕ) (s : Node) : Fast :=
