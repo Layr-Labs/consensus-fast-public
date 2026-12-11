@@ -569,7 +569,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
         exact ⟨v, (M _).1 _ h1, h2⟩
       · rw [hh] at hb; cases hb
       · rw [hq] at he; simp [encodeActivated] at he
-      · rw [hq] at he; exact absurd he.symm (encodeInput_ne_253_ne (by decide))
+      · rw [hq] at he; exact absurd he.symm (encodeInputMsg_ne_253_ne (by decide))
       · rw [hq] at he; simp [encodePing] at he
       · rw [hq] at he; exact absurd he.symm (encodeVote_ne_253 (by decide) (by decide))
       · rw [hq] at he; exact absurd he.symm encodeVoteOwnFor_ne_253
@@ -621,7 +621,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
       · exact (M _).2.1 _ (ih.blankSent msg hm hh hq)
       · rw [hh] at hb; cases hb
       · rw [hq] at he; simp [encodeActivated] at he
-      · rw [hq] at he; exact absurd he.symm (encodeInput_ne_253_ne (by decide))
+      · rw [hq] at he; exact absurd he.symm (encodeInputMsg_ne_253_ne (by decide))
       · rw [hq] at he; simp [encodePing] at he
       · rw [hq] at he; exact absurd he.symm (encodeVote_ne_253 (by decide) (by decide))
       · rw [hq] at he; exact absurd he.symm encodeVoteOwnFor_ne_253
@@ -653,7 +653,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
         exact ⟨v, (M _).2.1 _ h1, h2⟩
       · rw [hh] at hb; cases hb
       · rw [hq] at he; simp [encodeActivated] at he
-      · rw [hq] at he; exact absurd he.symm (encodeInput_ne_253_ne (by decide))
+      · rw [hq] at he; exact absurd he.symm (encodeInputMsg_ne_253_ne (by decide))
       · rw [hq] at he; simp [encodePing] at he
       · rw [hq] at he; exact absurd he.symm (encodeVote_ne_253 (by decide) (by decide))
       · rw [hq] at he; exact absurd he.symm encodeVoteOwnFor_ne_253
