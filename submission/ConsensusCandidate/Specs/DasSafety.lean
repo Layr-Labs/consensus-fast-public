@@ -4140,7 +4140,7 @@ theorem _root_.Das.decodeHintRow_encodeHintRow (n : ℕ) (S : List ℕ) (c : ℕ
       ⟨idx, hp, hlt, hc, rfl, h⟩ | ⟨idx, v, hp, hlt, hc, rfl, hlen, h⟩ |
       ⟨idx, late, payload, hp, hlt, hc, rfl, hcb, hplen, h⟩ |
       ⟨idx, rem, late, payload, hp, hlt, rfl, rfl, hcb, hrem, hplen, h⟩ |
-      ⟨idx, ps, hp, hlt, hc, rfl, hpw, h⟩ | ⟨late, rfl, h⟩ | ⟨ps, rfl, h⟩ <;> rw [h]
+      ⟨idx, ps, hp, hlt, hc, rfl, ⟨hpw, h62⟩, h⟩ | ⟨late, rfl, h⟩ | ⟨ps, rfl, h⟩ <;> rw [h]
   · obtain ⟨-, heq, hSlen⟩ := packQuorum5_spec hp
     have hto := toUInt8_toNat_of_lt (show 83 + idx < 256 by omega)
     have h1 : 83 ≤ (83 + idx).toUInt8.toNat := by omega
@@ -4346,7 +4346,7 @@ theorem _root_.Das.decodeHintRow_encodeHintRow (n : ℕ) (S : List ℕ) (c : ℕ
         have h2' : 21 ≤ (21 + idx).toUInt8.toNat := by omega
         have h3' : (21 + idx).toUInt8.toNat < 42 := by omega
         have hsub : (21 + idx).toUInt8.toNat - 21 = idx := by omega
-        rw [← hps, hmod, hdiv, splitFixed_flatMap_id hpw]
+        rw [← hps, hmod, hdiv, splitFixed_flatMap_id hpw, show decide ((ps.flatMap id).length ≠ 62) = true from decide_eq_true h62]
         by_cases hn : 5 ≤ n <;>
           simp only [h1', h2', h3', hsub, htc, heq, hSlen, hn, decide_false, decide_true,
             Bool.false_and, Bool.and_false, Bool.true_and, Bool.and_true, Bool.false_eq_true,
@@ -8982,7 +8982,6 @@ private theorem decodeHintRow_encodeVote (n : ℕ) (o : Option ConsensusVal) :
       | nil => simp at h63
       | cons b1 r =>
         have hr62 : r.length = 62 := by simp at h63; omega
-        have hmod : ¬ (r.length % prefWidth = 0) := by rw [hr62]; decide
         unfold decodeHintRow; split <;> simp_all
     · have hne125 : ¬ (125 : UInt8).toNat < 125 := by decide
       exact decodeHintRow_of_ge125_ne253 hne125 (by decide)

@@ -1756,9 +1756,9 @@ def decodeRowValues (budget : ℕ) (bytes : ByteString) : Option (List Consensus
         else none
     else none
 
-/-- Prefix width (in bytes) carried by a compact prefix row (`RowPrefix`). 3 bytes (24 bits)
-saves 1 byte per late prefix on every `rowPref` message while keeping `2 + 3 * k ≠ 64`. -/
-def prefWidth : ℕ := 3
+/-- Use two-byte prefixes. A compact row with 62 bytes of prefixes would
+overlap a 64-byte vote, so that length uses the tagged fallback. -/
+def prefWidth : ℕ := 2
 
 /-- Compact prefix of a consensus value (up to `prefWidth` leading bytes of its encoding). -/
 def valPrefix (v : ConsensusVal) : ByteString :=
@@ -1957,7 +1957,7 @@ values (or final frozen early candidate list when `isFinal = true`):
   `64 ≤ payload.length`) omitting the length byte `c` and saving 4–5 bytes on multi-value late rows
 - 2-byte `[idx, c]` (`.full []`), 66-byte `idx :: c :: e` (`.full [v]`), and
   `(2 + |comb16|)`-byte `idx :: c :: payload` (`.full late`, `late.length ≥ 2`, `65 ≤ payload.length`)
-- `(2 + 6*k)`-byte `(21 + idx) :: c :: ps.flatMap id` (`.pref ps`) for `idx < 21`
+- `(2 + 2*k)`-byte `(21 + idx) :: c :: ps.flatMap id` (`.pref ps`) for `idx < 21`
 - fallback `253 :: 18` (`.full`) and `253 :: 21` (`.pref`). -/
 def encodeHintRow (S : List ℕ) (c : ℕ) (isFinal : Bool) (body : RowBody) : ByteString :=
   match body with
@@ -2004,11 +2004,11 @@ def encodeHintRow (S : List ℕ) (c : ℕ) (isFinal : Bool) (body : RowBody) : B
     | some idx, true, ps =>
       if ps.all (fun p => p.length == prefWidth) && decide (ps.length ≤ 20) then
         (104 + idx).toUInt8 :: ps.flatMap id
-      else if c < 256 && ps.all (fun p => p.length == prefWidth) then
+      else if c < 256 && (ps.all (fun p => p.length == prefWidth) && decide ((ps.flatMap id).length ≠ 62)) then
         (21 + idx).toUInt8 :: c.toUInt8 :: ps.flatMap id
       else 253 :: 21 :: (encodeNat (maskOfNodes S) ++ (encodeNat c ++ encodePrefixes ps))
     | some idx, false, ps =>
-      if c < 256 && ps.all (fun p => p.length == prefWidth) then
+      if c < 256 && (ps.all (fun p => p.length == prefWidth) && decide ((ps.flatMap id).length ≠ 62)) then
         (21 + idx).toUInt8 :: c.toUInt8 :: ps.flatMap id
       else 253 :: 21 :: (encodeNat (maskOfNodes S) ++ (encodeNat c ++ encodePrefixes ps))
     | none, _, ps =>
@@ -2045,7 +2045,7 @@ def decodeHintRow (n : ℕ) : ByteString → Option (List ℕ × Option ℕ × R
       (ConsensusValSerial.decode e).map fun v => (unpackQuorum5 b0.toNat, some b1.toNat, .full [v])
     else if decide (b0.toNat < 21) && decide (65 ≤ e.length) && decide (5 ≤ n) then
       (decodeComb16Vals e).map fun l => (unpackQuorum5 b0.toNat, some b1.toNat, .full l)
-    else if decide (21 ≤ b0.toNat) && decide (b0.toNat < 42) && decide (e.length % prefWidth = 0) &&
+    else if decide (21 ≤ b0.toNat) && decide (b0.toNat < 42) && (decide (e.length % prefWidth = 0) && decide (e.length ≠ 62)) &&
         decide (5 ≤ n) then
       some (unpackQuorum5 (b0.toNat - 21), some b1.toNat,
         .pref (splitFixed prefWidth (e.length / prefWidth) e))
@@ -2528,10 +2528,7 @@ def isLateHintNode (nid n : ℕ) : Bool :=
 /-- Late-hint final-chunk threshold `c3` for node `nid` in an `n`-node committee. -/
 def hintC3 (nid n : ℕ) : ℕ :=
   if n = 7 then
-    if nid = 0 || nid = 2 then 28
-    else if nid = 3 then 27
-    else if nid = 4 || nid = 6 then 22
-    else 26
+    if nid = 4 || nid = 6 then 22 else 28
   else 3 * n
 
 /-- Select the member of a non-empty list with minimum `hintC3 j n`, breaking ties by highest ID
@@ -3398,7 +3395,7 @@ def hintCandsFiltered (nid : ℕ) (proposal : Option ConsensusVal) (votes : List
 
 /-- Staggered 17-chunk early-candidate thresholds `(c1, c2, c3, c4)` for `n = 7` (with exact
 downlink-safe `c1 = [9, 10, 10, 11, 10, 11, 12]`, 2-chunk `{4, 6}` ending at `22`, and 3-chunk
-`{0, 1, 2, 3, 5}` ending at `26..28`), falling back to `[n, 2n, 3n, 4n]` for other sizes. -/
+`{0, 1, 2, 3, 5}` ending at `28`), falling back to `[n, 2n, 3n, 4n]` for other sizes. -/
 def hintC1 (nid n : ℕ) : ℕ :=
   if n = 7 then
     if nid = 0 then 9

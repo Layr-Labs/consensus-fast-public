@@ -993,7 +993,7 @@ theorem encodeHintRow_cases (S : List ℕ) (c : ℕ) (isFinal : Bool) (body : Ro
       encodeComb16Vals3 late = some (rem, payload) ∧ rem < 3 ∧ 64 ≤ payload.length ∧
       encodeHintRow S c isFinal body = (42 + idx * 3 + rem).toUInt8 :: payload) ∨
     (∃ idx ps, packQuorum5 S = some idx ∧ idx < 21 ∧ c < 256 ∧ body = .pref ps ∧
-      (∀ p ∈ ps, p.length = prefWidth) ∧
+      ((∀ p ∈ ps, p.length = prefWidth) ∧ (ps.flatMap id).length ≠ 62) ∧
       encodeHintRow S c isFinal body = (21 + idx).toUInt8 :: c.toUInt8 :: ps.flatMap id) ∨
     (∃ late, body = .full late ∧
       encodeHintRow S c isFinal body =
@@ -1170,7 +1170,7 @@ theorem decodeHintRow_some {n : ℕ} {p : ByteString} {h : List ℕ × Option �
     · simp only [Bool.and_eq_true, decide_eq_true_eq] at h2
       exact .inr (.inr (.inr (.inr (.inl ⟨_, _, _, h2.1.1, .inr h2.1.2, rfl⟩))))
     · simp only [Bool.and_eq_true, decide_eq_true_eq] at h3
-      exact .inr (.inr (.inr (.inr (.inr (.inl ⟨_, _, _, h3.1.1.1, h3.1.1.2, h3.1.2, rfl⟩)))))
+      exact .inr (.inr (.inr (.inr (.inr (.inl ⟨_, _, _, h3.1.1.1, h3.1.1.2, h3.1.2.1, rfl⟩)))))
     · simp only [Bool.and_eq_true, decide_eq_true_eq] at h4
       exact .inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨_, _, _, h4.1.1.1, h4.1.1.2, h4.1.2, rfl⟩))))))
     · simp only [Bool.and_eq_true, decide_eq_true_eq] at h5
@@ -1367,9 +1367,9 @@ theorem decodeVoteSome_encodeHintRow (S : List ℕ) (c : ℕ) (isFinal : Bool) (
     have hto := toUInt8_toNat_lt (show 21 + idx < 256 by omega)
     have hne125 : (21 + idx).toUInt8 ≠ 125 := by
       intro heq; have := congrArg UInt8.toNat heq; rw [hto] at this; simp at this; omega
-    have hfl := flatMap_id_prefWidth hpw
+    have h62 := hpw.2
     have hne63 : (c.toUInt8 :: ps.flatMap id).length ≠ 63 := by
-      simp only [List.length_cons, hfl, prefWidth]
+      simp only [List.length_cons]
       omega
     unfold decodeVoteSome
     split
