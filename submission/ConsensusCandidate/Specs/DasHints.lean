@@ -1080,14 +1080,41 @@ theorem encodeHintVote_cases (k : ℕ) :
 
 variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
+theorem encodeHintBody_ne_nil (off : ℕ) (vals : List ConsensusVal) :
+    encodeHintBody off vals ≠ [] := by
+  have hnat : ∀ n : ℕ, Serialize.encodeNat n ≠ [] := fun n => by
+    unfold Serialize.encodeNat; split_ifs <;> simp
+  unfold encodeHintBody
+  split_ifs
+  · exact hnat _
+  · split
+    · exact List.append_ne_nil_of_left_ne_nil (hnat _) _
+    · exact List.append_ne_nil_of_left_ne_nil (hnat _) _
+
+variable [ConsensusValSerial] in
+omit [ConsensusParticipant] [ConsensusCommittee] in
 theorem decodeHint_some {p : ByteString} {h : Bool × ℕ × List ConsensusVal}
     (hd : decodeHint p = some h) :
-    (∃ q, p = 253 :: 17 :: q) ∨ (∃ q, p = 253 :: 22 :: q) := by
+    (∃ a as, p = 249 :: a :: as) ∨ (∃ a as, p = 250 :: a :: as) := by
   unfold decodeHint at hd
   split at hd
-  · exact .inl ⟨_, rfl⟩
-  · exact .inr ⟨_, rfl⟩
+  · next q =>
+    cases q with
+    | nil => simp [decodeHintBody, Serialize.decodeNat] at hd
+    | cons a as => exact .inl ⟨a, as, rfl⟩
+  · next q =>
+    cases q with
+    | nil => simp [decodeHintBody, Serialize.decodeNat] at hd
+    | cons a as => exact .inr ⟨a, as, rfl⟩
   · cases hd
+
+variable [ConsensusValSerial] in
+omit [ConsensusParticipant] [ConsensusCommittee] in
+theorem decodeHint_of_lt {b : UInt8} {r : ByteString} (h : b.toNat < 249) :
+    decodeHint (b :: r) = none := by
+  have h1 : b ≠ 249 := fun heq => by rw [heq] at h; simp at h
+  have h2 : b ≠ 250 := fun heq => by rw [heq] at h; simp at h
+  unfold decodeHint; split <;> simp_all
 
 variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
@@ -1192,18 +1219,13 @@ theorem decodeHint_encodeHintRow (S : List ℕ) (c : ℕ) (isFinal : Bool) (body
     ⟨idx, v, -, hlt, -, -, -, h⟩ | ⟨idx, late, payload, -, hlt, -, -, -, -, h⟩ |
     ⟨idx, rem, late, payload, -, hlt, -, -, -, hrem, -, h⟩ |
     ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
-  · simp [decodeHint]
-  · simp [decodeHint]
-  · have hne := toUInt8_ne_253 (show idx < 253 by omega)
-    unfold decodeHint; split <;> simp_all
-  · have hne := toUInt8_ne_253 (show idx < 253 by omega)
-    unfold decodeHint; split <;> simp_all
-  · have hne := toUInt8_ne_253 (show idx < 253 by omega)
-    unfold decodeHint; split <;> simp_all
-  · have hne := toUInt8_ne_253 (show 42 + idx * 3 + rem < 253 by omega)
-    unfold decodeHint; split <;> simp_all
-  · have hne := toUInt8_ne_253 (show 21 + idx < 253 by omega)
-    unfold decodeHint; split <;> simp_all
+  · exact decodeHint_of_lt (by rw [toUInt8_toNat_lt (by omega)]; omega)
+  · exact decodeHint_of_lt (by rw [toUInt8_toNat_lt (by omega)]; omega)
+  · exact decodeHint_of_lt (by rw [toUInt8_toNat_lt (by omega)]; omega)
+  · exact decodeHint_of_lt (by rw [toUInt8_toNat_lt (by omega)]; omega)
+  · exact decodeHint_of_lt (by rw [toUInt8_toNat_lt (by omega)]; omega)
+  · exact decodeHint_of_lt (by rw [toUInt8_toNat_lt (by omega)]; omega)
+  · exact decodeHint_of_lt (by rw [toUInt8_toNat_lt (by omega)]; omega)
   · rfl
   · rfl
 
@@ -1213,7 +1235,9 @@ theorem decodeHintRow_encodeHint (n : ℕ) (isFinal : Bool) (off : ℕ) (vals : 
     decodeHintRow n (encodeHint isFinal off vals) = none := by
   unfold encodeHint
   cases isFinal <;>
-    cases encodeHintBody off vals <;> simp [decodeHintRow]
+    cases encodeHintBody off vals with
+    | nil => simp [decodeHintRow]
+    | cons a as => cases as <;> simp [decodeHintRow]
 
 variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
@@ -1454,8 +1478,11 @@ variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
 theorem decodeAck_encodeHint (n : ℕ) (isFinal : Bool) (off : ℕ) (vals : List ConsensusVal) :
     decodeAck n (encodeHint isFinal off vals) = none := by
+  have hne := encodeHintBody_ne_nil off vals
   unfold encodeHint
-  cases isFinal <;> simp [decodeAck]
+  cases hb : encodeHintBody off vals with
+  | nil => exact absurd hb hne
+  | cons a as => cases isFinal <;> simp [decodeAck]
 
 variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
@@ -1550,8 +1577,11 @@ variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
 theorem decodeHintVote_encodeHint (isFinal : Bool) (off : ℕ) (vals : List ConsensusVal) :
     decodeHintVote (encodeHint isFinal off vals) = none := by
+  have hne := encodeHintBody_ne_nil off vals
   unfold encodeHint
-  cases isFinal <;> simp [decodeHintVote]
+  cases hb : encodeHintBody off vals with
+  | nil => exact absurd hb hne
+  | cons a as => cases isFinal <;> simp [decodeHintVote]
 
 variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
@@ -1582,7 +1612,9 @@ theorem decodeHintVote_encodeHintRow (S : List ℕ) (c : ℕ) (isFinal : Bool) (
 variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
 theorem decodeHint_encodeHintVote (k : ℕ) : decodeHint (encodeHintVote k) = none := by
-  rcases encodeHintVote_cases k with ⟨-, h⟩ | ⟨-, h⟩ <;> rw [h] <;> simp [decodeHint]
+  rcases encodeHintVote_cases k with ⟨hlt, h⟩ | ⟨-, h⟩ <;> rw [h]
+  · exact decodeHint_of_lt (by rw [toUInt8_toNat_lt (by omega)]; omega)
+  · simp [decodeHint]
 
 variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
@@ -1754,12 +1786,20 @@ variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
 theorem decodePreNomVal_encodeHint (isFinal : Bool) (off : ℕ) (vals : List ConsensusVal) :
     decodePreNomVal (encodeHint isFinal off vals) = none := by
-  unfold encodeHint; cases isFinal <;> simp [decodePreNomVal]
+  have hne := encodeHintBody_ne_nil off vals
+  unfold encodeHint
+  cases hb : encodeHintBody off vals with
+  | nil => exact absurd hb hne
+  | cons a as => cases as <;> cases isFinal <;> simp [decodePreNomVal]
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 theorem decodePreNomHint_encodeHint [ConsensusValSerial] (isFinal : Bool) (off : ℕ) (vals : List ConsensusVal) :
     decodePreNomHint (encodeHint isFinal off vals) = none := by
-  unfold encodeHint; cases isFinal <;> simp [decodePreNomHint]
+  have hne := encodeHintBody_ne_nil off vals
+  unfold encodeHint
+  cases hb : encodeHintBody off vals with
+  | nil => exact absurd hb hne
+  | cons a as => cases isFinal <;> simp [decodePreNomHint]
 
 variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
@@ -1775,11 +1815,12 @@ theorem decodePreNomVal_of_lt {b : UInt8} {r : ByteString} (h : b.toNat < 251) :
     | cons d ds => unfold decodePreNomVal; simp [h2]
 
 omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
-theorem decodePreNomHint_of_lt {b : UInt8} {r : ByteString} (h : b.toNat < 252) :
+theorem decodePreNomHint_of_lt {b : UInt8} {r : ByteString} (h : b.toNat < 127) :
     decodePreNomHint (b :: r) = none := by
   have h1 : b ≠ 252 := fun heq => by rw [heq] at h; simp at h
+  have h2 : ¬ 127 ≤ b.toNat := by omega
   cases r with
-  | nil => simp [decodePreNomHint]
+  | nil => simp [decodePreNomHint, h2]
   | cons c cs => unfold decodePreNomHint; simp [h1]
 
 variable [ConsensusValSerial] in
