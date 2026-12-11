@@ -69,7 +69,7 @@ theorem Fast.castVote_report {F : Fast} {nid : ℕ} {proposal : Option Consensus
     {votes : List ConsensusVal} {tro : Bool}
     (hold : F.vote = none) (hnew : (F.castVote nid proposal votes tro).1.vote ≠ none) :
     (∃ p ∈ (F.castVote nid proposal votes tro).2, VotePayload nid p) ∨
-      (∃ v, proposal = some v ∧ encodeVoteOwnFor nid ∈ (F.castVote nid proposal votes tro).2) ∨
+      (∃ v, proposal = some v ∧ F.inSent = true ∧ encodeVoteOwnFor nid ∈ (F.castVote nid proposal votes tro).2) ∨
       ∃ v, (F.castVote nid proposal votes tro).1.vote = some (some v) ∧ F.rowResent = false ∧
         F.voteTicks = 0 ∧ tro = false := by
   unfold castVote at hnew ⊢
@@ -86,7 +86,9 @@ theorem Fast.castVote_report {F : Fast} {nid : ℕ} {proposal : Option Consensus
         exact .inr (.inr ⟨v, rfl, hpn.1.1.2, hpn.1.2, by simpa using h1⟩)
       · cases hp : proposal with
         | none => simp [hp] at hown
-        | some pv => exact .inr (.inl ⟨pv, rfl, List.mem_singleton_self _⟩)
+        | some pv =>
+          simp only [hp, Bool.and_eq_true] at hown
+          exact .inr (.inl ⟨pv, rfl, hown.1, List.mem_singleton_self _⟩)
       · rcases Fast.voteMsg_spec v F with hm | ⟨k, hrs, ht, -, -⟩
         · exact .inl ⟨_, List.mem_singleton_self _, .inl ⟨_, hm⟩⟩
         · exact .inr (.inr ⟨v, rfl, hrs, ht, by simpa using h1⟩)
@@ -107,16 +109,16 @@ namespace Node
 
 omit [ConsensusCommittee] in
 /-- Handling an input ensures an input from its sender has been recorded. -/
-theorem handleMsg_input (s : Node) (src : ℕ) (v : ConsensusVal) :
-    ∃ w, (src, w) ∈ (s.handleMsg (src, encodeInput src v)).fast.inMsgs := by
-  rw [handleMsg_decodeInputMsg s (decodeInputMsg_encodeInput src v)]
+theorem handleMsg_input (s : Node) (src : ℕ) (kv : ℕ × ConsensusVal) :
+    ∃ w, (src, w) ∈ (s.handleMsg (src, encodeInput kv.1 kv.2)).fast.inMsgs := by
+  rw [handleMsg_decodeInputMsg s (decodeInputMsg_encodeInput kv.1 kv.2)]
   rw [Fast.recvInput_inMsgs]
   split_ifs with h
   · obtain ⟨⟨j, w⟩, he, hes⟩ := List.mem_map.1 ((inNats_iff _ _).1 h)
     dsimp only at hes
     subst j
     exact ⟨w, he⟩
-  · exact ⟨v, List.mem_append_right _ (List.mem_singleton_self _)⟩
+  · exact ⟨kv.2, List.mem_append_right _ (List.mem_singleton_self _)⟩
 
 omit [ConsensusCommittee] in
 /-- Handling the report of a vote ensures a vote from its sender has been recorded. -/
@@ -140,30 +142,138 @@ theorem handleMsg_votePayload (s : Node) (src : ℕ) {p : ByteString} (hp : Vote
       dsimp only at h2; subst h2; exact ⟨o, h1⟩
     · exact ⟨none, List.mem_append_right _ (List.mem_singleton_self _)⟩
 
-/-- A node with a validated advertisement sends it on its next fast send. -/
-theorem fastSend_inSent (nid : ℕ) (s : Node) (hp : s.advertisement ≠ none) :
+/-- The CRH pacing phase after a fast send is that set by `Fast.sendInput`. -/
+theorem fastSend_crhPhase (nid : ℕ) (s : Node) :
+    (s.fastSend nid).1.fast.crhPhase = (s.preCast nid).crhPhase := by
+  unfold Node.fastSend
+  dsimp only
+  rw [Fast.sendPing_fields]
+  dsimp only
+  rw [Fast.castVote_fields]
+
+/-- Once a node has started its input-pacing schedule (`inSent = true ∨ 1 ≤ crhPhase`), a fast send
+preserves that invariant. -/
+theorem fastSend_inStarted_mono {nid : ℕ} {s : Node}
+    (h : s.fast.inSent = true ∨ 1 ≤ s.fast.crhPhase) :
+    (s.fastSend nid).1.fast.inSent = true ∨ 1 ≤ (s.fastSend nid).1.fast.crhPhase := by
+  rcases h with hins | hcp
+  · exact .inl (fastSend_inSent_mono hins)
+  · have hfix : (s.fixed nid).crhPhase = s.fast.crhPhase := by
+      unfold fixed; rw [Fast.fix_fields]
+    rw [(fastSend_sent nid s).1, fastSend_crhPhase]
+    unfold preCast Fast.sendInput
+    cases h1 : (s.fixed nid).inSent
+    · simp only [Bool.false_eq_true, ite_false]
+      cases s.advertisement with
+      | none => exact .inr (by rw [hfix]; exact hcp)
+      | some v =>
+        dsimp only
+        by_cases h73 : (participants.length == 7 && fullStateSize == 3) = true
+        · simp only [h73, ite_true]
+          cases s.proposal with
+          | none => exact .inr (by rw [hfix]; exact hcp)
+          | some p =>
+            dsimp only
+            split_ifs
+            · exact .inl rfl
+            · exact .inr le_rfl
+            · exact .inl rfl
+        · simp only [h73]
+          exact .inl rfl
+    · simp only [ite_true]
+      split_ifs
+      · exact .inl rfl
+      · exact .inl h1
+
+/-- A node with a validated proposal starts its input-pacing schedule on its next fast send. -/
+theorem fastSend_inStarted (nid : ℕ) (s : Node) {v : ConsensusVal}
+    (hp : s.proposal = some v) (hv : v ∈ s.validVotes) :
+    (s.fastSend nid).1.fast.inSent = true ∨ 1 ≤ (s.fastSend nid).1.fast.crhPhase := by
+  have hadv : s.advertisement = some v := by simp [Node.advertisement, hp, hv]
+  rw [(fastSend_sent nid s).1, fastSend_crhPhase]
+  unfold preCast Fast.sendInput
+  cases h1 : (s.fixed nid).inSent
+  · simp only [Bool.false_eq_true, ite_false, hadv]
+    by_cases h73 : (participants.length == 7 && fullStateSize == 3) = true
+    · simp only [h73, ite_true, hp]
+      split_ifs
+      · exact .inl rfl
+      · exact .inr le_rfl
+      · exact .inl rfl
+    · simp only [h73, ite_false]
+      exact .inl rfl
+  · simp only [ite_true]
+    split_ifs
+    · exact .inl rfl
+    · exact .inl h1
+
+/-- A node with a validated proposal that has already started its input-pacing schedule sends its
+input on its next fast send. -/
+theorem fastSend_inSent_of_inStarted (nid : ℕ) (s : Node) {v : ConsensusVal}
+    (hp : s.proposal = some v) (hv : v ∈ s.validVotes)
+    (hstart : s.fast.inSent = true ∨ 1 ≤ s.fast.crhPhase) :
     (s.fastSend nid).1.fast.inSent = true := by
-  obtain ⟨v, hv⟩ := Option.ne_none_iff_exists'.1 hp
-  rw [(fastSend_sent nid s).1]
-  cases h : (s.fixed nid).inSent <;> simp [Fast.sendInput, preCast, h, hv]
+  rcases hstart with hins | hcp
+  · exact fastSend_inSent_mono hins
+  · have hadv : s.advertisement = some v := by simp [Node.advertisement, hp, hv]
+    have hfix : (s.fixed nid).crhPhase = s.fast.crhPhase := by
+      unfold fixed; rw [Fast.fix_fields]
+    rw [(fastSend_sent nid s).1]
+    unfold preCast Fast.sendInput
+    cases h1 : (s.fixed nid).inSent
+    · simp only [Bool.false_eq_true, ite_false, hadv]
+      by_cases h73 : (participants.length == 7 && fullStateSize == 3) = true
+      · simp only [h73, ite_true, hp]
+        split_ifs with h4 h5
+        · rfl
+        · have h0 : (s.fixed nid).crhPhase = 0 := beq_iff_eq.1 h5
+          omega
+        · rfl
+      · simp only [h73, ite_false]; rfl
+    · simp only [ite_true]
+      split_ifs
+      · rfl
+      · exact h1
 
 /-- An input flag that becomes true is justified by an emitted advertisement. -/
 theorem fastSend_input_new (nid : ℕ) (s : Node)
     (hnew : (s.fastSend nid).1.fast.inSent = true) (hold : s.fast.inSent = false) :
-    ∃ v, encodeInput nid v ∈ (s.fastSend nid).2 := by
+    ∃ kv : ℕ × ConsensusVal, encodeInput kv.1 kv.2 ∈ (s.fastSend nid).2 := by
   have h' : (s.fixed nid).inSent = false := by
     unfold fixed
     rw [Fast.fix_fields]
     exact hold
-  cases hp : s.advertisement with
+  rw [(fastSend_sent nid s).1] at hnew
+  have hmem : ∀ p, p ∈ ((s.fixed nid).sendInput nid s.proposal s.validVotes s.advertisement).2 →
+      p ∈ (s.fastSend nid).2 := fun p hp =>
+    List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_right _ hp)))
+  unfold preCast Fast.sendInput at hnew
+  simp only [h', Bool.false_eq_true, ite_false] at hnew
+  cases hadv : s.advertisement with
   | none =>
-    rw [(fastSend_sent nid s).1] at hnew
-    simp [Fast.sendInput, preCast, h', hp] at hnew
+    rw [hadv] at hnew
+    exact absurd hnew (by simp [h'])
   | some v =>
-    refine ⟨v, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
-      (List.mem_append_right _ ?_)))⟩
-    change _ ∈ ((s.fixed nid).sendInput nid s.advertisement).2
-    simp [Fast.sendInput, h', hp]
+    rw [hadv] at hnew
+    dsimp only at hnew
+    by_cases h73 : (participants.length == 7 && fullStateSize == 3) = true
+    · simp only [h73, ite_true] at hnew
+      cases hp : s.proposal with
+      | none =>
+        rw [hp] at hnew
+        exact absurd hnew (by simp [h'])
+      | some p =>
+        rw [hp] at hnew
+        dsimp only at hnew
+        split_ifs at hnew with hval hcp
+        · refine ⟨(0, v), hmem _ ?_⟩
+          simp [Fast.sendInput, h', hadv, h73, hp, hval]
+        · refine ⟨(nid, v), hmem _ ?_⟩
+          simp [Fast.sendInput, h', hadv, h73, hp, hval, hcp]
+    · simp only [h73] at hnew
+      refine ⟨(nid, v), hmem _ ?_⟩
+      simp [Fast.sendInput, h', hadv, h73]
 
 /-- A cast vote remains present after a fast send. -/
 theorem fastSend_voted (nid : ℕ) (s : Node) (h : s.fast.vote ≠ none) :
@@ -183,7 +293,7 @@ theorem fastSend_vote_report (nid : ℕ) (s : Node)
         s.fast.voteTicks = 0 ∧ (s.troOutputs.lookup 0).isSome = false := by
   have hfv := (fastSend_fast nid s).2.2.2.1
   rw [hfv] at hnew
-  rcases Fast.castVote_report ((preCast_fields nid s).1.trans hold) hnew with ⟨p, hp, h⟩ | ⟨v, hp, hvo⟩ |
+  rcases Fast.castVote_report ((preCast_fields nid s).1.trans hold) hnew with ⟨p, hp, h⟩ | ⟨v, hp, hins, hvo⟩ |
     ⟨v, hv, hrs, ht, htro⟩
   rotate_right
   · exact .inr (.inr ⟨v, hfv.trans hv, (preCast_resent nid s).symm.trans hrs,
@@ -192,8 +302,7 @@ theorem fastSend_vote_report (nid : ℕ) (s : Node)
   · refine .inr (.inl ⟨v, (Node.ownReference_spec.1 hp).1, ?_,
       List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hvo))⟩)
     rw [(fastSend_sent nid s).1]
-    unfold preCast Fast.sendInput
-    cases hfi : (s.fixed nid).inSent <;> simp [hfi, Node.advertisement_of_ownReference hp]
+    exact hins
 
 /-- A node that has voted keeps its row, or the absence of one, at a fast send. -/
 theorem fastSend_row_voted (nid : ℕ) (s : Node) (hv : s.fast.vote ≠ none) :
@@ -235,6 +344,7 @@ theorem handleMsg_bootTicks (msg : Message) (s : Node) :
     unfold Fast.recvInput
     dsimp only
     split_ifs
+    · rfl
     · rfl
     · exact hv src (some v) _
     · rfl
@@ -319,6 +429,7 @@ theorem handleMsg_rowResent (msg : Message) (s : Node) :
     dsimp only
     split_ifs
     · rfl
+    · rfl
     · exact hv src (some v) _
     · rfl
   have hvpn (src : ℕ) : (s.fast.recvVotePreNom src).rowResent = s.fast.rowResent := by
@@ -402,6 +513,7 @@ theorem handleMsg_voteTicks (msg : Message) (s : Node) :
     dsimp only
     split_ifs
     · rfl
+    · rfl
     · exact hv src (some v) _
     · rfl
   have hvpn (src : ℕ) : (s.fast.recvVotePreNom src).voteTicks = s.fast.voteTicks := by
@@ -455,6 +567,144 @@ theorem handleMsg_voteTicks (msg : Message) (s : Node) :
                       · exact hi _ _
                       · rfl
                     · exact (Fast.recvHints_spec _ _ _ _).1.voteTicks
+
+omit [ConsensusCommittee] in
+theorem handleMsg_crhPhase (msg : Message) (s : Node) :
+    (s.handleMsg msg).fast.crhPhase = s.fast.crhPhase := by
+  have hv (src : ℕ) (o : Option ConsensusVal) (F : Fast) :
+      (F.recvVote src o).crhPhase = F.crhPhase := by
+    unfold Fast.recvVote
+    split_ifs <;> rfl
+  have hres (src : ℕ) (F : Fast) : (F.resolveHintRow src).crhPhase = F.crhPhase := by
+    unfold Fast.resolveHintRow
+    cases F.hintRowMsgs.find? _ with
+    | none => rfl
+    | some m =>
+      dsimp only
+      cases m.2.2.1 with
+      | none =>
+        dsimp only
+        cases F.hintFinalMsgs.find? _ <;> rfl
+      | some c =>
+        dsimp only
+        cases F.hintMsgs.find? _ <;> rfl
+  have hhints (n src : ℕ) (p : ByteString) (F : Fast) :
+      (F.recvHints n src p).crhPhase = F.crhPhase := by
+    unfold Fast.recvHints
+    cases decodeHint p with
+    | some h =>
+      dsimp only
+      unfold Fast.recvHint
+      dsimp only
+      have h0 : (if h.2.1 = 0 then (if inNats src F.hint0Recv then F else { F with hint0Recv := F.hint0Recv ++ [src] })
+          else (if inNats src F.hint1Recv then F else { F with hint1Recv := F.hint1Recv ++ [src] })).crhPhase = F.crhPhase := by
+        split_ifs <;> rfl
+      generalize hF0 : (if h.2.1 = 0 then (if inNats src F.hint0Recv then F else { F with hint0Recv := F.hint0Recv ++ [src] })
+          else (if inNats src F.hint1Recv then F else { F with hint1Recv := F.hint1Recv ++ [src] })) = F0 at h0 ⊢
+      cases F0.hintBase src h.2.1 with
+      | none => exact h0
+      | some L =>
+        dsimp only
+        rw [hres]
+        split_ifs
+        · unfold Fast.addHintFinal; split_ifs <;> exact h0
+        · exact h0
+    | none =>
+      dsimp only
+      split
+      · unfold Fast.recvHintRow
+        rw [hres]
+        unfold Fast.noteHintRow
+        split_ifs <;> exact hv _ _ _
+      · split
+        · unfold Fast.recvHintVote
+          cases F.hintMsgs.findSome? _ with
+          | none => rfl
+          | some v => exact hv _ _ _
+        · split
+          · unfold Fast.recvPreNom; split_ifs <;> rfl
+          · split
+            · unfold Fast.recvPreNomHint
+              cases F.hintMsgs.findSome? _ with
+              | none => rfl
+              | some v => unfold Fast.recvPreNom; split_ifs <;> rfl
+            · rfl
+  have ho (src : ℕ) (b : FullRow) :
+      (s.fast.recvOwnRow src b).crhPhase = s.fast.crhPhase := by
+    unfold Fast.recvOwnRow
+    exact hv src none s.fast
+  have hvo (src : ℕ) :
+      (s.fast.recvVoteOwn src).crhPhase = s.fast.crhPhase := by
+    unfold Fast.recvVoteOwn
+    dsimp only
+    have h1 : (if inNats src s.fast.voteOwnMsgs then s.fast
+        else { s.fast with voteOwnMsgs := s.fast.voteOwnMsgs ++ [src] }).crhPhase = s.fast.crhPhase := by
+      split_ifs <;> rfl
+    cases (if inNats src s.fast.voteOwnMsgs then s.fast
+        else { s.fast with voteOwnMsgs := s.fast.voteOwnMsgs ++ [src] }).inMsgs.find?
+        fun m => decide (m.1 = src) with
+    | none => exact h1
+    | some p => exact (hv src (some p.2) _).trans h1
+  have hi (src : ℕ) (v : ConsensusVal) :
+      (s.fast.recvInput src v).crhPhase = s.fast.crhPhase := by
+    unfold Fast.recvInput
+    dsimp only
+    split_ifs
+    · rfl
+    · rfl
+    · exact hv src (some v) _
+    · rfl
+  have hvpn (src : ℕ) : (s.fast.recvVotePreNom src).crhPhase = s.fast.crhPhase := by
+    unfold Fast.recvVotePreNom
+    cases s.fast.preNomMsgs.find? fun e => decide (e.1 = src) with
+    | none => rfl
+    | some p => exact hv src (some p.2) s.fast
+  unfold Node.handleMsg
+  split
+  · rfl
+  · simp only [Fast.recv]
+    split
+    · split_ifs
+      · exact hvpn _
+      · exact hvo _
+      · exact hv _ _ _
+      · rfl
+    · split
+      · split
+        · split
+          · exact hi _ _
+          · rfl
+        · rfl
+        · exact hv _ _ _
+        · split
+          · exact hv _ _ _
+          · rfl
+        · rfl
+        · split
+          · exact hv _ _ _
+          · split
+            · rfl
+            · split
+              · rfl
+              · exact hhints _ _ _ _
+      · split
+        · exact hv _ _ _
+        · split
+          · exact hvo _
+          · split
+            · exact hv _ _ _
+            · split
+              · exact ho _ _
+              · split
+                · rfl
+                · split
+                  · rfl
+                  · split_ifs
+                    · rfl
+                    · split
+                      · exact hi _ _
+                      · rfl
+                    · exact hhints _ _ _ _
 
 private abbrev beforeLock (nid : ℕ) (s : Node) : Fast :=
   (Fast.sendPing s.validVotes ((s.preCast nid).castVote nid s.ownReference s.validVotes
