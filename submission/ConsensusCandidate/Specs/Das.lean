@@ -1337,17 +1337,33 @@ theorem decodeActivated_encodeActivated (r : ℕ) : decodeActivated (encodeActiv
   rw [List.append_nil] at this
   simp [decodeActivated, encodeActivated, this]
 
-/-- Convex piecewise-linear value-monotone padding length (`0..254` bytes) derived from the leading
-byte `b` of the encoded value: gentle slope `(b * 125) / 256` for `b < 130` preserves `Fast.earlyVote`
-against Copy-B worlds and tight `safeNo0Gate` certification on `{0, 1, 2}`, while steeper slope
-`62 + ((b - 130) * 194) / 126` for `130 ≤ b` widens high-value separation for `Fast.safeNo0Gate`,
-`Fast.earlyVote`, and `Fast.earlyVoteMulti` while keeping input downlink completion before Chunk-1. -/
+/-- Pure-`ℕ` 8-step binary search computing `⌊254 · (x / 255)^(9/5)⌋` via the exact integer
+inequality `y^5 · 255^9 ≤ 254^5 · x^9` (where `255^9 = 4558916353692287109375` and
+`254^5 = 1057227821024`). -/
+def pow180Aux (rhs : ℕ) : ℕ → ℕ → ℕ → ℕ
+  | 0, lo, _ => lo
+  | fuel + 1, lo, hi =>
+    let mid := (lo + hi + 1) / 2
+    let m2 := mid * mid
+    let m5 := m2 * m2 * mid
+    if m5 * 4558916353692287109375 ≤ rhs then
+      pow180Aux rhs fuel mid hi
+    else
+      pow180Aux rhs fuel lo (mid - 1)
+
+/-- Convex power-law value-monotone padding length (`0..254` bytes) `⌊254 · (b / 255)^1.80⌋`
+derived from the leading byte `b` of the encoded value: compresses low leading bytes (where
+`min(inputs)` concentrates) so `Fast.earlyVoteMulti` and `Fast.earlyVote` certify smaller lower
+bounds in split-brain and withhold worlds, while widening upper-tail separation for
+`Fast.safeNo0Gate` within the single-packet `pmax = 254` pre-Chunk-1 envelope. -/
 def inputPad (v : ConsensusVal) : ℕ :=
   match ConsensusValSerial.encode v with
   | b :: _ =>
     let x := b.toNat
-    if x < 130 then (x * 125) / 256
-    else 62 + ((x - 130) * 194) / 126
+    let x2 := x * x
+    let x4 := x2 * x2
+    let x9 := x4 * x4 * x
+    min 254 (pow180Aux (1057227821024 * x9) 8 0 254)
   | [] => 0
 
 /-- Maximum input padding length for participant `0`, bounding participant `0`'s wire size at
@@ -1356,31 +1372,31 @@ first `n - 2` inputs before their own Chunk-1 self-delivery. -/
 def inputPadCap0 : ℕ := 15
 
 /-- Maximum input padding length for participant `1`, bounding participant `1`'s wire size at
-`inputBaseBytes + inputPadCap1` (`188 B`) so peers can certify participant `1`'s absence from the
-first `n - 2` inputs via exact arrival-order analysis while keeping low/medium values unclipped
-for `Fast.earlyVote`. -/
-def inputPadCap1 : ℕ := 52
+`inputBaseBytes + inputPadCap1` (`183 B`), quantile-matched to the `1.80` convex curve so peers
+certify participant `1`'s absence tightly while preserving `Fast.earlyVote` headroom. -/
+def inputPadCap1 : ℕ := 47
 
 /-- Maximum input padding length for participant `2`, bounding participant `2`'s wire size at
-`inputBaseBytes + inputPadCap2` (`210 B`, satisfying `2 * 210 = 420 < 453 = 3 * 151`) so
-participant `1`'s `Fast.earlyVote` rejects Copy-B worlds for participant `2` while peers can also
-certify participant `2`'s absence in `Fast.safeNo0Gate`. -/
-def inputPadCap2 : ℕ := 74
+`inputBaseBytes + inputPadCap2` (`208 B`, satisfying `2 * 208 = 416 < 453 = 3 * 151`) so
+participant `1`'s `Fast.earlyVote` rejects Copy-B worlds for participant `2` while peers certify
+participant `2`'s absence in `Fast.safeNo0Gate`. -/
+def inputPadCap2 : ℕ := 72
 
 /-- Maximum input padding length for participant `3`, bounding participant `3`'s wire size at
-`inputBaseBytes + inputPadCap3` (`276 B`) so `Fast.safeNo0Gate` and `Fast.earlyVoteMulti` cover
-participant `3` tightly without clipping low/medium `Fast.earlyVote` headroom. -/
-def inputPadCap3 : ℕ := 140
+`inputBaseBytes + inputPadCap3` (`251 B`) so `Fast.safeNo0Gate` covers `(3, 4)` and `(3, 5)`
+tightly while keeping high-value peers strong for `{0, 1, 2}` detection. -/
+def inputPadCap3 : ℕ := 115
 
 /-- Maximum input padding length for participant `4`, bounding participant `4`'s wire size at
-`inputBaseBytes + inputPadCap4` (`321 B`) so `Fast.safeNo0Gate` and `Fast.earlyVoteMulti` tighten
-arrival-order pruning for participant `4`. -/
-def inputPadCap4 : ℕ := 185
+`inputBaseBytes + inputPadCap4` (`258 B`, satisfying `6 * 258 = 1548 < 1560 = 4 * 390`) so
+participant `3`'s `Fast.safeNo0Gate` unlocks instant row casting on `(4, 5)` within `pmax = 254`. -/
+def inputPadCap4 : ℕ := 122
 
 /-- Maximum input padding length for participant `5`, bounding participant `5`'s wire size at
-`inputBaseBytes + inputPadCap5` (`361 B`) so `Fast.safeNo0Gate` covers all 21 faulty pairs
-(`{0, 1, 2, 3, 4, 5}`) while keeping participant `6` at full `inputPadMax`. -/
-def inputPadCap5 : ℕ := 225
+`inputBaseBytes + inputPadCap5` (`316 B`), ensuring Copy-B `kf = 7` deliveries from participant `5`
+complete before participant `6`'s Chunk-1 self-delivery (`50,301,600 ns`), eliminating split-brain
+50 ms slow-path fallbacks while keeping participant `6` at full `inputPadMax`. -/
+def inputPadCap5 : ℕ := 180
 
 /-- Maximum value of `inputPad` across all leading bytes `0..255`. -/
 def inputPadMax : ℕ := 254
@@ -1425,10 +1441,7 @@ theorem decodeInput_encodeInput (nid : ℕ) (v : ConsensusVal) :
   have hltPad : inputPad v < 256 := by
     unfold inputPad
     split
-    · next b _ _ =>
-      have : b.toNat < 256 := b.toNat_lt
-      dsimp only
-      split_ifs <;> omega
+    · exact Nat.lt_of_le_of_lt (Nat.min_le_left ..) (by decide)
     · decide
   have hlt : inputPadFor nid v < 256 := by
     unfold inputPadFor inputPadCap0 inputPadCap1 inputPadCap2 inputPadCap3 inputPadCap4 inputPadCap5
@@ -3473,8 +3486,7 @@ def Fast.preNomStep (nid : ℕ) (votes : List ConsensusVal) (F : Fast) :
           lexLt (ConsensusValSerial.encode w) (ConsensusValSerial.encode u) &&
           decide (pLast ≤ inputPad w)
         let bs4Defer :=
-          inNats 0 (c.map Prod.fst) && !candW.isEmpty &&
-            isValid F.hintOut u && candW.all (fun w => isValid F.hintOut w)
+          inNats 0 (c.map Prod.fst) && !candW.isEmpty && isValid F.hintOut u
         let ready := !(decide (c.length = 3) && bs4Defer)
         if ready then
           let pkt :=
