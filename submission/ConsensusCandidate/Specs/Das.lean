@@ -1351,9 +1351,9 @@ def inputPad (v : ConsensusVal) : ℕ :=
   | [] => 0
 
 /-- Maximum input padding length for participant `0`, bounding participant `0`'s wire size at
-`inputBaseBytes + inputPadCap0` (`151 B`) so peers can certify participant `0`'s absence from the
+`inputBaseBytes + inputPadCap0` (`147 B`) so peers can certify participant `0`'s absence from the
 first `n - 2` inputs before their own Chunk-1 self-delivery. -/
-def inputPadCap0 : ℕ := 15
+def inputPadCap0 : ℕ := 11
 
 /-- Maximum input padding length for participant `1`, bounding participant `1`'s wire size at
 `inputBaseBytes + inputPadCap1` (`188 B`) so peers can certify participant `1`'s absence from the
@@ -1362,7 +1362,7 @@ for `Fast.earlyVote`. -/
 def inputPadCap1 : ℕ := 52
 
 /-- Maximum input padding length for participant `2`, bounding participant `2`'s wire size at
-`inputBaseBytes + inputPadCap2` (`210 B`, satisfying `2 * 210 = 420 < 453 = 3 * 151`) so
+`inputBaseBytes + inputPadCap2` (`210 B`, satisfying `2 * 210 = 420 < 441 = 3 * 147`) so
 participant `1`'s `Fast.earlyVote` rejects Copy-B worlds for participant `2` while peers can also
 certify participant `2`'s absence in `Fast.safeNo0Gate`. -/
 def inputPadCap2 : ℕ := 74
