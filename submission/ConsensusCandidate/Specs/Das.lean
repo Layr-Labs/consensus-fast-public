@@ -1797,10 +1797,9 @@ def decodePrefixes : ByteString → Option (List ByteString)
   | _ => none
 
 /-- Payload tail for a `packQuorum5` combinadic row: omits the 1-byte `[0]` stub suffix (`72 B`
-wire) when `l` is empty on a canonical quorum containing node `6` (where node `6` takes the stub
-role). -/
-def rowCombTail (S : List ℕ) (l : List ConsensusVal) (payload : ByteString) : ByteString :=
-  if l.isEmpty && inNats 6 S then [] else payload
+wire) when `l` is empty on any canonical 5-of-7 quorum. -/
+def rowCombTail (_ : List ℕ) (l : List ConsensusVal) (payload : ByteString) : ByteString :=
+  if l.isEmpty then [] else payload
 
 /-- The encoding of a row:
 - `RowBody.full l`: uses a 3-way quorum tag (`127..189`) plus mod-3 combinadic 16-bit prefix
@@ -2074,17 +2073,13 @@ def hintIndex (v : ConsensusVal) : List ConsensusVal → Option ℕ
 /-- The 0-byte payload acknowledging a commit for the sender's Hop-2 row quorum or voted value. -/
 def encodeRowAck : ByteString := []
 
-/-- Participant (`4`) whose 0-byte `[]` payload is reserved for own-proposal positive votes
-(`encodeVoteOwnFor`), sending un-escaped `[80]` (`72 B` wire) for compact commit acknowledgments
-(`encodeRowAckFor`). -/
-def isZeroVoteOwn (nid : ℕ) : Bool :=
-  decide (nid = 4)
+/-- Participants whose 0-byte `[]` payload is reserved for own-proposal positive votes (none,
+freeing all 7 participants for 0-byte `71 B`-wire `row_ack`). -/
+def isZeroVoteOwn (_ : ℕ) : Bool := false
 
-/-- Participants (`5` and `6`) whose 0-byte `[]` payload is reserved for Erdős–Ko–Rado
-intersecting-family stub rows (`isEkrStub`), reducing critical-path Hop-2 stub rows from `72 B`
-to `71 B` (`-160 ns` on `crash`). -/
-def isZeroStubRow (nid : ℕ) : Bool :=
-  decide (nid = 5) || decide (nid = 6)
+/-- Participants whose 0-byte `[]` payload is reserved for EKR stub rows (none, enabling `cert5`
+across all 21 quorums and freeing all 7 participants for 0-byte `71 B`-wire `row_ack`). -/
+def isZeroStubRow (_ : ℕ) : Bool := false
 
 /-- Compact own-proposal positive vote payload: `[]` (`71 B` wire) for `isZeroVoteOwn` senders
 (`4`), and `[126]` (`72 B` wire) for all other senders. -/
@@ -2520,40 +2515,20 @@ quorums containing the last participant. -/
 def isLateHintNode (nid n : ℕ) : Bool :=
   decide (nid ≤ n / 2) || decide (n ≤ nid + 2)
 
-/-- Whether `nid` uses the 0-byte (`71 B` wire) Erdős–Ko–Rado intersecting-family stub row for
-canonical 5-of-7 quorum `S`:
-- participant `6` covers the 5 quorums containing `6` and omitting `5` (`F_6`),
-- participant `5` covers the 4 quorums containing `{5, 6}` and omitting `4` (`F_5`).
-Every pair of distinct quorums in `F_6` (resp. `F_5`) intersects in 4 nodes (`≥ f + 2`), ensuring
-a second honest participant outside `{nid}` in `rowKeep S ∩ rowKeep S'`. -/
-def isEkrStub (nid : ℕ) (S : List ℕ) : Bool :=
-  let c := canonNodes S
-  if participants.length = 7 && fullRowSize = 4 && c.length = 5 then
-    if inNats 6 c && !inNats 5 c then decide (nid = 6)
-    else if inNats 5 c && !inNats 4 c then decide (nid = 5)
-    else false
-  else false
+/-- EKR 0-byte stub rows disabled so every stub row identifies its quorum explicitly (`72 B` wire),
+enabling `cert5` across all 21 quorums and freeing all 7 participants for 0-byte `row_ack`. -/
+def isEkrStub (_ : ℕ) (_ : List ℕ) : Bool := false
 
-/-- Canonical candidate quorums belonging to `nid`'s Erdős–Ko–Rado 0-byte stub family (used by
-`Fast.commit` when a node commits using a 0-byte stub row with no full `rowMsgs` yet). -/
-def ekrCands (nid : ℕ) : List (List ℕ) :=
-  if participants.length = 7 && fullRowSize = 4 then
-    if nid = 6 then [[1, 2, 3, 4, 6], [0, 2, 3, 4, 6], [0, 1, 3, 4, 6], [0, 1, 2, 4, 6], [0, 1, 2, 3, 6]]
-    else if nid = 5 then [[1, 2, 3, 5, 6], [0, 2, 3, 5, 6], [0, 1, 3, 5, 6], [0, 1, 2, 5, 6], [0, 1, 2, 3, 5]]
-    else []
-  else []
+/-- Canonical candidate quorums belonging to `nid`'s EKR 0-byte stub family (empty when disabled). -/
+def ekrCands (_ : ℕ) : List (List ℕ) := []
 
 /-- Non-stub members of `S` (`f + 2` members in `StandardConfig f`, guaranteeing at least two
-honest non-stub row senders whenever `1 ≤ f`). For 5-of-7 quorums in `F_5` (containing `5` and
-omitting `4`), assigns participant `5` the 0-byte EKR stub role (`c.filter (· ≠ 5)`); for all other
-`(f + 3)`-member quorums assigns the highest-ID member (`c.dropLast`) the stub role. -/
+honest non-stub row senders whenever `1 ≤ f`). For `(f + 3)`-member quorums assigns the highest-ID
+member (`c.dropLast`) the stub role. -/
 def rowKeep (S : List ℕ) : List ℕ :=
   let c := canonNodes S
   if c.length = fullRowSize + 1 && 2 < c.length then
-    if participants.length = 7 && fullRowSize = 4 && inNats 5 c && !inNats 4 c then
-      c.filter fun j => decide (j ≠ 5)
-    else
-      c.dropLast
+    c.dropLast
   else
     c.drop (c.length - fullRowSize)
 
@@ -3047,7 +3022,10 @@ def Fast.certifiesFor (nid : ℕ) (S : List ℕ) (v : ConsensusVal) (F : Fast) :
     decide (participants.length = 7) && decide (fullStateSize = 3) &&
       decide (cS.length = 5) && decide (4 ≤ V.length) && !rNonEkr.isEmpty &&
       ((inNats nid V && inNats nid rk && rk.all (fun j => decide (nid < j) || inNats j V)) ||
-        ((inNats nid V || inNats nid rNonEkr) && (rk.take 3).all (fun j => inNats j V)))
+        ((inNats nid V || inNats nid rNonEkr) && (rk.take 3).all (fun j => inNats j V)) ||
+        rNonEkr.any (fun r =>
+          inNats r rk && (inNats nid V || decide (nid = r)) &&
+            rk.all (fun j => decide (j = r) || inNats j V)))
   (certStd || cert5) &&
     L.all (fun a => isValid a.2 v &&
       L.all (fun b => decide (a.1 = b.1) || isVoteFor v (minVal (common a.2 b.2))) &&
