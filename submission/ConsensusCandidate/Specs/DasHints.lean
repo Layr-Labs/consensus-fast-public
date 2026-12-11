@@ -613,7 +613,7 @@ theorem Fast.castRow_spec (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) :
         (∃ L, F.rowResent = false ∧ r.2 = RowBody.full L ∧ nid ∈ rowFull r.1 ∧
           nodesOfMask (maskOfNodes r.1) = r.1 ∧ F.hintOut ≠ [] ∧
           let late := L.filter fun w => !isValid F.hintOut w
-          let isFinal := F.hintFinalSent && !late.isEmpty
+          let isFinal := F.hintFinalSent
           (F.castRow nid r dflt).1.grp.row = some (r.1, RowBody.full (F.hintOut ++ late)) ∧
           (F.castRow nid r dflt).2 = [encodeHintRow r.1 F.hintOut.length isFinal (.full late)]) ∨
         (∃ P, F.rowResent = false ∧ r.2 = RowBody.pref P ∧ nid ∈ rowKeep r.1 ∧ nid ∉ rowFull r.1 ∧
@@ -691,11 +691,8 @@ theorem Fast.mem_castRow {nid : ℕ} {r : Row} {dflt : ByteString} {F : Fast} {p
     exact .inr (.inl ⟨hr, hekr, List.mem_singleton.1 h⟩)
   · rw [hm] at h
     refine .inr (.inr ⟨.full (L.filter fun w => !isValid F.hintOut w),
-      F.hintFinalSent && !(L.filter fun w => !isValid F.hintOut w).isEmpty,
-      hmk, hne, ?_, hr, List.mem_singleton.1 h⟩)
-    intro hf
-    simp only [Bool.and_eq_true] at hf
-    exact hf.1
+      F.hintFinalSent,
+      hmk, hne, id, hr, List.mem_singleton.1 h⟩)
   · rw [hm] at h
     refine .inr (.inr ⟨.pref (P.filter fun q => !F.hintOut.any fun w => bytesEqual (valPrefix w) q),
       false, hmk, hne, (fun hf => by cases hf), hr, List.mem_singleton.1 h⟩)
@@ -708,7 +705,7 @@ theorem Fast.castRow_new {nid : ℕ} {r : Row} {dflt : ByteString} {F : Fast} {b
       (b = r ∧ F.rowResent = false ∧ isEkrStub nid r.1 = true ∧ (F.castRow nid r dflt).2 = [[]]) ∨
       (∃ L, F.rowResent = false ∧ r.2 = RowBody.full L ∧ nodesOfMask (maskOfNodes r.1) = r.1 ∧
         let late := L.filter fun w => !isValid F.hintOut w
-        let isFinal := F.hintFinalSent && !late.isEmpty
+        let isFinal := F.hintFinalSent
         b = (r.1, RowBody.full (F.hintOut ++ late)) ∧
         (F.castRow nid r dflt).2 = [encodeHintRow r.1 F.hintOut.length isFinal (.full late)]) ∨
       (∃ P, F.rowResent = false ∧ r.2 = RowBody.pref P ∧ nodesOfMask (maskOfNodes r.1) = r.1 ∧
@@ -1345,11 +1342,11 @@ theorem decodeVoteSome_encodeHintRow (S : List ℕ) (c : ℕ) (isFinal : Bool) (
       rw [if_neg (by intro h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h; exact hne125 h.1),
           if_neg (by intro h; simp only [Bool.and_eq_true, beq_iff_eq] at h; exact hne63 h.2)]
   · have hne := toUInt8_ne_253 (show 21 + idx < 253 by omega)
+    have hto := toUInt8_toNat_lt (show 21 + idx < 256 by omega)
+    have hne125 : (21 + idx).toUInt8 ≠ 125 := by
+      intro heq; have := congrArg UInt8.toNat heq; rw [hto] at this; simp at this; omega
     have hfl := flatMap_id_prefWidth hpw
     have hne63 : (c.toUInt8 :: ps.flatMap id).length ≠ 63 := by
-      simp only [List.length_cons, hfl, prefWidth]
-      omega
-    have hne64 : (c.toUInt8 :: ps.flatMap id).length ≠ 64 := by
       simp only [List.length_cons, hfl, prefWidth]
       omega
     unfold decodeVoteSome
@@ -1359,7 +1356,7 @@ theorem decodeVoteSome_encodeHintRow (S : List ℕ) (c : ℕ) (isFinal : Bool) (
       exact absurd (List.cons.inj heq).1 hne
     · next b q _ heq =>
       obtain ⟨rfl, rfl⟩ := List.cons.inj heq
-      rw [if_neg (by intro h; simp only [Bool.and_eq_true, beq_iff_eq] at h; exact hne64 h.2),
+      rw [if_neg (by intro h; simp only [Bool.and_eq_true, decide_eq_true_eq] at h; exact hne125 h.1),
           if_neg (by intro h; simp only [Bool.and_eq_true, beq_iff_eq] at h; exact hne63 h.2)]
   · simp [decodeVoteSome]
   · simp [decodeVoteSome]

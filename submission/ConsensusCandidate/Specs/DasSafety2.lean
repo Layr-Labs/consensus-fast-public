@@ -1264,7 +1264,7 @@ theorem das_certified_uniq_5_std {st : (impl f).State} (hval : (impl f).sem.Vali
       · have e0 := Option.some.inj (hrR.symm.trans h2)
         have : isEkrStub j b.1 = true := (Prod.mk.inj e0).1 ▸ heS'
         rw [hrNE] at this; cases this
-    rcases C.guard with ⟨hnRK, hnv, -⟩ | htake | ⟨r0, hr0RK, -, hall⟩
+    rcases C.guard with ⟨hnRK, hnv, -⟩ | htake | ⟨r0, hr0RK, -, hall⟩ | ⟨hnRK, hnv, -⟩
     · exact voteInQ' n (hRK' (hS ▸ hnRK)) hnb (hnv hnb)
     · obtain ⟨hsubR, -, -, -⟩ := das_rowKeep_props f hq
       have hrkLen := das_rowKeep_len7 f C.hpar hq
@@ -1284,6 +1284,7 @@ theorem das_certified_uniq_5_std {st : (impl f).State} (hval : (impl f).sem.Vali
       have hkb := (node_is_byz_false k).2 hkh
       have hne : k ≠ r0 := fun heq => (List.Nodup.not_mem_erase hndR) (heq ▸ hk)
       exact voteInQ' k (hRK' (hS ▸ List.mem_of_mem_erase hk)) hkb (hall k (List.mem_of_mem_erase hk) hne hkb)
+    · exact voteInQ' n (hRK' (hS ▸ hnRK)) hnb (hnv hnb)
   · exact voteInQ' j hj' hjb (hVrep j hjV hjb)
 
 /-- Cross-certification agreement: `Certified5` vs `Certified5`. -/
@@ -1364,16 +1365,68 @@ theorem das_certified_uniq_5_5 {st : (impl f).State} (hval : (impl f).sem.ValidS
       · exact absurd (.inr (.inl rfl)) hmNT
       · exact absurd (.inr (.inr rfl)) hmNT
       · rcases hjT with rfl | rfl | rfl <;> omega
-  rcases C.guard with ⟨hnRK, hnv, hle⟩ | htake | ⟨r0, hr0RK, hr0R, hall⟩ <;>
-    rcases C'.guard with ⟨hn'RK, hn'v, hle'⟩ | htake' | ⟨r0', hr0'RK, hr0'R, hall'⟩
+  by_cases hval_eq : b.2 = b'.2
+  · exact hval_eq
+  have hQ6_hit : ∀ {b1 b2 : Ballot} {Q6 V2 : List ℕ},
+      Q6.Sublist participants → 6 ≤ Q6.length →
+      (∀ j ∈ Q6, nodeIsByz j = false →
+        ((impl f).node st j).fast.vote = some (some b1.2) ∨
+          ∃ body, ((impl f).node st j).fast.grp.row = some (b1.1, body)) →
+      V2.Sublist participants → 4 ≤ V2.length →
+      (∀ j ∈ V2, nodeIsByz j = false → ((impl f).node st j).fast.vote = some (some b2.2)) →
+      b1.2 = b2.2 := by
+    intro b1 b2 Q6 V2 hQ6s hQ6l hQ6m hV2s hV2l hV2m
+    let I6 := Q6.filter fun j => inNats j V2
+    have hI6s : I6.Sublist participants := List.filter_sublist.trans hQ6s
+    have hI6l : f + 1 ≤ I6.length := by
+      have h1 : Q6.length + V2.length - participants.length ≤ I6.length :=
+        sublist_inter_length f hQ6s hV2s
+      rw [C.hpar] at h1; omega
+    obtain ⟨k, hkI, hkh⟩ := weak_quorum_exists_honest (sublist_isWeakQuorum f hI6s hI6l)
+    obtain ⟨hkQ, hkV⟩ := List.mem_filter.1 hkI
+    have hkb := (node_is_byz_false k).2 hkh
+    have h2 := hV2m k ((inNats_iff _ _).1 hkV) hkb
+    rcases hQ6m k hkQ hkb with h1 | ⟨B, hB⟩
+    · rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
+    · rw [(G.row k _ hB).1] at h2; cases h2
+  have hC3 : (n ∈ rowKeep b.1 ∧ (nodeIsByz n = false → ((impl f).node st n).fast.vote = some (some b.2)) ∧
+      ∀ j ∈ rowKeep b.1, j ≤ n → nodeIsByz j = false →
+        ((impl f).node st j).fast.vote = some (some b.2) ∨
+          ∃ body, ((impl f).node st j).fast.grp.row = some (b.1, body)) ∨
+      (∀ j ∈ (rowKeep b.1).take 3, nodeIsByz j = false → ((impl f).node st j).fast.vote = some (some b.2)) ∨
+      (∃ r0 ∈ rowKeep b.1,
+        (nodeIsByz r0 = false → ∃ body, ((impl f).node st r0).fast.grp.row = some (b.1, body)) ∧
+        ∀ j ∈ rowKeep b.1, j ≠ r0 → nodeIsByz j = false → ((impl f).node st j).fast.vote = some (some b.2)) := by
+    rcases C.guard with h | h | h | ⟨-, -, Q6, hQ6s, hQ6l, hQ6m⟩
+    · exact .inl h
+    · exact .inr (.inl h)
+    · exact .inr (.inr h)
+    · exact absurd (hQ6_hit hQ6s hQ6l hQ6m hV'sub hV'len hV'rep) hval_eq
+  have hC'3 : (n' ∈ rowKeep b'.1 ∧ (nodeIsByz n' = false → ((impl f).node st n').fast.vote = some (some b'.2)) ∧
+      ∀ j ∈ rowKeep b'.1, j ≤ n' → nodeIsByz j = false →
+        ((impl f).node st j).fast.vote = some (some b'.2) ∨
+          ∃ body, ((impl f).node st j).fast.grp.row = some (b'.1, body)) ∨
+      (∀ j ∈ (rowKeep b'.1).take 3, nodeIsByz j = false → ((impl f).node st j).fast.vote = some (some b'.2)) ∨
+      (∃ r0 ∈ rowKeep b'.1,
+        (nodeIsByz r0 = false → ∃ body, ((impl f).node st r0).fast.grp.row = some (b'.1, body)) ∧
+        ∀ j ∈ rowKeep b'.1, j ≠ r0 → nodeIsByz j = false → ((impl f).node st j).fast.vote = some (some b'.2)) := by
+    rcases C'.guard with h | h | h | ⟨-, -, Q6', hQ6's, hQ6'l, hQ6'm⟩
+    · exact .inl h
+    · exact .inr (.inl h)
+    · exact .inr (.inr h)
+    · exact absurd (hQ6_hit hQ6's hQ6'l hQ6'm hVsub hVlen hVrep).symm hval_eq
+  rcases hC3 with ⟨hnRK, hnv, hle⟩ | htake | ⟨r0, hr0RK, hr0R, hall⟩ <;>
+    rcases hC'3 with ⟨hn'RK, hn'v, hle'⟩ | htake' | ⟨r0', hr0'RK, hr0'R, hall'⟩
   · rw [← hS] at hn'RK hle'
     rcases Nat.le_total n n' with hnn' | hn'n
     · have h1 := hnv hnb
-      have h2 := hle' n hnRK hnn' hnb
-      rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
-    · have h1 := hle n' hn'RK hn'n hnb'
-      have h2 := hn'v hnb'
-      rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
+      rcases hle' n hnRK hnn' hnb with h2 | ⟨B, hB⟩
+      · rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
+      · rw [(G.row n _ hB).1] at h1; cases h1
+    · have h2 := hn'v hnb'
+      rcases hle n' hn'RK hn'n hnb' with h1 | ⟨B, hB⟩
+      · rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
+      · rw [(G.row n' _ hB).1] at h2; cases h2
   · rw [← hS] at htake'
     by_cases hnT : n ∈ (rowKeep b.1).take 3
     · have h1 := hnv hnb
@@ -1381,9 +1434,10 @@ theorem das_certified_uniq_5_5 {st : (impl f).State} (hval : (impl f).sem.ValidS
       rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
     · obtain ⟨k, hk, hkh⟩ := weak_quorum_exists_honest hTakeWQ
       have hkb := (node_is_byz_false k).2 hkh
-      have h1 := hle k (List.take_subset 3 _ hk) (hLeOfNotTake hnRK hnT k hk) hkb
       have h2 := htake' k hk hkb
-      rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
+      rcases hle k (List.take_subset 3 _ hk) (hLeOfNotTake hnRK hnT k hk) hkb with h1 | ⟨B, hB⟩
+      · rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
+      · rw [(G.row k _ hB).1] at h2; cases h2
   · rw [← hS] at hr0'RK hall'
     by_cases hnr : n = r0'
     · subst hnr
@@ -1401,8 +1455,9 @@ theorem das_certified_uniq_5_5 {st : (impl f).State} (hval : (impl f).sem.ValidS
     · obtain ⟨k, hk, hkh⟩ := weak_quorum_exists_honest hTakeWQ
       have hkb := (node_is_byz_false k).2 hkh
       have h1 := htake k hk hkb
-      have h2 := hle' k (List.take_subset 3 _ hk) (hLeOfNotTake hn'RK hn'T k hk) hkb
-      rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
+      rcases hle' k (List.take_subset 3 _ hk) (hLeOfNotTake hn'RK hn'T k hk) hkb with h2 | ⟨B, hB⟩
+      · rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
+      · rw [(G.row k _ hB).1] at h1; cases h1
   · rw [← hS] at htake'
     obtain ⟨k, hk, hkh⟩ := weak_quorum_exists_honest hTakeWQ
     have hkb := (node_is_byz_false k).2 hkh

@@ -1756,9 +1756,9 @@ def decodeRowValues (budget : ℕ) (bytes : ByteString) : Option (List Consensus
         else none
     else none
 
-/-- Prefix width (in bytes) carried by a compact prefix row (`RowPrefix`). 4 bytes (32 bits)
-gives `< 1.2e-7` collision probability across 32 valid votes and ensures `2 + 4 * k ≠ 64`. -/
-def prefWidth : ℕ := 4
+/-- Prefix width (in bytes) carried by a compact prefix row (`RowPrefix`). 3 bytes (24 bits)
+saves 1 byte per late prefix on every `rowPref` message while keeping `2 + 3 * k ≠ 64`. -/
+def prefWidth : ℕ := 3
 
 /-- Compact prefix of a consensus value (up to `prefWidth` leading bytes of its encoding). -/
 def valPrefix (v : ConsensusVal) : ByteString :=
@@ -2573,7 +2573,7 @@ def Fast.castRow (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) : Fast × 
     if inNats nid (rowFull r.1) && !F.hintOut.isEmpty && (nodesOfMask (maskOfNodes r.1) == r.1) &&
         !F.rowResent then
       let late := L.filter fun w => !isValid F.hintOut w
-      let isFinal := F.hintFinalSent && !late.isEmpty
+      let isFinal := F.hintFinalSent
       ({ F with vote := some none, grp := { F.grp with row := some (r.1, .full (F.hintOut ++ late)) } },
         [encodeHintRow r.1 F.hintOut.length isFinal (.full late)])
     else if isEkrStub nid r.1 && !F.rowResent then
@@ -2797,7 +2797,7 @@ def Fast.earlyVoteMulti (nid : ℕ) (c : List (ℕ × ConsensusVal)) (votes : Li
 authenticated advertisement already names the least value in the entire local validation set.
 Any additional advertisement drawn from that set leaves the least value unchanged. -/
 def validatedMinimumAdvertised (c : List (ℕ × ConsensusVal)) (votes : List ConsensusVal) : Bool :=
-  decide (2 ≤ c.length) &&
+  (decide (2 ≤ c.length) || (decide (1 ≤ c.length) && decide (32 ≤ votes.length))) &&
     match minVal votes with
     | some v => isValid (c.map Prod.snd) v
     | none => false
@@ -3021,11 +3021,13 @@ def Fast.certifiesFor (nid : ℕ) (S : List ℕ) (v : ConsensusVal) (F : Fast) :
   let cert5 :=
     decide (participants.length = 7) && decide (fullStateSize = 3) &&
       decide (cS.length = 5) && decide (4 ≤ V.length) && !rNonEkr.isEmpty &&
-      ((inNats nid V && inNats nid rk && rk.all (fun j => decide (nid < j) || inNats j V)) ||
+      ((inNats nid V && inNats nid rk &&
+          rk.all (fun j => decide (nid < j) || inNats j V || inNats j rNonEkr)) ||
         ((inNats nid V || inNats nid rNonEkr) && (rk.take 3).all (fun j => inNats j V)) ||
         rNonEkr.any (fun r =>
           inNats r rk && (inNats nid V || decide (nid = r)) &&
-            rk.all (fun j => decide (j = r) || inNats j V)))
+            rk.all (fun j => decide (j = r) || inNats j V)) ||
+        (decide (6 ≤ V.length + rNonEkr.length) && inNats nid V && inNats nid rk))
   (certStd || cert5) &&
     L.all (fun a => isValid a.2 v &&
       L.all (fun b => decide (a.1 = b.1) || isVoteFor v (minVal (common a.2 b.2))) &&
