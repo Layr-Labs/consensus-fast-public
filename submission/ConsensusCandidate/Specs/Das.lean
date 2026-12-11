@@ -2096,16 +2096,20 @@ any sender, or `[]` from an `isZeroVoteOwn` sender). -/
 def isVoteOwn (src : ℕ) (p : ByteString) : Bool :=
   (p == encodeVoteOwn) || (isZeroVoteOwn src && p.isEmpty)
 
-/-- Compact commit acknowledgment payload: un-escaped 1-byte `[80]` (`72 B` wire) for participant `1`
-(`encodeVotePreNom`), `isZeroVoteOwn` (`4`), and `isZeroStubRow` (`5, 6`), and `[]` (`71 B` wire)
-for all other senders (keeping `0, 2, 3` critical-path `row_ack` at `71 B`). -/
+/-- Participants whose 0-byte `[]` payload is reserved for `encodeVotePreNom` (none when
+pre-nomination is disabled, freeing participant `1` for 0-byte `row_ack`). -/
+def isZeroPreNom (_ : ℕ) : Bool := false
+
+/-- Compact commit acknowledgment payload: un-escaped 1-byte `[80]` (`72 B` wire) for `isZeroPreNom`,
+`isZeroVoteOwn` (`4`), and `isZeroStubRow` (`5, 6`), and `[]` (`71 B` wire) for all other senders
+(keeping `0, 1, 2, 3` critical-path `row_ack` at `71 B`). -/
 def encodeRowAckFor (nid : ℕ) : ByteString :=
-  if nid = 1 || isZeroVoteOwn nid || isZeroStubRow nid then [80] else []
+  if isZeroPreNom nid || isZeroVoteOwn nid || isZeroStubRow nid then [80] else []
 
 /-- Whether payload `p` from sender `src` is a compact row-ack (`[80]` from any sender, or `[]`
-from any sender other than participant `1`, `isZeroVoteOwn`, and `isZeroStubRow` senders). -/
+from any sender other than `isZeroPreNom`, `isZeroVoteOwn`, and `isZeroStubRow` senders). -/
 def isRowAck (src : ℕ) (p : ByteString) : Bool :=
-  (p == [80]) || (decide (src ≠ 1) && !isZeroVoteOwn src && !isZeroStubRow src && p.isEmpty)
+  (p == [80]) || (!isZeroPreNom src && !isZeroVoteOwn src && !isZeroStubRow src && p.isEmpty)
 
 /-- The 0-byte (`71 B` wire) positive vote payload sent by participant `1` when its vote equals its
 earlier pre-nominated value. -/
@@ -2390,7 +2394,7 @@ def Fast.recvHints (n src : ℕ) (p : ByteString) (F : Fast) : Fast :=
 def Fast.recv (n src : ℕ) (p : ByteString) (F : Fast) : Fast :=
   match p with
   | [] =>
-    if src = 1 then F.recvVotePreNom src
+    if isZeroPreNom src then F.recvVotePreNom src
     else if isZeroVoteOwn src then F.recvVoteOwn src
     else if isZeroStubRow src then { F.recvVote src none with grp := F.grp.recvEkrStub src }
     else { F with grp := F.grp.recvRowAck src }
@@ -2903,7 +2907,7 @@ def Fast.castVote (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
       match minVal (c.map Prod.snd) with
       | some v =>
         let preNomMatch :=
-          decide (nid = 1) && !F.rowResent && decide (F.voteTicks = 0) &&
+          isZeroPreNom nid && !F.rowResent && decide (F.voteTicks = 0) &&
             match F.preNomOut with
             | some u => bytesEqual (ConsensusValSerial.encode u) (ConsensusValSerial.encode v)
             | none => false
@@ -3021,17 +3025,30 @@ def Fast.certifies (S : List ℕ) (v : ConsensusVal) (F : Fast) : Bool :=
       P.all (fun p => isVoteFor v (minVal (commonPref a.2 p.2)))) &&
     P.all (fun p => matchesPrefix p.2 v)
 
-/-- Whether `nid` is a participating member of a certifying quorum for `(S, v)`: either `nid ∈ S`
-and every member of `S` reported, or `nid ∈ rowKeep S` and `rowKeep S` together with all positive
-voters for `v` form a certifying quorum. -/
+/-- Whether `nid` is a participating member of a certifying quorum for `(S, v)`: either standard
+row-quorum certification (`nid ∈ S` with all of `S` reporting, or `nid ∈ rowKeep S` with `rowKeep S`
+all reporting and `V ∪ rowKeep S` a quorum), or 5-of-7 voter-dominant certification (`cert5`:
+`|V| ≥ 4` positive voters plus a non-EKR row sender `r ∈ S \ V` with `rowKeep` prefix guard). -/
 def Fast.certifiesFor (nid : ℕ) (S : List ℕ) (v : ConsensusVal) (F : Fast) : Bool :=
   let V := F.voters (isVoteFor v)
   let R := F.rowSenders S
+  let rk := rowKeep S
   let L := F.lists S
   let P := F.prefLists S
-  ((inNats nid S && S.all fun j => inNats j V || inNats j R) ||
-      (inNats nid (rowKeep S) && (rowKeep S).all (fun j => inNats j V || inNats j R) &&
-        isQuorumB (V ++ rowKeep S))) &&
+  let cS := canonNodes S
+  let rNonEkr := participants.filter fun j =>
+    inNats j cS && !inNats j V && !isEkrStub j S &&
+      F.grp.rowMsgs.any (fun m => decide (m.1 = j) && decide (m.2.1 = S))
+  let certStd :=
+    (inNats nid S && S.all fun j => inNats j V || inNats j R) ||
+      (inNats nid rk && rk.all (fun j => inNats j V || inNats j R) &&
+        isQuorumB (V ++ rk))
+  let cert5 :=
+    decide (participants.length = 7) && decide (fullStateSize = 3) &&
+      decide (cS.length = 5) && decide (4 ≤ V.length) && !rNonEkr.isEmpty &&
+      ((inNats nid V && inNats nid rk && rk.all (fun j => decide (nid < j) || inNats j V)) ||
+        ((inNats nid V || inNats nid rNonEkr) && (rk.take 3).all (fun j => inNats j V)))
+  (certStd || cert5) &&
     L.all (fun a => isValid a.2 v &&
       L.all (fun b => decide (a.1 = b.1) || isVoteFor v (minVal (common a.2 b.2))) &&
       P.all (fun p => isVoteFor v (minVal (commonPref a.2 p.2)))) &&
@@ -3060,7 +3077,7 @@ def Fast.commit (nid : ℕ) (F : Fast) : Option Ballot :=
   | some v => some (F.voters (isVoteFor v), v)
   | none =>
     ((F.grp.rowMsgs.map fun m => m.2.1) ++ F.grp.ekrStubMsgs.flatMap ekrCands).findSome? fun S =>
-      if isQuorumB S && inNats nid S then
+      if isQuorumB S then
         (((F.targets S).toList ++ F.voteMsgs.filterMap Prod.snd).find?
           fun v => F.certifiesFor nid S v).map fun v => (S, v)
       else none
@@ -3361,9 +3378,9 @@ def hintCands (proposal : Option ConsensusVal) (l : List ConsensusVal) : List Co
     l.filter fun w => !lexLt e (ConsensusValSerial.encode w)
 
 /-- Maximum rank among currently validated votes for early-candidate hint inclusion:
-`12` for non-`rowFull` 2-chunk senders `{4, 6}` and `18` for 3-chunk senders `{0, 1, 2, 3, 5}`. -/
+`10` for non-`rowFull` 2-chunk senders `{4, 6}` and `14` for 3-chunk senders `{0, 1, 2, 3, 5}`. -/
 def hintRankCap (nid : ℕ) : ℕ :=
-  if nid = 4 || nid = 6 then 12 else 18
+  if nid = 4 || nid = 6 then 10 else 14
 
 /-- Rank-filtered early candidates from `l` that are `≤ proposal` and among the `hintRankCap nid`
 smallest values in `votes`. -/
@@ -3376,7 +3393,7 @@ def hintCandsFiltered (nid : ℕ) (proposal : Option ConsensusVal) (votes : List
 
 /-- Staggered 17-chunk early-candidate thresholds `(c1, c2, c3, c4)` for `n = 7` (with exact
 downlink-safe `c1 = [9, 10, 10, 11, 10, 11, 12]`, 2-chunk `{4, 6}` ending at `22`, and 3-chunk
-`{0, 1, 2, 3, 5}` ending at `25..27`), falling back to `[n, 2n, 3n, 4n]` for other sizes. -/
+`{0, 1, 2, 3, 5}` ending at `26..28`), falling back to `[n, 2n, 3n, 4n]` for other sizes. -/
 def hintC1 (nid n : ℕ) : ℕ :=
   if n = 7 then
     if nid = 0 then 9
@@ -3390,10 +3407,10 @@ def hintC2 (nid n : ℕ) : ℕ :=
   else 2 * n
 def hintC3 (nid n : ℕ) : ℕ :=
   if n = 7 then
-    if nid = 0 || nid = 2 then 27
-    else if nid = 3 then 26
+    if nid = 0 || nid = 2 then 28
+    else if nid = 3 then 27
     else if nid = 4 || nid = 6 then 22
-    else 25
+    else 26
   else 3 * n
 def hintC4 (nid n : ℕ) : ℕ :=
   if n = 7 then hintC3 nid n
