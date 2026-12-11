@@ -3373,7 +3373,7 @@ def hintCandsFiltered (nid : ℕ) (proposal : Option ConsensusVal) (votes : List
 
 /-- Staggered 17-chunk early-candidate thresholds `(c1, c2, c3, c4)` for `n = 7` (with exact
 downlink-safe `c1 = [9, 10, 10, 11, 10, 11, 12]`, 2-chunk `{4, 6}` ending at `22`, and 3-chunk
-`{0, 1, 2, 3, 5}` ending at `26..28`), falling back to `[n, 2n, 3n, 4n]` for other sizes. -/
+`{0, 1, 2, 3, 5}` ending at `28`), falling back to `[n, 2n, 3n, 4n]` for other sizes. -/
 def hintC1 (nid n : ℕ) : ℕ :=
   if n = 7 then
     if nid = 0 then 9
@@ -3387,10 +3387,7 @@ def hintC2 (nid n : ℕ) : ℕ :=
   else 2 * n
 def hintC3 (nid n : ℕ) : ℕ :=
   if n = 7 then
-    if nid = 0 || nid = 2 then 28
-    else if nid = 3 then 27
-    else if nid = 4 || nid = 6 then 22
-    else 26
+    if nid = 4 || nid = 6 then 22 else 28
   else 3 * n
 def hintC4 (nid n : ℕ) : ℕ :=
   if n = 7 then hintC3 nid n
