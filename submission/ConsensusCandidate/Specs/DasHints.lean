@@ -1969,4 +1969,51 @@ theorem Fast.preNomStep_spec (nid : ℕ) (votes : List ConsensusVal) (F : Fast) 
   · exact .inl ⟨rfl, rfl⟩
   · exact .inl ⟨rfl, rfl⟩
 
+variable [ConsensusValSerial] in
+omit [ConsensusParticipant] [ConsensusCommittee] in
+theorem Fast.recvHints_inPrefMsgs (n src : ℕ) (p : ByteString) (F : Fast) :
+    (F.recvHints n src p).inPrefMsgs = F.inPrefMsgs := by
+  have hrv : ∀ s o (G : Fast), (G.recvVote s o).inPrefMsgs = G.inPrefMsgs := fun s o G => by
+    unfold Fast.recvVote; split_ifs <;> rfl
+  have hrhr : ∀ s (G : Fast), (G.resolveHintRow s).inPrefMsgs = G.inPrefMsgs := fun s G => by
+    unfold Fast.resolveHintRow
+    cases G.hintRowMsgs.find? fun m => decide (m.1 = s) with
+    | none => rfl
+    | some m =>
+      dsimp only
+      split <;> rfl
+  have hah : ∀ s L (G : Fast), (G.addHint s L).inPrefMsgs = G.inPrefMsgs := fun _ _ _ => rfl
+  have hahf : ∀ s L (G : Fast), (G.addHintFinal s L).inPrefMsgs = G.inPrefMsgs := fun s L G => by
+    unfold Fast.addHintFinal; split_ifs <;> rfl
+  have hnhr : ∀ s b (G : Fast), (G.noteHintRow s b).inPrefMsgs = G.inPrefMsgs := fun s b G => by
+    unfold Fast.noteHintRow; split_ifs <;> rfl
+  have hrh : ∀ s isF off vals (G : Fast), (G.recvHint s isF off vals).inPrefMsgs = G.inPrefMsgs :=
+    fun s isF off vals G => by
+      unfold Fast.recvHint; dsimp only
+      have hF0 : (if off = 0 then
+          if inNats s G.hint0Recv then G else { G with hint0Recv := G.hint0Recv ++ [s] }
+        else
+          if inNats s G.hint1Recv then G else { G with hint1Recv := G.hint1Recv ++ [s] }).inPrefMsgs =
+          G.inPrefMsgs := by split_ifs <;> rfl
+      split
+      · rw [hrhr]
+        cases isF
+        · simp only [Bool.false_eq_true, ite_false, hah, hF0]
+        · simp only [ite_true, hahf, hah, hF0]
+      · exact hF0
+  have hpn : ∀ s v (G : Fast), (G.recvPreNom s v).inPrefMsgs = G.inPrefMsgs := fun s v G => by
+    unfold Fast.recvPreNom; split_ifs <;> rfl
+  unfold Fast.recvHints
+  split
+  · exact hrh _ _ _ _ _
+  · split
+    · unfold Fast.recvHintRow; rw [hrhr, hnhr, hrv]
+    · split
+      · unfold Fast.recvHintVote; split <;> [exact hrv _ _ _; rfl]
+      · split
+        · exact hpn _ _ _
+        · split
+          · unfold Fast.recvPreNomHint; split <;> [exact hpn _ _ _; rfl]
+          · rfl
+
 end Das

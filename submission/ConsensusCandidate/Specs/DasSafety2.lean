@@ -569,7 +569,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
         exact ⟨v, (M _).1 _ h1, h2⟩
       · rw [hh] at hb; cases hb
       · rw [hq] at he; simp [encodeActivated] at he
-      · rw [hq] at he; exact absurd he.symm (encodeInput_ne_253_ne (by decide))
+      · rw [hq] at he; exact absurd he.symm (encodeInputMsg_ne_253_ne (by decide))
       · rw [hq] at he; simp [encodePing] at he
       · rw [hq] at he; exact absurd he.symm (encodeVote_ne_253 (by decide) (by decide))
       · rw [hq] at he; exact absurd he.symm encodeVoteOwnFor_ne_253
@@ -621,7 +621,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
       · exact (M _).2.1 _ (ih.blankSent msg hm hh hq)
       · rw [hh] at hb; cases hb
       · rw [hq] at he; simp [encodeActivated] at he
-      · rw [hq] at he; exact absurd he.symm (encodeInput_ne_253_ne (by decide))
+      · rw [hq] at he; exact absurd he.symm (encodeInputMsg_ne_253_ne (by decide))
       · rw [hq] at he; simp [encodePing] at he
       · rw [hq] at he; exact absurd he.symm (encodeVote_ne_253 (by decide) (by decide))
       · rw [hq] at he; exact absurd he.symm encodeVoteOwnFor_ne_253
@@ -653,7 +653,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
         exact ⟨v, (M _).2.1 _ h1, h2⟩
       · rw [hh] at hb; cases hb
       · rw [hq] at he; simp [encodeActivated] at he
-      · rw [hq] at he; exact absurd he.symm (encodeInput_ne_253_ne (by decide))
+      · rw [hq] at he; exact absurd he.symm (encodeInputMsg_ne_253_ne (by decide))
       · rw [hq] at he; simp [encodePing] at he
       · rw [hq] at he; exact absurd he.symm (encodeVote_ne_253 (by decide) (by decide))
       · rw [hq] at he; exact absurd he.symm encodeVoteOwnFor_ne_253
@@ -876,30 +876,35 @@ theorem das_rowKeep_props (f : ℕ) [StandardConfig f] {S : List ℕ} (hq : IsQu
     rw [quorum_len f hq1] at this
     exact this
   have hrlen : (rowKeep S).length = min (canonNodes S).length (f + 2) := by
+    have hlen_ne : ∀ (x : ℕ) (l : List ℕ), l.Nodup → x ∈ l →
+        (l.filter fun j => decide (j ≠ x)).length + 1 = l.length := by
+      intro x l; induction l with
+      | nil => intro _ hm; cases hm
+      | cons a t ih =>
+        intro hnd hm
+        obtain ⟨ha, hndt⟩ := List.nodup_cons.1 hnd
+        by_cases hx : a = x
+        · subst hx
+          simp only [List.filter_cons, ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true,
+            ↓reduceIte, List.length_cons, Nat.add_right_cancel_iff]
+          exact congrArg List.length (List.filter_eq_self.2 fun y hy => decide_eq_true (fun h => ha (h ▸ hy)))
+        · have hmt : x ∈ t := (List.mem_cons.1 hm).resolve_left (Ne.symm hx)
+          have := ih hndt hmt
+          simp [hx]
+          omega
     unfold rowKeep
     dsimp only
     rw [das_fullRowSize_eq f]
-    split_ifs with hc hf5
+    split_ifs with hc hf5 hf4
     · simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, inNats_iff] at hc hf5
       have h5in : 5 ∈ canonNodes S := hf5.1.2
       have hnodupC : (canonNodes S).Nodup := List.nodup_range.sublist hsubC
-      have hlen_ne : ∀ (l : List ℕ), l.Nodup → 5 ∈ l →
-          (l.filter fun j => decide (j ≠ 5)).length + 1 = l.length := by
-        intro l; induction l with
-        | nil => intro _ hm; cases hm
-        | cons a t ih =>
-          intro hnd hm
-          obtain ⟨ha, hndt⟩ := List.nodup_cons.1 hnd
-          by_cases h5 : a = 5
-          · subst h5
-            simp only [List.filter_cons, ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true,
-              ↓reduceIte, List.length_cons, Nat.add_right_cancel_iff]
-            exact congrArg List.length (List.filter_eq_self.2 fun x hx => decide_eq_true (fun h => ha (h ▸ hx)))
-          · have hmt : 5 ∈ t := (List.mem_cons.1 hm).resolve_left (Ne.symm h5)
-            have := ih hndt hmt
-            simp [h5]
-            omega
-      have := hlen_ne (canonNodes S) hnodupC h5in
+      have := hlen_ne 5 (canonNodes S) hnodupC h5in
+      omega
+    · simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, inNats_iff] at hc hf4
+      have h4in : 4 ∈ canonNodes S := hf4.1.2
+      have hnodupC : (canonNodes S).Nodup := List.nodup_range.sublist hsubC
+      have := hlen_ne 4 (canonNodes S) hnodupC h4in
       omega
     · rw [List.length_dropLast]
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
@@ -1103,9 +1108,9 @@ theorem das_ekrStub_overlap (f : ℕ) [StandardConfig f] {j : ℕ} {S S' : List 
     · rw [List.length_take]; omega
   unfold isEkrStub at hS hS'
   dsimp only at hS hS'
-  split_ifs at hS with h1 h5 h4
+  split_ifs at hS with h1 h5 h4 h3
   · rw [decide_eq_true_eq] at hS; subst hS
-    split_ifs at hS' with h1' h5' h4'
+    split_ifs at hS' with h1' h5' h4' h3'
     simp only [Bool.and_eq_true, decide_eq_true_eq, inNats_iff] at h1 h1'
     have hnp1 : 5 ∉ canonNodes S := fun hm => by
       have := (inNats_iff 5 (canonNodes S)).2 hm; rw [this] at h5; cases h5
@@ -1113,13 +1118,21 @@ theorem das_ekrStub_overlap (f : ℕ) [StandardConfig f] {j : ℕ} {S S' : List 
       have := (inNats_iff 5 (canonNodes S')).2 hm; rw [this] at h5'; cases h5'
     exact key 5 (by decide) h1.1.1.1 h1.1.2 h1'.1.2 hnp1 hnp2
   · rw [decide_eq_true_eq] at hS; subst hS
-    split_ifs at hS' with h1' h5' h4'
+    split_ifs at hS' with h1' h5' h4' h3'
     simp only [Bool.and_eq_true, decide_eq_true_eq, inNats_iff] at h1 h1'
     have hnp1 : 4 ∉ canonNodes S := fun hm => by
       have := (inNats_iff 4 (canonNodes S)).2 hm; rw [this] at h4; cases h4
     have hnp2 : 4 ∉ canonNodes S' := fun hm => by
       have := (inNats_iff 4 (canonNodes S')).2 hm; rw [this] at h4'; cases h4'
     exact key 4 (by decide) h1.1.1.1 h1.1.2 h1'.1.2 hnp1 hnp2
+  · rw [decide_eq_true_eq] at hS; subst hS
+    split_ifs at hS' with h1' h5' h4' h3'
+    simp only [Bool.and_eq_true, decide_eq_true_eq, inNats_iff] at h1 h1'
+    have hnp1 : 3 ∉ canonNodes S := fun hm => by
+      have := (inNats_iff 3 (canonNodes S)).2 hm; rw [this] at h3; cases h3
+    have hnp2 : 3 ∉ canonNodes S' := fun hm => by
+      have := (inNats_iff 3 (canonNodes S')).2 hm; rw [this] at h3'; cases h3'
+    exact key 3 (by decide) h1.1.1.1 h1.1.2 h1'.1.2 hnp1 hnp2
 
 /-- If a snapshot `R ⊆ rowMsgs` and `E ⊆ ekrStubMsgs` together with `voteMsgs` at node `m`
 certifies `b`, then `b` is certified in the global state. -/
