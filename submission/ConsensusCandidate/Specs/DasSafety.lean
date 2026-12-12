@@ -5089,7 +5089,19 @@ theorem _root_.Das.Fast.fix_commit {nid : ℕ} {tro : Bool} {F : Fast} {b : Ball
   · exact .inl h
   · split at h
     · next c hc =>
-      split_ifs at h <;> (cases h; exact .inr hc)
+      cases hcond : (!tro && !F.grp.stateSent) with
+      | true =>
+        simp only [hcond, ↓reduceIte] at h
+        cases hdef : F.deferVoteCommit c.2 with
+        | true =>
+          simp only [hdef, ↓reduceIte] at h
+          exact .inl h
+        | false =>
+          simp only [hdef, Bool.false_eq_true, ↓reduceIte] at h
+          cases h; exact .inr hc
+      | false =>
+        simp only [hcond, Bool.false_eq_true, ↓reduceIte] at h
+        cases h; exact .inr hc
     · split_ifs at h
       · cases h
       · exact .inl h
@@ -5113,7 +5125,8 @@ theorem _root_.Das.Fast.fix_stateSent_mono {nid : ℕ} {tro : Bool} {F : Fast}
   · exact h
   · split
     · next b _ =>
-      split_ifs with hc
+      split_ifs with hc hd
+      · exact h
       · simp [h] at hc
       · rfl
     · split_ifs <;> simp [h]
@@ -5155,20 +5168,26 @@ theorem _root_.Das.Fast.mem_fix {nid : ℕ} {tro : Bool} {F : Fast} {p : ByteStr
       cases hcond : (!tro && !F.grp.stateSent) with
       | true =>
         simp only [hcond, ↓reduceIte] at h ⊢
-        right
-        refine ⟨b, rfl, ?_⟩
-        rw [List.mem_singleton.1 h]
-        cases hr : F.grp.row with
-        | none =>
-          dsimp only
-          split_ifs with hv
-          · exact .inr ⟨.inr (hasVotedFor_iff.1 hv), rfl⟩
-          · exact .inl rfl
-        | some r =>
-          dsimp only
-          split_ifs with heq
-          · exact .inr ⟨.inl ⟨r, rfl, of_decide_eq_true heq⟩, rfl⟩
-          · exact .inl rfl
+        cases hdef : F.deferVoteCommit b.2 with
+        | true =>
+          simp only [hdef, ↓reduceIte] at h
+          simp at h
+        | false =>
+          simp only [hdef, Bool.false_eq_true, ↓reduceIte] at h ⊢
+          right
+          refine ⟨b, rfl, ?_⟩
+          rw [List.mem_singleton.1 h]
+          cases hr : F.grp.row with
+          | none =>
+            dsimp only
+            split_ifs with hv
+            · exact .inr ⟨.inr (hasVotedFor_iff.1 hv), rfl⟩
+            · exact .inl rfl
+          | some r =>
+            dsimp only
+            split_ifs with heq
+            · exact .inr ⟨.inl ⟨r, rfl, of_decide_eq_true heq⟩, rfl⟩
+            · exact .inl rfl
       | false =>
         rw [if_neg (by simp [hcond])] at h ⊢
         exact .inl ⟨some b, rfl, rfl, List.mem_singleton.1 h⟩
@@ -5199,9 +5218,18 @@ theorem _root_.Das.Fast.fix_new {nid : ℕ} {tro : Bool} {F : Fast} {o : Option 
     cases hc : F.commit nid with
     | some b =>
       simp only [hc] at h hs ⊢
-      split_ifs at h hs ⊢ with hcond
-      cases h
-      exact .inr (List.mem_singleton_self _)
+      cases hcond : (!tro && !F.grp.stateSent) with
+      | true =>
+        simp only [hcond, ↓reduceIte] at h hs ⊢
+        cases hdef : F.deferVoteCommit b.2 with
+        | true =>
+          simp [hdef, hg] at h
+        | false =>
+          simp [hdef] at hs
+      | false =>
+        simp only [hcond, Bool.false_eq_true, ↓reduceIte] at h hs ⊢
+        cases h
+        exact .inr (List.mem_singleton_self _)
     | none =>
       simp only [hc] at h hs ⊢
       split_ifs at h hs ⊢ with htro
@@ -11402,7 +11430,7 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
           cases hc : ((impl f).node st n).fast.commit n with
           | some b =>
             simp only [hc] at h ⊢
-            split_ifs at h <;> cases h
+            split_ifs at h <;> simp [hg] at h
           | none =>
             simp only [hc] at h ⊢
             split_ifs at h ⊢

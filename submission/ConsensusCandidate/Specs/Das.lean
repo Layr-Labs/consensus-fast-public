@@ -3212,9 +3212,20 @@ def hasVotedFor (v : ConsensusVal) : Option (Option ConsensusVal) → Bool
   | some (some w) => bytesEqual (ConsensusValSerial.encode w) (ConsensusValSerial.encode v)
   | _ => false
 
+/-- Whether a Vote-Quorum fast-path commit (`tro = false`) should be deferred so that a self-delivered
+`row_ack` does not preempt the remaining positive votes of an in-flight unanimous decision: active
+when fallback/equivocating input senders (`wt2Senders` or `dupInSenders`) were observed, no row has
+arrived, every recorded vote matches `v`, and fewer than `n` votes have been received. -/
+def Fast.deferVoteCommit (v : ConsensusVal) (F : Fast) : Bool :=
+  (!F.wt2Senders.isEmpty || !F.dupInSenders.isEmpty) &&
+    F.grp.rowMsgs.isEmpty && F.grp.ekrStubMsgs.isEmpty &&
+    decide (F.voteMsgs.length < participants.length) &&
+    F.voteMsgs.all (fun m => isVoteFor v m.2)
+
 /-- Fix the state of the node: its commit, if it can make one (sending a 0-byte ack on the fast path
 for every committed member with a matching Hop-2 row or positive vote, or a compact 1-byte ack
-otherwise, deferring full `encodeState` until TRO fallback). -/
+otherwise, deferring full `encodeState` until TRO fallback, and deferring vote-quorum `row_ack`
+when `Fast.deferVoteCommit` holds). -/
 def Fast.fix (nid : ℕ) (tro : Bool) (F : Fast) : Fast × List ByteString :=
   match F.grp.state with
   | some (some b) =>
@@ -3226,12 +3237,14 @@ def Fast.fix (nid : ℕ) (tro : Bool) (F : Fast) : Fast × List ByteString :=
     match F.commit nid with
     | some b =>
       if !tro && !F.grp.stateSent then
-        let rowAck := encodeRowAckFor nid
-        let msg :=
-          match F.grp.row with
-          | some r => if decide (r.1 = b.1) then rowAck else encodeAck b.1
-          | none => if hasVotedFor b.2 F.vote then rowAck else encodeAck b.1
-        ({ F with grp := { F.grp with state := some (some b), stateSent := false } }, [msg])
+        if F.deferVoteCommit b.2 then (F, [])
+        else
+          let rowAck := encodeRowAckFor nid
+          let msg :=
+            match F.grp.row with
+            | some r => if decide (r.1 = b.1) then rowAck else encodeAck b.1
+            | none => if hasVotedFor b.2 F.vote then rowAck else encodeAck b.1
+          ({ F with grp := { F.grp with state := some (some b), stateSent := false } }, [msg])
       else
         ({ F with grp := { F.grp with state := some (some b), stateSent := true } }, [encodeState (some b)])
     | none =>
@@ -3480,7 +3493,7 @@ theorem Node.advertisement_of_ownReference {s : Node} {v : ConsensusVal}
 candidate chunks (which provide both self-delivery gates without Ping overhead). -/
 def Fast.sendPing (votes : List ConsensusVal) (F : Fast) : Fast × List ByteString :=
   if !F.pingSent && F.vote.isNone && decide (F.hintCount < 2) &&
-      (decide (3 * participants.length + 2 ≤ votes.length) ||
+      (decide (4 * participants.length ≤ votes.length) ||
         decide (2 ≤ (F.validInputs votes).length) || F.ready votes) then
     ({ F with pingSent := true }, [encodePing])
   else (F, [])
