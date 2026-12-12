@@ -1774,9 +1774,21 @@ drawn from unconditioned bytes `2..3` (`drop 2 |>.take 2`) saves 1 byte per late
 avoiding 64-byte vote overlap via the `length ≠ 62` fallback guard. -/
 def prefWidth : ℕ := 2
 
-/-- Compact unconditioned 2-byte prefix of a consensus value (bytes `2..3` of its encoding). -/
+/-- Polynomial 16-bit hash over trailing value bytes so compact 2-byte prefixes remain uniformly
+distributed across `65536` buckets independent of leading lexicographic rank (`valHead16`). -/
+def foldHash16 : ℕ → ByteString → ℕ
+  | h, [] => h % 65536
+  | h, b :: bs => foldHash16 ((h * 257 + b.toNat + 1) % 65536) bs
+
+/-- Compact `prefWidth`-byte digest of a consensus value (rank-independent 16-bit tail hash when
+`prefWidth = 2` and `2 ≤ (encode v).length`, falling back to leading bytes otherwise). -/
 def valPrefix (v : ConsensusVal) : ByteString :=
-  ((ConsensusValSerial.encode v).drop 2).take prefWidth
+  let e := ConsensusValSerial.encode v
+  if prefWidth == 2 && decide (2 ≤ e.length) then
+    let h := foldHash16 0 (e.drop 2)
+    [(h / 256).toUInt8, (h % 256).toUInt8]
+  else
+    e.take prefWidth
 
 /-- Split a byte string into `k` fixed-width chunks of `w` bytes. -/
 def splitFixed (w : ℕ) : ℕ → ByteString → List ByteString
@@ -2123,9 +2135,10 @@ def hintIndex (v : ConsensusVal) : List ConsensusVal → Option ℕ
 /-- The 0-byte payload acknowledging a commit for the sender's Hop-2 row quorum or voted value. -/
 def encodeRowAck : ByteString := []
 
-/-- Participants whose 0-byte `[]` payload is reserved for own-proposal positive votes (none,
-freeing all 7 participants for 0-byte `71 B`-wire `row_ack`). -/
-def isZeroVoteOwn (_ : ℕ) : Bool := false
+/-- Participants whose 0-byte `[]` payload is reserved for own-proposal positive votes (`nid ≥ 4`,
+accelerating Hop-2 own-proposal votes for Cluster-H proposers while keeping 0-byte `71 B`-wire
+`row_ack` on `{0, 1, 2, 3}`, at least two of whom are honest in every `f = 2` fault pair). -/
+def isZeroVoteOwn (nid : ℕ) : Bool := decide (4 ≤ nid)
 
 /-- Participants whose 0-byte `[]` payload is reserved for EKR stub rows (none, enabling `cert5`
 across all 21 quorums and freeing all 7 participants for 0-byte `71 B`-wire `row_ack`). -/
@@ -2571,10 +2584,13 @@ quorums containing the last participant. -/
 def isLateHintNode (nid n : ℕ) : Bool :=
   decide (nid ≤ n / 2) || decide (n ≤ nid + 2)
 
-/-- Late-hint final-chunk threshold `c3` for node `nid` in an `n`-node committee. -/
+/-- Late-hint final-chunk threshold `c3` for node `nid` in an `n`-node committee: sets 3-chunk
+senders `{0, 1, 2, 3, 5}` to `28`, `4` (`c1 = 10`) to `22`, and `6` (`c1 = 12`) to `23`. -/
 def hintC3 (nid n : ℕ) : ℕ :=
   if n = 7 then
-    if nid = 4 || nid = 6 then 22 else 28
+    if nid = 4 then 22
+    else if nid = 6 then 23
+    else 28
   else 3 * n
 
 /-- Select the member of a non-empty list with minimum `hintC3 j n`, breaking ties by highest ID
@@ -3126,10 +3142,10 @@ def Fast.certifies (S : List ℕ) (v : ConsensusVal) (F : Fast) : Bool :=
       P.all (fun p => isVoteFor v (minVal (commonPref a.2 p.2)))) &&
     P.all (fun p => matchesPrefix p.2 v)
 
-/-- Whether `nid` is a participating member of a certifying quorum for `(S, v)`: either standard
-row-quorum certification (`nid ∈ S` with all of `S` reporting, or `nid ∈ rowKeep S` with `rowKeep S`
-all reporting and `V ∪ rowKeep S` a quorum), or 5-of-7 voter-dominant certification (`cert5`:
-`|V| ≥ 4` positive voters plus a non-EKR row sender `r ∈ S \ V` with `rowKeep` prefix guard). -/
+/-- Whether `nid` can certify `(S, v)`: either standard row-quorum certification (`S` all reporting
+or `rowKeep S` all reporting with `V ∪ rowKeep S` a quorum, once `nid` itself has voted for `v` or
+cast a row), or 5-of-7 voter-dominant certification (`cert5`: `|V| ≥ 4` positive voters plus a
+non-EKR row sender `r ∈ S \ V` with `rowKeep` prefix/quorum guard). -/
 def Fast.certifiesFor (nid : ℕ) (S : List ℕ) (v : ConsensusVal) (F : Fast) : Bool :=
   let V := F.voters (isVoteFor v)
   let R := F.rowSenders S
@@ -3140,18 +3156,20 @@ def Fast.certifiesFor (nid : ℕ) (S : List ℕ) (v : ConsensusVal) (F : Fast) :
   let rNonEkr := participants.filter fun j =>
     inNats j cS && !inNats j V && !isEkrStub j S &&
       F.grp.rowMsgs.any (fun m => decide (m.1 = j) && decide (m.2.1 = S))
+  let selfAct := inNats nid V || inNats nid R || F.grp.row.isSome
   let certStd :=
-    (inNats nid S && S.all fun j => inNats j V || inNats j R) ||
-      (inNats nid rk && rk.all (fun j => inNats j V || inNats j R) &&
-        isQuorumB (V ++ rk))
+    selfAct &&
+      ((S.all fun j => inNats j V || inNats j R) ||
+        (rk.all (fun j => inNats j V || inNats j R) &&
+          isQuorumB (V ++ rk)))
   let cert5 :=
     decide (participants.length = 7) && decide (fullStateSize = 3) &&
       decide (cS.length = 5) && decide (4 ≤ V.length) && !rNonEkr.isEmpty &&
       ((inNats nid V && inNats nid rk &&
           rk.all (fun j => decide (nid < j) || inNats j V || inNats j rNonEkr)) ||
-        ((inNats nid V || inNats nid rNonEkr) && (rk.take 3).all (fun j => inNats j V)) ||
+        (selfAct && (rk.take 3).all (fun j => inNats j V)) ||
         rNonEkr.any (fun r =>
-          inNats r rk && (inNats nid V || decide (nid = r)) &&
+          inNats r rk && selfAct &&
             rk.all (fun j => decide (j = r) || inNats j V)) ||
         (decide (6 ≤ V.length + rNonEkr.length) && inNats nid V && inNats nid rk))
   (certStd || cert5) &&
@@ -3174,12 +3192,13 @@ def Fast.targets (S : List ℕ) (F : Fast) : Option ConsensusVal :=
       | [] => none
     | [] => none
 
-/-- The commit that the node `nid` can make: either a quorum of positive votes for `v` that includes
-`nid` (Vote-Quorum Commit), or a group `S` with a row received, a quorum with `nid`, whose reports
-certify `v` (Row-Quorum Commit). -/
+/-- The commit that the node `nid` can make: either a quorum of positive votes for `v` once `nid`
+has voted for `v` or cast a row (Vote-Quorum Commit), or a group `S` with a row received whose
+reports certify `v` for `nid` (Row-Quorum Commit). -/
 def Fast.commit (nid : ℕ) (F : Fast) : Option Ballot :=
   match (F.voteMsgs.filterMap Prod.snd).find? fun v =>
-      inNats nid (F.voters (isVoteFor v)) && isQuorumB (F.voters (isVoteFor v)) with
+      (inNats nid (F.voters (isVoteFor v)) || F.grp.row.isSome) &&
+        isQuorumB (F.voters (isVoteFor v)) with
   | some v => some (F.voters (isVoteFor v), v)
   | none =>
     ((F.grp.rowMsgs.map fun m => m.2.1) ++ F.grp.ekrStubMsgs.flatMap ekrCands).findSome? fun S =>
@@ -3222,18 +3241,24 @@ def Fast.fix (nid : ℕ) (tro : Bool) (F : Fast) : Fast × List ByteString :=
 
 /-- Whether member `j` has confirmed commit `b` with value: either via a full `stateMsgs` commit
 for `b.2`, or via a Hop-2 positive vote for `b.2` combined with a Hop-3 compact ack (0-byte
-`rowAckMsgs` or 1-byte `ackMsgs` for `b.1`). -/
+`rowAckMsgs` or any 1-byte `ackMsgs`). -/
 def Fast.confirms (b : Ballot) (j : ℕ) (F : Fast) : Bool :=
   inNats j (F.grp.states (isCommitVal b.2)) ||
     (inNats j (F.voters (isVoteFor b.2)) &&
-      (inNats j F.grp.rowAckMsgs || inNats j (F.grp.acks fun S => decide (S = b.1))))
+      (inNats j F.grp.rowAckMsgs || inNats j (F.grp.acks fun _ => true)))
 
-/-- Candidate ballots from acked quorums (voters and row senders combined), own commit state, full
-`stateMsgs` commits, `(Ack(S), Vote(some v))` pairs, or `(Ack(S), targets S)` using received Hop-2
-reports for `S`. -/
+/-- Candidate ballots from acked quorums (0-byte acks, 1-byte acks, and full commit states
+combined across quorums for voted, own-committed, or row-targeted values), own commit state,
+full `stateMsgs` commits, `(Ack(S), Vote(some v))` pairs, or `(Ack(S), targets S)`. -/
 def Fast.ballotCands (F : Fast) : List Ballot :=
-  (F.voteMsgs.filterMap Prod.snd).map (fun v =>
-    (participants.filter (fun j => inNats j F.grp.rowAckMsgs || inNats j (F.grp.states (isCommitVal v))), v)) ++
+  let candVals :=
+    F.voteMsgs.filterMap Prod.snd ++
+      (match F.grp.state with | some (some b) => [b.2] | _ => []) ++
+      F.grp.rowMsgs.filterMap (fun m => F.targets m.2.1)
+  candVals.map (fun v =>
+    (participants.filter (fun j =>
+      inNats j F.grp.rowAckMsgs || inNats j (F.grp.acks fun _ => true) ||
+        inNats j (F.grp.states (isCommitVal v))), v)) ++
   (match F.grp.state with | some (some b) => [b] | _ => []) ++
   F.grp.stateMsgs.filterMap Prod.snd ++
     F.grp.ackMsgs.filterMap (fun m =>
@@ -3242,17 +3267,20 @@ def Fast.ballotCands (F : Fast) : List Ballot :=
     F.grp.ackMsgs.filterMap fun m =>
       (F.targets m.2).map fun v => (m.2, v)
 
-/-- The commit made by all members of a quorum: either Hop-2 reports certify `(b.1, b.2)`, or
-`stateFull b.1` or any weak quorum sent value-bearing confirmations for `b.2`, and every member of
-`b.1` sent a full state for `b.2`, a compact ack for `b.1`, or a 0-byte `RowAck`. -/
+/-- The commit made by all members of a quorum: either Hop-2 reports on `b.1` or any reported
+quorum `S` certify `b.2`, or `stateFull b.1` or any weak quorum sent value-bearing confirmations
+for `b.2`, and every member of `b.1` sent a full state for `b.2`, a compact ack, or a 0-byte
+`RowAck`. -/
 def Fast.grpDecided (F : Fast) : Option Ballot :=
   F.ballotCands.find? fun b =>
     isQuorumB b.1 &&
-    (F.certifies b.1 b.2 || (stateFull b.1).all (fun j => F.confirms b j) ||
+    ((F.certifies b.1 b.2 ||
+        (F.grp.rowMsgs.map fun m => m.2.1).any (fun S => isQuorumB S && F.certifies S b.2)) ||
+      (stateFull b.1).all (fun j => F.confirms b j) ||
       isWeakQuorumB (participants.filter fun j => F.confirms b j)) &&
     b.1.all fun j =>
       inNats j (F.grp.states (isCommitVal b.2)) ||
-      inNats j (F.grp.acks fun S => decide (S = b.1)) ||
+      inNats j (F.grp.acks fun _ => true) ||
       inNats j F.grp.rowAckMsgs
 
 /-- The participants that have voted for `v` or cast a row. -/
@@ -3457,12 +3485,10 @@ theorem Node.advertisement_of_ownReference {s : Node} {v : ConsensusVal}
   obtain ⟨hp, ho⟩ := Node.ownReference_spec.1 h
   simp [Node.advertisement, hp, List.mem_of_getLast? ho]
 
-/-- The ping of the node, sent only when the node has not yet voted or broadcast two early
-candidate chunks (which provide both self-delivery gates without Ping overhead). -/
+/-- The ping of the node, sent only when the node has a quorum of valid inputs and has not yet
+voted or broadcast two early candidate chunks. -/
 def Fast.sendPing (votes : List ConsensusVal) (F : Fast) : Fast × List ByteString :=
-  if !F.pingSent && F.vote.isNone && decide (F.hintCount < 2) &&
-      (decide (3 * participants.length + 2 ≤ votes.length) ||
-        decide (2 ≤ (F.validInputs votes).length) || F.ready votes) then
+  if !F.pingSent && F.vote.isNone && decide (F.hintCount < 2) && F.ready votes then
     ({ F with pingSent := true }, [encodePing])
   else (F, [])
 
@@ -3484,9 +3510,11 @@ def hintCands (proposal : Option ConsensusVal) (l : List ConsensusVal) : List Co
     l.filter fun w => !lexLt e (ConsensusValSerial.encode w)
 
 /-- Maximum rank among currently validated votes for early-candidate hint inclusion:
-`10` for non-`rowFull` 2-chunk senders `{4, 6}` and `14` for 3-chunk senders `{0, 1, 2, 3, 5}`. -/
+`10` for `4`, `12` for `6`, and `14` for 3-chunk senders `{0, 1, 2, 3, 5}`. -/
 def hintRankCap (nid : ℕ) : ℕ :=
-  if nid = 4 || nid = 6 then 10 else 14
+  if nid = 4 then 10
+  else if nid = 6 then 12
+  else 14
 
 /-- Rank-filtered early candidates from `l` that are `≤ proposal` and among the `hintRankCap nid`
 smallest values in `votes`. -/
@@ -3497,9 +3525,10 @@ def hintCandsFiltered (nid : ℕ) (proposal : Option ConsensusVal) (votes : List
     let ew := ConsensusValSerial.encode w
     decide ((votes.filter fun x => lexLt (ConsensusValSerial.encode x) ew).length < rk)
 
-/-- Staggered 17-chunk early-candidate thresholds `(c1, c2, c3, c4)` for `n = 7` (with exact
-downlink-safe `c1 = [9, 10, 10, 11, 10, 11, 12]`, 2-chunk `{4, 6}` ending at `22`, and 3-chunk
-`{0, 1, 2, 3, 5}` ending at `26..28`), falling back to `[n, 2n, 3n, 4n]` for other sizes. -/
+/-- Staggered early-candidate thresholds `(c1, c2, c3, c4)` for `n = 7` (with downlink-safe
+`c1 = [9, 10, 10, 11, 10, 11, 12]`, `c2 = 20` on `{1, 2, 5}` and `19` on `{0, 3}`, 2-chunk `{4, 6}`
+ending at `[22, 23]`, and 3-chunk `{0, 1, 2, 3, 5}` ending at `28`), falling back to
+`[n, 2n, 3n, 4n]` for other sizes. -/
 def hintC1 (nid n : ℕ) : ℕ :=
   if n = 7 then
     if nid = 0 then 9
@@ -3509,7 +3538,7 @@ def hintC1 (nid n : ℕ) : ℕ :=
   else n
 def hintC2 (nid n : ℕ) : ℕ :=
   if n = 7 then
-    if nid = 4 || nid = 6 then 22
+    if nid = 4 || nid = 6 then hintC3 nid n
     else if nid = 1 || nid = 2 || nid = 5 then 20
     else 19
   else 2 * n
@@ -3517,14 +3546,18 @@ def hintC4 (nid n : ℕ) : ℕ :=
   if n = 7 then hintC3 nid n
   else hintChunks * n
 
-/-- Final-chunk slice emitted by `nid` (capped at `hintFinalCap` across all participants). -/
-def hintFinalTake (_ _ : ℕ) (fresh : List ConsensusVal) : List ConsensusVal :=
-  fresh.take hintFinalCap
+/-- Per-participant final-chunk capacity (`hintFinalCap` across all participants). -/
+def hintFinalCapFor (_ _ : ℕ) : ℕ :=
+  hintFinalCap
+
+/-- Final-chunk slice emitted by `nid`. -/
+def hintFinalTake (nid n : ℕ) (fresh : List ConsensusVal) : List ConsensusVal :=
+  fresh.take (hintFinalCapFor nid n)
 
 /-- Broadcast early candidate values across staggered chunks. Returns
 `(hintOut, hintSeen, hintCount, hintFinalSent)` and the payloads to send. Emits unconditionally at
 `c2` (when `hintOut` is non-empty, giving a distinct `off > 0` second self-delivery) and at the
-final chunk `c4` (closing `hintFinalSent`). -/
+final chunk `c4` (closing `hintFinalSent` for 1-byte `encodeHintRow`). -/
 def Fast.hintStep (nid : ℕ) (proposal : Option ConsensusVal) (votes : List ConsensusVal) (F : Fast) :
     (List ConsensusVal × ℕ × ℕ × Bool) × List ByteString :=
   let n := participants.length
