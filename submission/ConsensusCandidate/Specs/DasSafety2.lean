@@ -1019,9 +1019,70 @@ theorem das_commit_report {st : (impl f).State} (hval : (impl f).sem.ValidState 
     exact ⟨j, (mem_rowFull_mem hj).1, hjh, (hC.keep j hj ((node_is_byz_false j).2 hjh)).imp id
       fun ⟨L, h1, h2⟩ => ⟨_, h1, L, rfl, h2⟩⟩
   · have hf2 := f_eq_two_of_len7 f hC.hpar
-    obtain ⟨V, hVsub, hVlen, hVrep, -⟩ := hC.witness
-    obtain ⟨j, hj, hjh⟩ := weak_quorum_exists_honest (sublist_isWeakQuorum f hVsub (by omega))
-    exact ⟨j, hVsub.subset hj, hjh, .inl (hVrep j hj ((node_is_byz_false j).2 hjh))⟩
+    obtain ⟨V, R, hVsub, hRsub, hVRlen, hVrep, hRrep⟩ := hC.witness
+    let W := participants.filter fun j => inNats j V || (inNats j R && inNats j (rowFull b.1))
+    let C := (canonNodes b.1).filter fun j => !inNats j (rowFull b.1)
+    have hWsub : W.Sublist participants := List.filter_sublist
+    have hPnd : participants.Nodup := by
+      rw [StandardConfig.participants_eq (f := f)]
+      exact List.nodup_range
+    have hVRnd : (V ++ R).Nodup :=
+      List.nodup_append.2 ⟨hPnd.sublist hVsub, hPnd.sublist hRsub,
+        fun a haV b' hbR heq => (hRrep b' hbR).2.1 (heq ▸ haV)⟩
+    have hClen : C.length ≤ 2 := by
+      have hrfLen : (rowFull b.1).length = 3 := by
+        have h3 := das_rowKeep_len7 f hC.hpar hq
+        have hne : rowKeep b.1 ≠ [] := fun hne => by rw [hne] at h3; simp at h3
+        unfold rowFull
+        dsimp only
+        rw [h3, hC.hfs]
+        simp only [show (4 = 3 + 1) by omega, show (2 < 4) by omega, decide_true, Bool.and_self,
+          ite_true]
+        rw [List.length_erase_of_mem (minHintNode_mem hne), h3]
+      have hsplit : ∀ (p : ℕ → Bool) (l : List ℕ),
+          l.length = (l.filter p).length + (l.filter fun x => !p x).length := by
+        intro p l
+        induction l with
+        | nil => simp
+        | cons a t ih =>
+          cases hp : p a <;> simp [hp] <;> omega
+      have hsp := hsplit (fun j => inNats j (rowFull b.1)) (canonNodes b.1)
+      have hrfSub : (rowFull b.1).Sublist (canonNodes b.1) :=
+        (rowFull_sublist_rowKeep b.1).trans (rowKeep_sublist_canonNodes b.1)
+      have hrfNd : (rowFull b.1).Nodup := (hPnd.sublist (List.filter_sublist)).sublist hrfSub
+      have hge : (rowFull b.1).length ≤ ((canonNodes b.1).filter fun j => inNats j (rowFull b.1)).length :=
+        hrfNd.length_le_of_subset fun j hj =>
+          List.mem_filter.2 ⟨hrfSub.subset hj, (inNats_iff _ _).2 hj⟩
+      have hcl := hC.hclen
+      dsimp only [C]
+      omega
+    have hWlen : f + 1 ≤ W.length := by
+      have h1 : (V ++ R).length ≤ (W ++ C).length := hVRnd.length_le_of_subset fun j hj => by
+        rcases List.mem_append.1 hj with hjV | hjR
+        · exact List.mem_append_left _ (List.mem_filter.2 ⟨hVsub.subset hjV, by simp [(inNats_iff _ _).2 hjV]⟩)
+        · by_cases hjRF : j ∈ rowFull b.1
+          · exact List.mem_append_left _ (List.mem_filter.2 ⟨hRsub.subset hjR,
+              by simp [(inNats_iff _ _).2 hjR, (inNats_iff _ _).2 hjRF]⟩)
+          · have hjS : j ∈ b.1 := (hRrep j hjR).1
+            have hjC : j ∈ canonNodes b.1 :=
+              List.mem_filter.2 ⟨hRsub.subset hjR, (inNats_iff _ _).2 hjS⟩
+            have hnf : inNats j (rowFull b.1) = false := by
+              cases h : inNats j (rowFull b.1) with
+              | false => rfl
+              | true => exact absurd ((inNats_iff _ _).1 h) hjRF
+            exact List.mem_append_right _ (List.mem_filter.2 ⟨hjC, by simp [hnf]⟩)
+      rw [List.length_append, List.length_append] at h1
+      omega
+    obtain ⟨j, hjW, hjh⟩ := weak_quorum_exists_honest (sublist_isWeakQuorum f hWsub hWlen)
+    have hjb := (node_is_byz_false j).2 hjh
+    have hjP : j ∈ participants := hWsub.subset hjW
+    have hjc := (List.mem_filter.1 hjW).2
+    rw [Bool.or_eq_true, Bool.and_eq_true, inNats_iff, inNats_iff, inNats_iff] at hjc
+    rcases hjc with hjV | ⟨hjR, hjRF⟩
+    · exact ⟨j, hjP, hjh, .inl (hVrep j hjV hjb)⟩
+    · obtain ⟨body, hrow, hfull⟩ := (hRrep j hjR).2.2.2 hjb
+      obtain ⟨L, rfl, hbL⟩ := hfull hjRF
+      exact ⟨j, hjP, hjh, .inr ⟨(b.1, .full L), hrow, L, rfl, hbL⟩⟩
 
 /-- A value backed by a weak quorum, as far as a node knows, is backed by an honest participant that
 either voted for it or cast a row. -/
@@ -1228,24 +1289,23 @@ theorem das_certified_uniq_5_std {st : (impl f).State} (hval : (impl f).sem.Vali
     (hnb : nodeIsByz n = false) (C : Certified5 st n b) (C' : CertifiedStd st b') : b.2 = b'.2 := by
   have G := das_groupInv hval
   have hf2 := f_eq_two_of_len7 f C.hpar
-  obtain ⟨V, hVsub, hVlen, hVrep, r, hrS, hrP, hrNV, hrNE, hrRep⟩ := C.witness
+  obtain ⟨V, R, hVsub, hRsub, hVRlen, hVrep, hRrep⟩ := C.witness
   obtain ⟨Q', hQ', hRK', hrep'⟩ := C'.quorum
-  have hQ5sub : (r :: V).Nodup := List.nodup_cons.2 ⟨hrNV, sublist_participants_nodup f hVsub⟩
-  have hQ5 : IsQuorum (r :: V) := by
-    let Q5c := participants.filter fun j => decide (j = r) || inNats j V
-    have hsub : Q5c.Sublist participants := List.filter_sublist
+  let Q5c := participants.filter fun j => inNats j V || inNats j R
+  have hQ5 : IsQuorum Q5c := by
+    have hPnd : participants.Nodup := by
+      rw [StandardConfig.participants_eq (f := f)]
+      exact List.nodup_range
+    have hVRnd : (V ++ R).Nodup :=
+      List.nodup_append.2 ⟨hPnd.sublist hVsub, hPnd.sublist hRsub,
+        fun a haV b hbR heq => (hRrep b hbR).2.1 (heq ▸ haV)⟩
     have hlen : 2 * f + 1 ≤ Q5c.length := by
-      have h1 : (r :: V).length ≤ Q5c.length := hQ5sub.length_le_of_subset fun j hj => by
-        rcases List.mem_cons.1 hj with rfl | hjV
-        · exact List.mem_filter.2 ⟨hrP, by simp⟩
+      have h1 : (V ++ R).length ≤ Q5c.length := hVRnd.length_le_of_subset fun j hj => by
+        rcases List.mem_append.1 hj with hjV | hjR
         · exact List.mem_filter.2 ⟨hVsub.subset hjV, by simp [(inNats_iff _ _).2 hjV]⟩
-      simp at h1; omega
-    exact is_quorum_superset (sublist_isQuorum f hsub hlen) fun j hj => by
-      have h2 := (List.mem_filter.1 hj).2
-      rw [Bool.or_eq_true, decide_eq_true_eq, inNats_iff] at h2
-      rcases h2 with rfl | h2
-      · exact List.mem_cons_self
-      · exact List.mem_cons_of_mem _ h2
+        · exact List.mem_filter.2 ⟨hRsub.subset hjR, by simp [(inNats_iff _ _).2 hjR]⟩
+      rw [List.length_append] at h1; omega
+    exact sublist_isQuorum f List.filter_sublist hlen
   have voteInQ' : ∀ j ∈ Q', nodeIsByz j = false →
       ((impl f).node st j).fast.vote = some (some b.2) → b.2 = b'.2 := fun j hj hjb hv => by
     rcases hrep' j hj hjb with h2 | ⟨-, ⟨L', h2⟩ | ⟨-, S', L', -, h2⟩⟩
@@ -1254,8 +1314,12 @@ theorem das_certified_uniq_5_std {st : (impl f).State} (hval : (impl f).sem.Vali
     · rw [(G.row j _ h2).1] at hv; cases hv
   obtain ⟨j, hj5, hj', hjh⟩ := quorum_overlap_exists_honest hQ5 hQ'
   have hjb := (node_is_byz_false j).2 hjh
-  rcases List.mem_cons.1 hj5 with rfl | hjV
-  · obtain ⟨Br, hrR⟩ := hrRep hjb
+  have hjVR := (List.mem_filter.1 hj5).2
+  rw [Bool.or_eq_true, inNats_iff, inNats_iff] at hjVR
+  rcases hjVR with hjV | hjR
+  · exact voteInQ' j hj' hjb (hVrep j hjV hjb)
+  · obtain ⟨-, -, hrNE, hrRep⟩ := hRrep j hjR
+    obtain ⟨Br, hrR, -⟩ := hrRep hjb
     have hS : b.1 = b'.1 := by
       rcases hrep' j hj' hjb with hv | ⟨-, ⟨B', h2⟩ | ⟨-, S', B', heS', h2⟩⟩
       · rw [(G.row j _ hrR).1] at hv; cases hv
@@ -1263,7 +1327,7 @@ theorem das_certified_uniq_5_std {st : (impl f).State} (hval : (impl f).sem.Vali
       · have e0 := Option.some.inj (hrR.symm.trans h2)
         have : isEkrStub j b.1 = true := (Prod.mk.inj e0).1 ▸ heS'
         rw [hrNE] at this; cases this
-    rcases C.guard with ⟨hnRK, hnv, -⟩ | htake | ⟨r0, hr0RK, -, hall⟩ | ⟨hnRK, hnv, -⟩
+    rcases C.guard with ⟨hnRK, hnv, -⟩ | htake | ⟨r0, hr0RK, -, hall⟩
     · exact voteInQ' n (hRK' (hS ▸ hnRK)) hnb (hnv hnb)
     · obtain ⟨hsubR, -, -, -⟩ := das_rowKeep_props f hq
       have hrkLen := das_rowKeep_len7 f C.hpar hq
@@ -1283,8 +1347,6 @@ theorem das_certified_uniq_5_std {st : (impl f).State} (hval : (impl f).sem.Vali
       have hkb := (node_is_byz_false k).2 hkh
       have hne : k ≠ r0 := fun heq => (List.Nodup.not_mem_erase hndR) (heq ▸ hk)
       exact voteInQ' k (hRK' (hS ▸ List.mem_of_mem_erase hk)) hkb (hall k (List.mem_of_mem_erase hk) hne hkb)
-    · exact voteInQ' n (hRK' (hS ▸ hnRK)) hnb (hnv hnb)
-  · exact voteInQ' j hj' hjb (hVrep j hjV hjb)
 
 /-- Cross-certification agreement: `Certified5` vs `Certified5`. -/
 theorem das_certified_uniq_5_5 {st : (impl f).State} (hval : (impl f).sem.ValidState st)
@@ -1293,29 +1355,32 @@ theorem das_certified_uniq_5_5 {st : (impl f).State} (hval : (impl f).sem.ValidS
     (C : Certified5 st n b) (C' : Certified5 st n' b') : b.2 = b'.2 := by
   have G := das_groupInv hval
   have hf2 := f_eq_two_of_len7 f C.hpar
-  obtain ⟨V, hVsub, hVlen, hVrep, r, hrS, hrP, hrNV, hrNE, hrRep⟩ := C.witness
-  obtain ⟨V', hV'sub, hV'len, hV'rep, r', hr'S, hr'P, hr'NV, hr'NE, hr'Rep⟩ := C'.witness
+  obtain ⟨V, R, hVsub, hRsub, hVRlen, hVrep, hRrep⟩ := C.witness
+  obtain ⟨V', R', hV'sub, hR'sub, hVR'len, hV'rep, hR'rep⟩ := C'.witness
   by_cases hVV : ∃ j ∈ V, j ∈ V' ∧ nodeAssump j = .honest
   · obtain ⟨j, hjV, hjV', hjh⟩ := hVV
     have hjb := (node_is_byz_false j).2 hjh
     have h1 := hVrep j hjV hjb
     have h2 := hV'rep j hjV' hjb
     rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
-  have mkQ5 : ∀ (r0 : ℕ) (V0 : List ℕ), r0 ∈ participants → V0.Sublist participants → r0 ∉ V0 → 4 ≤ V0.length →
-      ∃ Qc : List ℕ, Qc.Sublist participants ∧ 5 ≤ Qc.length ∧ ∀ j ∈ Qc, j = r0 ∨ j ∈ V0 := by
-    intro r0 V0 hr0P hV0sub hr0NV hV0len
-    refine ⟨participants.filter (fun j => decide (j = r0) || inNats j V0), List.filter_sublist, ?_, fun j hj => ?_⟩
-    · have hnd : (r0 :: V0).Nodup := List.nodup_cons.2 ⟨hr0NV, sublist_participants_nodup f hV0sub⟩
-      have h1 := hnd.length_le_of_subset (l₂ := participants.filter (fun j => decide (j = r0) || inNats j V0)) fun j hj => by
-        rcases List.mem_cons.1 hj with rfl | hjV
-        · exact List.mem_filter.2 ⟨hr0P, by simp⟩
+  have mkQ5 : ∀ (V0 R0 : List ℕ), V0.Sublist participants → R0.Sublist participants →
+      5 ≤ V0.length + R0.length → (∀ j ∈ R0, j ∉ V0) →
+      ∃ Qc : List ℕ, Qc.Sublist participants ∧ 5 ≤ Qc.length ∧ ∀ j ∈ Qc, j ∈ V0 ∨ j ∈ R0 := by
+    intro V0 R0 hV0sub hR0sub hlen hdisj
+    refine ⟨participants.filter (fun j => inNats j V0 || inNats j R0), List.filter_sublist, ?_, fun j hj => ?_⟩
+    · have hnd : (V0 ++ R0).Nodup :=
+        List.nodup_append.2 ⟨sublist_participants_nodup f hV0sub, sublist_participants_nodup f hR0sub,
+          fun a haV b hbR heq => hdisj b hbR (heq ▸ haV)⟩
+      have h1 := hnd.length_le_of_subset (l₂ := participants.filter (fun j => inNats j V0 || inNats j R0)) fun j hj => by
+        rcases List.mem_append.1 hj with hjV | hjR
         · exact List.mem_filter.2 ⟨hV0sub.subset hjV, by simp [(inNats_iff _ _).2 hjV]⟩
-      simp at h1; omega
+        · exact List.mem_filter.2 ⟨hR0sub.subset hjR, by simp [(inNats_iff _ _).2 hjR]⟩
+      rw [List.length_append] at h1; omega
     · have h2 := (List.mem_filter.1 hj).2
-      rw [Bool.or_eq_true, decide_eq_true_eq, inNats_iff] at h2
+      rw [Bool.or_eq_true, inNats_iff, inNats_iff] at h2
       exact h2
-  obtain ⟨Q5, hQ5s, hQ5l, hQ5m⟩ := mkQ5 r V hrP hVsub hrNV hVlen
-  obtain ⟨Q5', hQ5's, hQ5'l, hQ5'm⟩ := mkQ5 r' V' hr'P hV'sub hr'NV hV'len
+  obtain ⟨Q5, hQ5s, hQ5l, hQ5m⟩ := mkQ5 V R hVsub hRsub hVRlen fun j hj => (hRrep j hj).2.1
+  obtain ⟨Q5', hQ5's, hQ5'l, hQ5'm⟩ := mkQ5 V' R' hV'sub hR'sub hVR'len fun j hj => (hR'rep j hj).2.1
   let I := Q5.filter fun j => inNats j Q5'
   have hIsub : I.Sublist participants := List.filter_sublist.trans hQ5s
   have hIlen : f + 1 ≤ I.length := by
@@ -1326,19 +1391,17 @@ theorem das_certified_uniq_5_5 {st : (impl f).State} (hval : (impl f).sem.ValidS
   obtain ⟨hj1, hj2⟩ := List.mem_filter.1 hjI
   have hjb := (node_is_byz_false j).2 hjh
   have hS : b.1 = b'.1 := by
-    rcases hQ5m j hj1 with rfl | hjV <;> rcases hQ5'm j ((inNats_iff _ _).1 hj2) with heq | hjV'
-    · obtain ⟨B1, h1⟩ := hrRep hjb
-      obtain ⟨B2, h2⟩ := hr'Rep (heq ▸ hjb)
-      rw [← heq] at h2
-      exact (Prod.mk.inj (Option.some.inj (h1.symm.trans h2))).1
-    · obtain ⟨B1, h1⟩ := hrRep hjb
-      have hv := hV'rep j hjV' hjb
-      rw [(G.row j _ h1).1] at hv; cases hv
-    · subst heq
-      obtain ⟨B2, h2⟩ := hr'Rep hjb
+    rcases hQ5m j hj1 with hjV | hjR <;> rcases hQ5'm j ((inNats_iff _ _).1 hj2) with hjV' | hjR'
+    · exact absurd ⟨j, hjV, hjV', hjh⟩ hVV
+    · obtain ⟨B2, h2, -⟩ := (hR'rep j hjR').2.2.2 hjb
       have hv := hVrep j hjV hjb
       rw [(G.row j _ h2).1] at hv; cases hv
-    · exact absurd ⟨j, hjV, hjV', hjh⟩ hVV
+    · obtain ⟨B1, h1, -⟩ := (hRrep j hjR).2.2.2 hjb
+      have hv := hV'rep j hjV' hjb
+      rw [(G.row j _ h1).1] at hv; cases hv
+    · obtain ⟨B1, h1, -⟩ := (hRrep j hjR).2.2.2 hjb
+      obtain ⟨B2, h2, -⟩ := (hR'rep j hjR').2.2.2 hjb
+      exact (Prod.mk.inj (Option.some.inj (h1.symm.trans h2))).1
   obtain ⟨hsubR, hndR, -, -⟩ := das_rowKeep_props f hq
   have hrkLen := das_rowKeep_len7 f C.hpar hq
   have hsortR : (rowKeep b.1).Pairwise (· < ·) := List.pairwise_lt_range.sublist hsubR
@@ -1364,58 +1427,8 @@ theorem das_certified_uniq_5_5 {st : (impl f).State} (hval : (impl f).sem.ValidS
       · exact absurd (.inr (.inl rfl)) hmNT
       · exact absurd (.inr (.inr rfl)) hmNT
       · rcases hjT with rfl | rfl | rfl <;> omega
-  by_cases hval_eq : b.2 = b'.2
-  · exact hval_eq
-  have hQ6_hit : ∀ {b1 b2 : Ballot} {Q6 V2 : List ℕ},
-      Q6.Sublist participants → 6 ≤ Q6.length →
-      (∀ j ∈ Q6, nodeIsByz j = false →
-        ((impl f).node st j).fast.vote = some (some b1.2) ∨
-          ∃ body, ((impl f).node st j).fast.grp.row = some (b1.1, body)) →
-      V2.Sublist participants → 4 ≤ V2.length →
-      (∀ j ∈ V2, nodeIsByz j = false → ((impl f).node st j).fast.vote = some (some b2.2)) →
-      b1.2 = b2.2 := by
-    intro b1 b2 Q6 V2 hQ6s hQ6l hQ6m hV2s hV2l hV2m
-    let I6 := Q6.filter fun j => inNats j V2
-    have hI6s : I6.Sublist participants := List.filter_sublist.trans hQ6s
-    have hI6l : f + 1 ≤ I6.length := by
-      have h1 : Q6.length + V2.length - participants.length ≤ I6.length :=
-        sublist_inter_length f hQ6s hV2s
-      rw [C.hpar] at h1; omega
-    obtain ⟨k, hkI, hkh⟩ := weak_quorum_exists_honest (sublist_isWeakQuorum f hI6s hI6l)
-    obtain ⟨hkQ, hkV⟩ := List.mem_filter.1 hkI
-    have hkb := (node_is_byz_false k).2 hkh
-    have h2 := hV2m k ((inNats_iff _ _).1 hkV) hkb
-    rcases hQ6m k hkQ hkb with h1 | ⟨B, hB⟩
-    · rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
-    · rw [(G.row k _ hB).1] at h2; cases h2
-  have hC3 : (n ∈ rowKeep b.1 ∧ (nodeIsByz n = false → ((impl f).node st n).fast.vote = some (some b.2)) ∧
-      ∀ j ∈ rowKeep b.1, j ≤ n → nodeIsByz j = false →
-        ((impl f).node st j).fast.vote = some (some b.2) ∨
-          ∃ body, ((impl f).node st j).fast.grp.row = some (b.1, body)) ∨
-      (∀ j ∈ (rowKeep b.1).take 3, nodeIsByz j = false → ((impl f).node st j).fast.vote = some (some b.2)) ∨
-      (∃ r0 ∈ rowKeep b.1,
-        (nodeIsByz r0 = false → ∃ body, ((impl f).node st r0).fast.grp.row = some (b.1, body)) ∧
-        ∀ j ∈ rowKeep b.1, j ≠ r0 → nodeIsByz j = false → ((impl f).node st j).fast.vote = some (some b.2)) := by
-    rcases C.guard with h | h | h | ⟨-, -, Q6, hQ6s, hQ6l, hQ6m⟩
-    · exact .inl h
-    · exact .inr (.inl h)
-    · exact .inr (.inr h)
-    · exact absurd (hQ6_hit hQ6s hQ6l hQ6m hV'sub hV'len hV'rep) hval_eq
-  have hC'3 : (n' ∈ rowKeep b'.1 ∧ (nodeIsByz n' = false → ((impl f).node st n').fast.vote = some (some b'.2)) ∧
-      ∀ j ∈ rowKeep b'.1, j ≤ n' → nodeIsByz j = false →
-        ((impl f).node st j).fast.vote = some (some b'.2) ∨
-          ∃ body, ((impl f).node st j).fast.grp.row = some (b'.1, body)) ∨
-      (∀ j ∈ (rowKeep b'.1).take 3, nodeIsByz j = false → ((impl f).node st j).fast.vote = some (some b'.2)) ∨
-      (∃ r0 ∈ rowKeep b'.1,
-        (nodeIsByz r0 = false → ∃ body, ((impl f).node st r0).fast.grp.row = some (b'.1, body)) ∧
-        ∀ j ∈ rowKeep b'.1, j ≠ r0 → nodeIsByz j = false → ((impl f).node st j).fast.vote = some (some b'.2)) := by
-    rcases C'.guard with h | h | h | ⟨-, -, Q6', hQ6's, hQ6'l, hQ6'm⟩
-    · exact .inl h
-    · exact .inr (.inl h)
-    · exact .inr (.inr h)
-    · exact absurd (hQ6_hit hQ6's hQ6'l hQ6'm hVsub hVlen hVrep).symm hval_eq
-  rcases hC3 with ⟨hnRK, hnv, hle⟩ | htake | ⟨r0, hr0RK, hr0R, hall⟩ <;>
-    rcases hC'3 with ⟨hn'RK, hn'v, hle'⟩ | htake' | ⟨r0', hr0'RK, hr0'R, hall'⟩
+  rcases C.guard with ⟨hnRK, hnv, hle⟩ | htake | ⟨r0, hr0RK, hr0R, hall⟩ <;>
+    rcases C'.guard with ⟨hn'RK, hn'v, hle'⟩ | htake' | ⟨r0', hr0'RK, hr0'R, hall'⟩
   · rw [← hS] at hn'RK hle'
     rcases Nat.le_total n n' with hnn' | hn'n
     · have h1 := hnv hnb
@@ -1820,22 +1833,25 @@ theorem das_candInput_ne_none {st : (impl f).State} (hval : (impl f).sem.ValidSt
             · exact ⟨_, h2⟩
             · exact ⟨_, h2⟩
           · have hf2 := f_eq_two_of_len7 f C.hpar
-            obtain ⟨V, hVsub, hVlen, hVrep, r, -, hrP, hrNV, -, hrRep⟩ := C.witness
-            let Q5c := participants.filter fun j => decide (j = r) || inNats j V
+            obtain ⟨V, R, hVsub, hRsub, hVRlen, hVrep, hRrep⟩ := C.witness
+            let Q5c := participants.filter fun j => inNats j V || inNats j R
             have hQ5s : Q5c.Sublist participants := List.filter_sublist
             have hQ5l : 2 * f + 1 ≤ Q5c.length := by
-              have hnd : (r :: V).Nodup := List.nodup_cons.2 ⟨hrNV, sublist_participants_nodup f hVsub⟩
+              have hnd : (V ++ R).Nodup :=
+                List.nodup_append.2 ⟨sublist_participants_nodup f hVsub,
+                  sublist_participants_nodup f hRsub,
+                  fun a haV b hbR heq => (hRrep b hbR).2.1 (heq ▸ haV)⟩
               have h1 := hnd.length_le_of_subset (l₂ := Q5c) fun j hj => by
-                rcases List.mem_cons.1 hj with rfl | hjV
-                · exact List.mem_filter.2 ⟨hrP, by simp⟩
+                rcases List.mem_append.1 hj with hjV | hjR
                 · exact List.mem_filter.2 ⟨hVsub.subset hjV, by simp [(inNats_iff _ _).2 hjV]⟩
-              simp at h1; omega
+                · exact List.mem_filter.2 ⟨hRsub.subset hjR, by simp [(inNats_iff _ _).2 hjR]⟩
+              rw [List.length_append] at h1; omega
             refine ⟨Q5c, sublist_isQuorum f hQ5s hQ5l, fun j hj hjb => ?_⟩
             have h2 := (List.mem_filter.1 hj).2
-            rw [Bool.or_eq_true, decide_eq_true_eq, inNats_iff] at h2
-            rcases h2 with rfl | hjV
-            · obtain ⟨B, hr⟩ := hrRep hjb; exact .inr ⟨_, hr⟩
+            rw [Bool.or_eq_true, inNats_iff, inNats_iff] at h2
+            rcases h2 with hjV | hjR
             · exact .inl (hVrep j hjV hjb)
+            · obtain ⟨B, hr, -⟩ := (hRrep j hjR).2.2.2 hjb; exact .inr ⟨_, hr⟩
         obtain ⟨Q, hQ, hQrep⟩ := hQex
         obtain ⟨wq, hwq, hsub, hhon⟩ := quorum_exists_honest_weak_quorum hQ
         refine is_weak_quorum_superset hwq fun j hj => ?_

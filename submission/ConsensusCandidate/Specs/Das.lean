@@ -3163,14 +3163,13 @@ def Fast.certifiesFor (nid : ℕ) (S : List ℕ) (v : ConsensusVal) (F : Fast) :
         isQuorumB (V ++ rk))
   let cert5 :=
     decide (participants.length = 7) && decide (fullStateSize = 3) &&
-      decide (cS.length = 5) && decide (4 ≤ V.length) && !rNonEkr.isEmpty &&
+      decide (cS.length = 5) && !rNonEkr.isEmpty && decide (5 ≤ V.length + rNonEkr.length) &&
       ((inNats nid V && inNats nid rk &&
           rk.all (fun j => decide (nid < j) || inNats j V || inNats j rNonEkr)) ||
         ((inNats nid V || inNats nid rNonEkr) && (rk.take 3).all (fun j => inNats j V)) ||
         rNonEkr.any (fun r =>
           inNats r rk && (inNats nid V || decide (nid = r)) &&
-            rk.all (fun j => decide (j = r) || inNats j V)) ||
-        (decide (6 ≤ V.length + rNonEkr.length) && inNats nid V && inNats nid rk))
+            rk.all (fun j => decide (j = r) || inNats j V)))
   (certStd || cert5) &&
     L.all (fun a => isValid a.2 v &&
       L.all (fun b => decide (a.1 = b.1) || isVoteFor v (minVal (common a.2 b.2))) &&
