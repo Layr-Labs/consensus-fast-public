@@ -1659,8 +1659,9 @@ theorem groupNet_of_valid (RT : TroRefinement (DasRound.impl f)) {st : (Net f).S
                   · rw [ef] at hw2 ⊢
                     rcases Node.handleMsg_inMsgs hw2 with hprev | ⟨hsrc, hdq⟩
                     · exact absurd ⟨w2, hprev⟩ hin1
-                    · rw [show msg' = (src, msg'.2) from Prod.ext hsrc rfl,
-                        Node.handleMsg_decodeInputMsg _ hdq]
+                    · obtain ⟨isFb, hmsg⟩ := Node.handleMsg_decodeInputMsg ((impl f).node b1 k) hdq
+                      rw [show msg' = (src, msg'.2) from Prod.ext hsrc rfl, hmsg,
+                        (Fast.recvInputTag_eq_fields _ _ _ _).2.2.2.2.2.2.2.1]
                       change ∃ c, (src, c) ∈ (((impl f).node b1 k).fast.recvInput src w2).grp.rowMsgs
                       unfold Fast.recvInput
                       dsimp only
@@ -2382,7 +2383,7 @@ theorem bootstrapNet_of_valid {st : (Net f).State} (hv : (Net f).sem.ValidState 
           have hB := sendMid_bootstrap n st
           have hle1 : ((sendMid f n st).activate.1.fastSend n).1.fast.hintCount ≤
               (sendMid f n st).activate.1.fast.hintCount + 1 := by
-            obtain ⟨-, h2, -, -, -, -, -, -, -, h5, -, -⟩ :=
+            obtain ⟨-, h2, -, -, -, -, -, -, -, h5, -, -, -⟩ :=
               Node.fastSend_hint n (sendMid f n st).activate.1
             rcases Fast.hintStep_spec n (sendMid f n st).activate.1.advertisement
                 (sendMid f n st).activate.1.validVotes ((sendMid f n st).activate.1.preHint n) with
@@ -2496,8 +2497,9 @@ theorem bootstrapNet_of_valid {st : (Net f).State} (hv : (Net f).sem.ValidState 
                   · rw [ef] at hw2 ⊢
                     rcases Node.handleMsg_inMsgs hw2 with hprev | ⟨hsrc, hdq⟩
                     · exact absurd ⟨w2, hprev⟩ hin1
-                    · rw [show msg' = (src, msg'.2) from Prod.ext hsrc rfl,
-                        Node.handleMsg_decodeInputMsg _ hdq]
+                    · obtain ⟨isFb, hmsg⟩ := Node.handleMsg_decodeInputMsg ((impl f).node b1 n) hdq
+                      rw [show msg' = (src, msg'.2) from Prod.ext hsrc rfl, hmsg,
+                        (Fast.recvInputTag_eq_fields _ _ _ _).2.2.2.2.2.1]
                       unfold Fast.recvInput
                       dsimp only
                       have hni : inNats src (((impl f).node b1 n).fast.inMsgs.map Prod.fst) = false := by
