@@ -1572,12 +1572,13 @@ theorem das_decided_commit {st : (impl f).State} (hval : (impl f).sem.ValidState
   have hval_of_wq : ∀ (W : List ℕ), IsWeakQuorum W →
       (∀ k ∈ W, (∃ c', (k, some c') ∈ ((impl f).node st m).fast.grp.stateMsgs ∧ IsQuorum c'.1 ∧ c'.2 = b.2) ∨
         ((k, some b.2) ∈ ((impl f).node st m).fast.voteMsgs ∧
-          (k ∈ ((impl f).node st m).fast.grp.rowAckMsgs ∨ (k, b.1) ∈ ((impl f).node st m).fast.grp.ackMsgs))) →
+          (k ∈ ((impl f).node st m).fast.grp.rowAckMsgs ∨
+            ∃ S, (k, S) ∈ ((impl f).node st m).fast.grp.ackMsgs))) →
       ∃ k c', nodeIsByz k = false ∧ ((impl f).node st k).fast.grp.state = some (some c') ∧ c'.2 = b.2 := by
     intro W hwq hW
     obtain ⟨k, hk, hkh⟩ := weak_quorum_exists_honest hwq
     have hkb := (node_is_byz_false k).2 hkh
-    rcases hW k hk with ⟨c', hst, -, hc2'⟩ | ⟨hv, hra | hack⟩
+    rcases hW k hk with ⟨c', hst, -, hc2'⟩ | ⟨hv, hra | ⟨S, hack⟩⟩
     · exact ⟨k, c', hkb, G.stateRecv m _ hst hkb, hc2'⟩
     · have hkv := (das_fastInv hval).voteRecv m _ hv hkb
       obtain ⟨c', hkc, ⟨r, hr, -⟩ | hkv'⟩ := G.rowAckRecv m _ hra hkb
@@ -1595,14 +1596,15 @@ theorem das_decided_commit {st : (impl f).State} (hval : (impl f).sem.ValidState
         cases hkv
   have hval_eq : ∀ c, ((impl f).node st j).fast.grp.state = some (some c) → c.2 = b.2 := by
     intro c hjs
-    rcases h.2.1 with ⟨R, hR, E, hE, h5, h6⟩ | hsf | ⟨W, hwq, hW⟩
+    rcases h.2.1 with ⟨S, hSq, R, hR, E, hE, h5, h6⟩ | hsf | ⟨W, hwq, hW⟩
     · obtain ⟨-, -, hqc, -, Cc⟩ := G.commit j c hjs
-      exact das_certified_uniq hval hqc h.1 hjb hjb Cc (.inl (das_certified_of_snapshot hval hR hE h5 h6))
+      exact das_certified_uniq (b' := (S, b.2)) hval hqc hSq hjb hjb Cc
+        (.inl (das_certified_of_snapshot (b := (S, b.2)) hval hR hE h5 h6))
     · obtain ⟨k, c', hkb, hkc, hc2'⟩ := hval_of_wq (stateFull b.1) (das_stateFull_weak_quorum f h.1) hsf
       exact (das_commit_uniq hval hjb hkb hjs hkc).trans hc2'
     · obtain ⟨k, c', hkb, hkc, hc2'⟩ := hval_of_wq W hwq hW
       exact (das_commit_uniq hval hjb hkb hjs hkc).trans hc2'
-  rcases h.2.2 j hj with ⟨c, hs, -, hc2⟩ | ha | hra
+  rcases h.2.2 j hj with ⟨c, hs, -, hc2⟩ | ⟨S, ha⟩ | hra
   · exact ⟨c, G.stateRecv m _ hs hjb, hc2⟩
   · obtain ⟨c, hjs, -⟩ := G.ackRecv m _ ha hjb
     exact ⟨c, hjs, hval_eq c hjs⟩
