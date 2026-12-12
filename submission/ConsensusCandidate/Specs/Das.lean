@@ -3509,7 +3509,9 @@ def hintC1 (nid n : ℕ) : ℕ :=
   else n
 def hintC2 (nid n : ℕ) : ℕ :=
   if n = 7 then
-    if nid = 4 || nid = 6 then 22 else 19
+    if nid = 4 || nid = 6 then 22
+    else if nid = 1 || nid = 2 || nid = 5 then 20
+    else 19
   else 2 * n
 def hintC4 (nid n : ℕ) : ℕ :=
   if n = 7 then hintC3 nid n
