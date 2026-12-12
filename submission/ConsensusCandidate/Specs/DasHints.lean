@@ -635,8 +635,7 @@ theorem Fast.castRow_spec (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) :
         { F with vote := some none,
                  grp := { F.grp with row := (F.castRow nid r dflt).1.grp.row } } ∧
       (((F.castRow nid r dflt).1.grp.row = some r ∧ (F.castRow nid r dflt).2 = [dflt]) ∨
-        (F.rowResent = false ∧ isZeroStubRow nid = true ∧ 5 ≤ participants.length ∧
-          r = (zeroStubQuorum, RowBody.full []) ∧
+        (F.rowResent = false ∧ isEkrStub nid r.1 = true ∧
           (F.castRow nid r dflt).1.grp.row = some r ∧ (F.castRow nid r dflt).2 = [[]]) ∨
         (∃ L, F.rowResent = false ∧ r.2 = RowBody.full L ∧ nid ∈ rowFull r.1 ∧
           nodesOfMask (maskOfNodes r.1) = r.1 ∧ F.hintOut ≠ [] ∧
@@ -665,11 +664,8 @@ theorem Fast.castRow_spec (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) :
         exact hc.1.2
       · simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at hc
         exact hc.1.1.2
-    · simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, List.isEmpty_iff] at hz
-      rcases r with ⟨r1, r2⟩
-      simp only at hb hz
-      subst hb
-      exact ⟨rfl, .inr (.inl ⟨hz.2, hz.1.1.1.1, hz.1.1.1.2, by rw [hz.1.1.2, hz.1.2], rfl, rfl⟩)⟩
+    · simp only [Bool.and_eq_true, Bool.not_eq_true'] at hz
+      exact ⟨rfl, .inr (.inl ⟨hz.2, hz.1, rfl, rfl⟩)⟩
     · exact ⟨rfl, .inl ⟨rfl, rfl⟩⟩
   | pref P =>
     dsimp only
@@ -708,19 +704,18 @@ variable [ConsensusValSerial] in
 theorem Fast.mem_castRow {nid : ℕ} {r : Row} {dflt : ByteString} {F : Fast} {p : ByteString}
     (h : p ∈ (F.castRow nid r dflt).2) :
     ((F.castRow nid r dflt).1.grp.row = some r ∧ p = dflt) ∨
-      ((F.castRow nid r dflt).1.grp.row = some r ∧ isZeroStubRow nid = true ∧
-        5 ≤ participants.length ∧ r = (zeroStubQuorum, RowBody.full []) ∧ p = []) ∨
+      ((F.castRow nid r dflt).1.grp.row = some r ∧ isEkrStub nid r.1 = true ∧ p = []) ∨
       ∃ body isFinal,
         nodesOfMask (maskOfNodes r.1) = r.1 ∧ F.hintOut ≠ [] ∧
         (isFinal = true → F.hintFinalSent = true) ∧
         (F.castRow nid r dflt).1.grp.row = some (r.1, resolveHintBody F.hintOut body) ∧
         p = encodeHintRow nid r.1 F.hintOut.length isFinal body := by
   rcases (Fast.castRow_spec nid r dflt F).2 with
-    ⟨hr, hm⟩ | ⟨-, hzs, h5, hr0, hr, hm⟩ | ⟨L, -, -, -, hmk, hne, hr, hm⟩ | ⟨P, -, -, -, -, hmk, hne, hr, hm⟩
+    ⟨hr, hm⟩ | ⟨-, hekr, hr, hm⟩ | ⟨L, -, -, -, hmk, hne, hr, hm⟩ | ⟨P, -, -, -, -, hmk, hne, hr, hm⟩
   · rw [hm] at h
     exact .inl ⟨hr, List.mem_singleton.1 h⟩
   · rw [hm] at h
-    exact .inr (.inl ⟨hr, hzs, h5, hr0, List.mem_singleton.1 h⟩)
+    exact .inr (.inl ⟨hr, hekr, List.mem_singleton.1 h⟩)
   · rw [hm] at h
     refine .inr (.inr ⟨.full (L.filter fun w => !isValid F.hintOut w),
       F.hintFinalSent,
@@ -734,8 +729,7 @@ variable [ConsensusValSerial] in
 theorem Fast.castRow_new {nid : ℕ} {r : Row} {dflt : ByteString} {F : Fast} {b : Row}
     (h : (F.castRow nid r dflt).1.grp.row = some b) :
     (b = r ∧ (F.castRow nid r dflt).2 = [dflt]) ∨
-      (b = r ∧ F.rowResent = false ∧ isZeroStubRow nid = true ∧ 5 ≤ participants.length ∧
-        r = (zeroStubQuorum, RowBody.full []) ∧ (F.castRow nid r dflt).2 = [[]]) ∨
+      (b = r ∧ F.rowResent = false ∧ isEkrStub nid r.1 = true ∧ (F.castRow nid r dflt).2 = [[]]) ∨
       (∃ L, F.rowResent = false ∧ r.2 = RowBody.full L ∧ nodesOfMask (maskOfNodes r.1) = r.1 ∧
         let late := L.filter fun w => !isValid F.hintOut w
         let isFinal := F.hintFinalSent
@@ -747,11 +741,11 @@ theorem Fast.castRow_new {nid : ℕ} {r : Row} {dflt : ByteString} {F : Fast} {b
         b = (r.1, RowBody.pref (F.hintOut.map valPrefix ++ lateP)) ∧
         (F.castRow nid r dflt).2 = [encodeHintRow nid r.1 F.hintOut.length isFinal (.pref lateP)]) := by
   rcases (Fast.castRow_spec nid r dflt F).2 with
-    ⟨hr, hm⟩ | ⟨hrs, hzs, h5, hr0, hr, hm⟩ | ⟨L, hrs, hL, -, hmk, -, hr, hm⟩ | ⟨P, hrs, hP, -, -, hmk, -, hr, hm⟩
+    ⟨hr, hm⟩ | ⟨hrs, hekr, hr, hm⟩ | ⟨L, hrs, hL, -, hmk, -, hr, hm⟩ | ⟨P, hrs, hP, -, -, hmk, -, hr, hm⟩
   · rw [hr] at h
     exact .inl ⟨(Option.some.inj h).symm, hm⟩
   · rw [hr] at h
-    exact .inr (.inl ⟨(Option.some.inj h).symm, hrs, hzs, h5, hr0, hm⟩)
+    exact .inr (.inl ⟨(Option.some.inj h).symm, hrs, hekr, hm⟩)
   · rw [hr] at h
     exact .inr (.inr (.inl ⟨L, hrs, hL, hmk, (Option.some.inj h).symm, hm⟩))
   · rw [hr] at h
@@ -766,7 +760,7 @@ theorem Fast.castRow_row {nid : ℕ} {r : Row} {dflt : ByteString} {F : Fast}
     b.1 = r.1 ∧ (∀ L, b.2 = RowBody.full L → L ⊆ votes) ∧
       ((∃ L, r.2 = RowBody.full L) → ∃ L, b.2 = RowBody.full L) ∧
       ((∃ P, r.2 = RowBody.pref P) → ∃ P, b.2 = RowBody.pref P) := by
-  rcases Fast.castRow_new h with ⟨rfl, -⟩ | ⟨rfl, -, -, -, -, -⟩ | ⟨L, -, hL', -, rfl, -⟩ | ⟨P, -, hP', -, rfl, -⟩
+  rcases Fast.castRow_new h with ⟨rfl, -⟩ | ⟨rfl, -, -, -⟩ | ⟨L, -, hL', -, rfl, -⟩ | ⟨P, -, hP', -, rfl, -⟩
   · exact ⟨rfl, hL, id, id⟩
   · exact ⟨rfl, hL, id, id⟩
   · refine ⟨rfl, fun K hK => ?_, fun _ => ⟨_, rfl⟩, fun ⟨P, hP⟩ => by rw [hL'] at hP; cases hP⟩
@@ -780,32 +774,30 @@ theorem Fast.castRow_row {nid : ℕ} {r : Row} {dflt : ByteString} {F : Fast}
     · rintro ⟨L, hL'⟩; rw [hP'] at hL'; cases hL'
 
 variable [ConsensusValSerial] in
-/-- The row cast is sent: as given, as a canonical 0-byte stub row, or as a reference to the early candidate values. -/
+/-- The row cast is sent: as given, as an EKR 0-byte stub row, or as a reference to the early candidate values. -/
 theorem Fast.castRow_sent_plain (nid : ℕ) (r : Row) (F : Fast) (proposal : Option ConsensusVal) :
     ∃ b, (F.castRow nid r (encodeCast r)).1.grp.row = some b ∧
       (encodeCast b ∈ (F.castRow nid r (encodeCast r)).2 ∨
-        (isZeroStubRow nid = true ∧ 5 ≤ participants.length ∧ b = (zeroStubQuorum, RowBody.full []) ∧
-          [] ∈ (F.castRow nid r (encodeCast r)).2) ∨
+        (isEkrStub nid b.1 = true ∧ [] ∈ (F.castRow nid r (encodeCast r)).2) ∨
         (∃ v L, proposal = some v ∧ b = (b.1, RowBody.full (v :: L)) ∧
           encodeCastOwn b.1 v L ∈ (F.castRow nid r (encodeCast r)).2) ∨
         ∃ body isFinal, b = (b.1, resolveHintBody F.hintOut body) ∧
           nodesOfMask (maskOfNodes b.1) = b.1 ∧
           encodeHintRow nid b.1 F.hintOut.length isFinal body ∈ (F.castRow nid r (encodeCast r)).2) := by
   rcases (Fast.castRow_spec nid r (encodeCast r) F).2 with
-    ⟨hr, hm⟩ | ⟨-, hzs, h5, hr0, hr, hm⟩ | ⟨L, -, -, -, hmk, -, hr, hm⟩ | ⟨P, -, -, -, -, hmk, -, hr, hm⟩
+    ⟨hr, hm⟩ | ⟨-, hekr, hr, hm⟩ | ⟨L, -, -, -, hmk, -, hr, hm⟩ | ⟨P, -, -, -, -, hmk, -, hr, hm⟩
   · exact ⟨_, hr, .inl (by rw [hm]; exact List.mem_singleton_self _)⟩
-  · exact ⟨_, hr, .inr (.inl ⟨hzs, h5, hr0, by rw [hm]; exact List.mem_singleton_self _⟩)⟩
+  · exact ⟨_, hr, .inr (.inl ⟨hekr, by rw [hm]; exact List.mem_singleton_self _⟩)⟩
   · exact ⟨_, hr, .inr (.inr (.inr ⟨.full _, _, rfl, hmk, by rw [hm]; exact List.mem_singleton_self _⟩))⟩
   · exact ⟨_, hr, .inr (.inr (.inr ⟨.pref _, _, rfl, hmk, by rw [hm]; exact List.mem_singleton_self _⟩))⟩
 
 variable [ConsensusValSerial] in
-/-- The own-input-omitted row cast is sent: as given, as a canonical 0-byte stub row, or as a reference to the early candidate values. -/
+/-- The own-input-omitted row cast is sent: as given, as an EKR stub row, or as a reference to the early candidate values. -/
 theorem Fast.castRow_sent_own (nid : ℕ) (S : List ℕ) (v : ConsensusVal) (L : List ConsensusVal)
     (F : Fast) (proposal : Option ConsensusVal) (hp : proposal = some v) :
     ∃ b, (F.castRow nid (S, RowBody.full (v :: L)) (encodeCastOwn S v L)).1.grp.row = some b ∧
       (encodeCast b ∈ (F.castRow nid (S, RowBody.full (v :: L)) (encodeCastOwn S v L)).2 ∨
-        (isZeroStubRow nid = true ∧ 5 ≤ participants.length ∧ b = (zeroStubQuorum, RowBody.full []) ∧
-          [] ∈ (F.castRow nid (S, RowBody.full (v :: L)) (encodeCastOwn S v L)).2) ∨
+        (isEkrStub nid b.1 = true ∧ [] ∈ (F.castRow nid (S, RowBody.full (v :: L)) (encodeCastOwn S v L)).2) ∨
         (∃ v' L', proposal = some v' ∧ b = (b.1, RowBody.full (v' :: L')) ∧
           encodeCastOwn b.1 v' L' ∈
             (F.castRow nid (S, RowBody.full (v :: L)) (encodeCastOwn S v L)).2) ∨
@@ -814,9 +806,9 @@ theorem Fast.castRow_sent_own (nid : ℕ) (S : List ℕ) (v : ConsensusVal) (L :
           encodeHintRow nid b.1 F.hintOut.length isFinal body ∈
             (F.castRow nid (S, RowBody.full (v :: L)) (encodeCastOwn S v L)).2) := by
   rcases (Fast.castRow_spec nid (S, RowBody.full (v :: L)) (encodeCastOwn S v L) F).2 with
-    ⟨hr, hm⟩ | ⟨-, hzs, h5, hr0, hr, hm⟩ | ⟨K, -, -, -, hmk, -, hr, hm⟩ | ⟨P, -, hP, -, -, -, -, -, -⟩
+    ⟨hr, hm⟩ | ⟨-, hekr, hr, hm⟩ | ⟨K, -, -, -, hmk, -, hr, hm⟩ | ⟨P, -, hP, -, -, -, -, -, -⟩
   · exact ⟨_, hr, .inr (.inr (.inl ⟨v, L, hp, rfl, by rw [hm]; exact List.mem_singleton_self _⟩))⟩
-  · exact ⟨_, hr, .inr (.inl ⟨hzs, h5, hr0, by rw [hm]; exact List.mem_singleton_self _⟩)⟩
+  · exact ⟨_, hr, .inr (.inl ⟨hekr, by rw [hm]; exact List.mem_singleton_self _⟩)⟩
   · exact ⟨_, hr, .inr (.inr (.inr ⟨.full _, _, rfl, hmk, by rw [hm]; exact List.mem_singleton_self _⟩))⟩
   · cases hP
 

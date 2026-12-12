@@ -2340,11 +2340,8 @@ accelerating Hop-2 own-proposal votes for Cluster-H proposers while keeping 0-by
 `row_ack` on `{0, 1, 2, 3}`, at least two of whom are honest in every `f = 2` fault pair). -/
 def isZeroVoteOwn (nid : ℕ) : Bool := decide (nid = 6)
 
-/-- Canonical 5-of-7 quorum whose stub row from participant `4` is encoded as 0-byte `[]`. -/
-def zeroStubQuorum : List ℕ := [2, 3, 4, 5, 6]
-
-/-- Participants whose 0-byte `[]` payload is reserved for the canonical stub row
-`(zeroStubQuorum, .full [])` (`nid = 4`, saving 1 wire byte on the critical `f = (0, 1)` quorum
+/-- Participants whose 0-byte `[]` payload is reserved for the 5-quorum EKR stub family
+`ekrQuorums4` (`nid = 4`, saving 1 wire byte across all 5 quorums containing `4` with `0 ∉ S`
 while keeping 0-byte `row_ack` on `{0, 1, 2, 3, 5}`). -/
 def isZeroStubRow (nid : ℕ) : Bool := decide (nid = 4)
 
@@ -2664,10 +2661,7 @@ def Fast.recv (n src : ℕ) (p : ByteString) (F : Fast) : Fast :=
   | [] =>
     if isZeroPreNom src then F.recvVotePreNom src
     else if isZeroVoteOwn src then F.recvVoteOwn src
-    else if isZeroStubRow src then
-      if decide (5 ≤ n) then
-        { F.recvVote src none with grp := F.grp.recvRow src (zeroStubQuorum, .full []) }
-      else F
+    else if isZeroStubRow src then { F.recvVote src none with grp := F.grp.recvEkrStub src }
     else { F with grp := F.grp.recvRowAck src }
   | b :: q =>
     if b = 253 then
@@ -2822,12 +2816,21 @@ def minHintNode (n : ℕ) (tieHi : Bool) : List ℕ → ℕ
       let cb := prefPrio best n
       if cj < cb || (tieHi && cj == cb) then j else best) x
 
-/-- EKR 0-byte stub rows disabled so every stub row identifies its quorum explicitly (`72 B` wire),
-enabling `cert5` across all 21 quorums and freeing all 7 participants for 0-byte `row_ack`. -/
-def isEkrStub (_ : ℕ) (_ : List ℕ) : Bool := false
+/-- Erdős–Ko–Rado 5-quorum intersecting star on participant `4` (`0 ∉ S`), every pair of whose
+quorums shares at least 4 nodes (`≥ 3 = f + 1` nodes outside `{4}`). -/
+def ekrQuorums4 : List (List ℕ) :=
+  [[1, 2, 3, 4, 5], [1, 2, 3, 4, 6], [1, 2, 4, 5, 6], [1, 3, 4, 5, 6], [2, 3, 4, 5, 6]]
 
-/-- Canonical candidate quorums belonging to `nid`'s EKR 0-byte stub family (empty when disabled). -/
-def ekrCands (_ : ℕ) : List (List ℕ) := []
+/-- Whether `(nid, S)` belongs to participant `4`'s 5-quorum EKR 0-byte stub star (`71 B` wire). -/
+def isEkrStub (nid : ℕ) (S : List ℕ) : Bool :=
+  decide (nid = 4) && decide (participants.length = 7) && decide (fullRowSize = 4) &&
+    ekrQuorums4.any (fun Q => decide (S = Q))
+
+/-- Canonical candidate quorums belonging to `nid`'s EKR 0-byte stub family. -/
+def ekrCands (nid : ℕ) : List (List ℕ) :=
+  if decide (nid = 4) && decide (participants.length = 7) && decide (fullRowSize = 4) then
+    ekrQuorums4
+  else []
 
 /-- Non-stub members of `S` (`f + 2` members in `StandardConfig f`, guaranteeing at least two
 honest non-stub row senders whenever `1 ≤ f`). For `(f + 3)`-member quorums drops the member with
@@ -2879,8 +2882,7 @@ def Fast.castRow (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) : Fast × 
       let isFinal := F.hintFinalSent
       ({ F with vote := some none, grp := { F.grp with row := some (r.1, .full (F.hintOut ++ late)) } },
         [encodeHintRow nid r.1 F.hintOut.length isFinal (.full late)])
-    else if isZeroStubRow nid && decide (5 ≤ participants.length) &&
-        decide (r.1 = zeroStubQuorum) && L.isEmpty && !F.rowResent then
+    else if isEkrStub nid r.1 && !F.rowResent then
       ({ F with vote := some none, grp := { F.grp with row := some r } }, [[]])
     else ({ F with vote := some none, grp := { F.grp with row := some r } }, [dflt])
   | .pref P =>
@@ -3506,7 +3508,8 @@ def Fast.grpDecided (F : Fast) : Option Ballot :=
   F.ballotCands.find? fun b =>
     isQuorumB b.1 &&
     ((F.certifies b.1 b.2 ||
-        (F.grp.rowMsgs.map fun m => m.2.1).any (fun S => isQuorumB S && F.certifies S b.2)) ||
+        ((F.grp.rowMsgs.map fun m => m.2.1) ++ F.grp.ekrStubMsgs.flatMap ekrCands).any
+          (fun S => isQuorumB S && F.certifies S b.2)) ||
       (stateFull b.1).all (fun j => F.confirms b j) ||
       isWeakQuorumB (participants.filter fun j => F.confirms b j)) &&
     b.1.all fun j =>
@@ -3741,9 +3744,10 @@ def hintCands (proposal : Option ConsensusVal) (l : List ConsensusVal) : List Co
     l.filter fun w => !lexLt e (ConsensusValSerial.encode w)
 
 /-- Maximum rank among currently validated votes for early-candidate hint inclusion:
-`10` for non-`rowFull` 2-chunk senders `{4, 5}` and `14` for 3-chunk senders `{0, 1, 2, 3, 6}`. -/
+`7` for pure-stub sender `4`, `8` for prefix-only sender `5`, and `14` for `rowFull` senders
+`{0, 1, 2, 3, 6}`. -/
 def hintRankCap (nid : ℕ) : ℕ :=
-  if nid = 4 || nid = 5 then 10 else 14
+  if nid = 4 then 7 else if nid = 5 then 8 else 14
 
 /-- Rank-filtered early candidates from `l` that are `≤ proposal` and among the `hintRankCap nid`
 smallest values in `votes`. -/

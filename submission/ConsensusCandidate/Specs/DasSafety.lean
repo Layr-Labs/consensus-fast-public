@@ -814,7 +814,6 @@ theorem handleMsg_inMsgs {msg : Message} {s : Node} {e : ℕ × ConsensusVal}
       · change e ∈ (Fast.recvVote _ _ _).inMsgs at h
         rw [Fast.recvVote_inMsgs] at h; exact .inl h
       · exact .inl h
-      · exact .inl h
     · split at h
       · next hb =>
         subst hb
@@ -897,7 +896,7 @@ theorem handleMsg_voteMsgs {msg : Message} {s : Node} {e : ℕ × Option Consens
   · exact .inl h
   · simp only [Fast.recv] at h
     split at h
-    · split_ifs at h with hs0 hzv hzs h5
+    · split_ifs at h with hs0 hzv hzs
       · rcases (Fast.recvVotePreNom_fields src s.fast).2.2.2.2.2.2.2.2.2.2.2 e h with h | ⟨v, hpn, rfl⟩
         · exact .inl h
         · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨v, rfl, hs0, hpn, rfl⟩)))))))))
@@ -908,7 +907,6 @@ theorem handleMsg_voteMsgs {msg : Message} {s : Node} {e : ℕ × Option Consens
         rcases Fast.mem_recvVote h with h | rfl
         · exact .inl h
         · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨rfl, hzs, rfl⟩)))))))))
-      · exact .inl h
       · exact .inl h
     · split at h
       · next hb =>
@@ -1018,7 +1016,6 @@ theorem handleMsg_voteOwnMsgs (msg : Message) (s : Node) :
           ⟨h.symm, by simp [isVoteOwn, hzv]⟩⟩
       · change s.fast.voteOwnMsgs ⊆ (Fast.recvVote _ _ _).voteOwnMsgs ∧ _
         rw [(Fast.recvVote_fields _ _ _).2.2.2.2.2.1]; exact h0
-      · exact h0
       · exact h0
     · split
       · next hb =>
@@ -1159,7 +1156,6 @@ theorem handleMsg_hints (msg : Message) (s : Node) :
       · exact key _ (Fast.recvVoteOwn_same _ _)
       · exact key _ (Fast.recvVote_same _ _ _)
       · exact key _ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-      · exact key _ ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
     · split
       · next hb =>
         subst hb
@@ -1265,7 +1261,6 @@ theorem handleMsg_preNom (msg : Message) (s : Node) :
       · exact h0 _ (hVO _ _).1 (hVO _ _).2
       · exact h0 _ (hV _ _ _).1 (hV _ _ _).2
       · exact h0 _ rfl rfl
-      · exact h0 _ rfl rfl
     · split
       · next hb =>
         subst hb
@@ -1349,7 +1344,6 @@ theorem handleMsg_fast (msg : Message) (s : Node) :
       · exact hVO _ _
       · exact hV _ _ _
       · exact h0
-      · exact h0
     · split
       · split
         · split
@@ -1431,7 +1425,6 @@ theorem handleMsg_msgs (msg : Message) (s : Node) :
         rw [hf.1, hf.2.2.2.1]; exact h0
       · exact hVO _ _
       · exact hV _ _ _
-      · exact h0
       · exact h0
     · split
       · split
@@ -1887,8 +1880,7 @@ theorem _root_.Das.Fast.mem_castVote {nid : ℕ} {proposal : Option ConsensusVal
         p = encodeVotePreNom) ∨
       ∃ b, (F.castVote nid proposal votes tro).1.grp.row = some b ∧
         (F.castVote nid proposal votes tro).1.vote = some none ∧
-        (isZeroStubRow nid = true ∧ 5 ≤ participants.length ∧ b = (zeroStubQuorum, RowBody.full [])) ∧
-        p = [] := by
+        isEkrStub nid b.1 = true ∧ p = [] := by
   unfold Fast.castVote at h ⊢
   split at h
   · simp at h
@@ -1923,13 +1915,13 @@ theorem _root_.Das.Fast.mem_castVote {nid : ℕ} {proposal : Option ConsensusVal
           | some pv =>
             simp only [hp, Bool.and_eq_true, bytesEqual_eq, decide_eq_true_eq, encode_inj_iff] at hown
             rcases hown with ⟨-, -, rfl⟩
-            rcases Fast.mem_castRow h with ⟨hr, rfl⟩ | ⟨hr, hzs, h5, hr0, rfl⟩ | ⟨body, isFinal, hmk, -, hfin, hr, rfl⟩
+            rcases Fast.mem_castRow h with ⟨hr, rfl⟩ | ⟨hr, hekr, rfl⟩ | ⟨body, isFinal, hmk, -, hfin, hr, rfl⟩
             · exact .inr (.inr (.inr (.inl ⟨_, pv, _, rfl, hr, Fast.castRow_vote _ _ _ _, rfl⟩)))
-            · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨_, hr, Fast.castRow_vote _ _ _ _, ⟨hzs, h5, hr0⟩, rfl⟩))))))
+            · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨_, hr, Fast.castRow_vote _ _ _ _, hekr, rfl⟩))))))
             · exact .inr (.inr (.inr (.inr (.inl ⟨_, isFinal, body, hr, hfin, hmk, Fast.castRow_vote _ _ _ _, rfl⟩))))
-        · rcases Fast.mem_castRow h with ⟨hr, rfl⟩ | ⟨hr, hzs, h5, hr0, rfl⟩ | ⟨body, isFinal, hmk, -, hfin, hr, rfl⟩
+        · rcases Fast.mem_castRow h with ⟨hr, rfl⟩ | ⟨hr, hekr, rfl⟩ | ⟨body, isFinal, hmk, -, hfin, hr, rfl⟩
           · exact .inr (.inr (.inl ⟨_, hr, Fast.castRow_vote _ _ _ _, rfl⟩))
-          · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨_, hr, Fast.castRow_vote _ _ _ _, ⟨hzs, h5, hr0⟩, rfl⟩))))))
+          · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨_, hr, Fast.castRow_vote _ _ _ _, hekr, rfl⟩))))))
           · exact .inr (.inr (.inr (.inr (.inl ⟨_, isFinal, body, hr, hfin, hmk, Fast.castRow_vote _ _ _ _, rfl⟩))))
       · exact .inl ⟨_, rfl, List.mem_singleton.1 h⟩
     · simp at h
@@ -1984,8 +1976,7 @@ theorem _root_.Das.Fast.castVote_vote_new {nid : ℕ} {proposal : Option Consens
         encodeVoteOwnFor nid ∈ (F.castVote nid proposal votes tro).2) ∨
       (o = none ∧ ∃ b, (F.castVote nid proposal votes tro).1.grp.row = some b ∧
         (encodeCast b ∈ (F.castVote nid proposal votes tro).2 ∨
-          (isZeroStubRow nid = true ∧ 5 ≤ participants.length ∧ b = (zeroStubQuorum, .full []) ∧
-            [] ∈ (F.castVote nid proposal votes tro).2) ∨
+          (isEkrStub nid b.1 = true ∧ [] ∈ (F.castVote nid proposal votes tro).2) ∨
           (∃ v L, proposal = some v ∧ b = (b.1, .full (v :: L)) ∧
             encodeCastOwn b.1 v L ∈ (F.castVote nid proposal votes tro).2) ∨
           ∃ body isFinal, b = (b.1, resolveHintBody F.hintOut body) ∧
@@ -2083,7 +2074,6 @@ theorem handleMsg_lock (msg : Message) (s : Node) :
       · exact .inl (Fast.recvVotePreNom_fields _ _).2.2.2.2.2.2.2.1
       · exact .inl (Fast.recvVoteOwn_fields _ _).2.2.2.2.2.2.1
       · exact .inl (hV _ _ _)
-      · exact .inl rfl
       · exact .inl rfl
     · next b q _ =>
       split
@@ -5023,17 +5013,25 @@ theorem _root_.Das.rowKeep_sublist_canonNodes (S : List ℕ) :
 omit [ConsensusInputConfig] in
 theorem _root_.Das.isZeroStubRow_of_isEkrStub {nid : ℕ} {S : List ℕ}
     (h : isEkrStub nid S = true) : isZeroStubRow nid = true := by
-  simp [isEkrStub] at h
+  simp only [isEkrStub, isZeroStubRow, Bool.and_eq_true, decide_eq_true_eq] at h ⊢
+  exact h.1.1.1
 
 omit [ConsensusInputConfig] in
 theorem _root_.Das.isEkrStub_uniq {j k : ℕ} {S : List ℕ}
-    (hj : isEkrStub j S = true) (_hk : isEkrStub k S = true) : j = k := by
-  simp [isEkrStub] at hj
+    (hj : isEkrStub j S = true) (hk : isEkrStub k S = true) : j = k := by
+  simp only [isEkrStub, Bool.and_eq_true, decide_eq_true_eq] at hj hk
+  exact hj.1.1.1.trans hk.1.1.1.symm
 
 omit [ConsensusInputConfig] in
 theorem _root_.Das.ekrCands_length_le {j : ℕ} {S : List ℕ} (h : S ∈ ekrCands j) :
     S.length ≤ participants.length := by
-  simp [ekrCands] at h
+  unfold ekrCands at h
+  split_ifs at h with hc
+  · simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+    rw [hc.1.2]
+    simp only [ekrQuorums4, List.mem_cons, List.not_mem_nil, or_false] at h
+    rcases h with rfl | rfl | rfl | rfl | rfl <;> decide
+  · simp at h
 
 omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
 theorem _root_.Das.minHintNode_mem {n : ℕ} {tieHi : Bool} {l : List ℕ} (hl : l ≠ []) :
@@ -5745,8 +5743,8 @@ theorem handleMsg_grp (msg : Message) (s : Node) :
       ∀ e ∈ (s.handleMsg msg).fast.grp.rowMsgs, e ∈ s.fast.grp.rowMsgs ∨
         Fast.HintRowOf msg.1 (s.handleMsg msg).fast e) ∨
     (isRowAck msg.1 msg.2 = true ∧ (s.handleMsg msg).fast.grp = s.fast.grp.recvRowAck msg.1) ∨
-    (isZeroStubRow msg.1 = true ∧ msg.2 = [] ∧ 5 ≤ participants.length ∧
-      (s.handleMsg msg).fast.grp = s.fast.grp.recvRow msg.1 (zeroStubQuorum, RowBody.full [])) := by
+    (isZeroStubRow msg.1 = true ∧ msg.2 = [] ∧
+      (s.handleMsg msg).fast.grp = s.fast.grp.recvEkrStub msg.1) := by
   have hV : ∀ (src : ℕ) (o : Option ConsensusVal) (F : Fast),
       (F.recvVote src o).grp = F.grp := fun src o F => by
     unfold Fast.recvVote
@@ -5757,11 +5755,10 @@ theorem handleMsg_grp (msg : Message) (s : Node) :
   · exact .inl rfl
   · simp only [Fast.recv]
     split
-    · split_ifs with hs0 hzv hzs h5
+    · split_ifs with hs0 hzv hzs
       · exact .inl (Fast.recvVotePreNom_fields _ _).2.2.2.2.2.2.1
       · exact .inl (Fast.recvVoteOwn_fields _ _).2.2.2.2.2.1
-      · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨hzs, rfl, of_decide_eq_true h5, rfl⟩))))))))
-      · exact .inl rfl
+      · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨hzs, rfl, rfl⟩))))))))
       · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨by simp [isRowAck, hs0, hzv, hzs], rfl⟩))))))))
     · split
       · next hb =>
@@ -6995,8 +6992,7 @@ def _root_.Das.PreNomMsg (nid : ℕ) (p : ByteString) (F : Fast) : Prop :=
     ((∃ u, F.preNomOut = some u ∧ p = encodePreNomVal u) ∨
      (∃ u k, F.preNomOut = some u ∧ F.hintOut[k]? = some u ∧ p = encodePreNomHint k) ∨
      (isZeroPreNom nid = true ∧ ∃ u, F.preNomOut = some u ∧ F.vote = some (some u) ∧ p = encodeVotePreNom))) ∨
-  (∃ b, F.grp.row = some b ∧ F.vote = some none ∧
-    (isZeroStubRow nid = true ∧ 5 ≤ participants.length ∧ b = (zeroStubQuorum, RowBody.full [])) ∧ p = [])
+  (∃ b, F.grp.row = some b ∧ F.vote = some none ∧ isEkrStub nid b.1 = true ∧ p = [])
 
 variable [ConsensusValSerial] in
 theorem fastSend_preNom_fields (nid : ℕ) (s : Node) :
@@ -7222,8 +7218,7 @@ theorem fastSend_vote_new {nid : ℕ} {s : Node} {o : Option ConsensusVal}
         encodeVoteOwnFor nid ∈ (s.fastSend nid).2) ∨
       (o = none ∧ ∃ b, (s.fastSend nid).1.fast.grp.row = some b ∧
         (encodeCast b ∈ (s.fastSend nid).2 ∨
-          (isZeroStubRow nid = true ∧ 5 ≤ participants.length ∧ b = (zeroStubQuorum, .full []) ∧
-            [] ∈ (s.fastSend nid).2) ∨
+          (isEkrStub nid b.1 = true ∧ [] ∈ (s.fastSend nid).2) ∨
           (∃ v L, s.proposal = some v ∧ b = (b.1, .full (v :: L)) ∧
             encodeCastOwn b.1 v L ∈ (s.fastSend nid).2) ∨
           ∃ body isFinal, b = (b.1, resolveHintBody s.fast.hintOut body) ∧
@@ -7237,7 +7232,7 @@ theorem fastSend_vote_new {nid : ℕ} {s : Node} {o : Option ConsensusVal}
       (s.fastSend nid).2 := fun _ h =>
     List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ h))
   rcases Fast.castVote_vote_new h with h | h | ⟨v, hp, hsent, ho, hvo⟩ |
-    ⟨h1, b, h2, h3 | ⟨hzs, h5, hzb, h3⟩ | ⟨v, L, hp, hb, h3⟩ | ⟨body, isFinal, hb, hmk, h3⟩⟩ | ⟨v, k, ho, ht, h3⟩ | ⟨v, ho, ht, h3⟩
+    ⟨h1, b, h2, h3 | ⟨hekr, h3⟩ | ⟨v, L, hp, hb, h3⟩ | ⟨body, isFinal, hb, hmk, h3⟩⟩ | ⟨v, k, ho, ht, h3⟩ | ⟨v, ho, ht, h3⟩
   rotate_right
   · exact .inr (.inr (.inr (.inr (.inr ⟨v, ho, (preCast_voteTicks nid s).symm.trans ht, hm h3⟩))))
   rotate_right
@@ -7248,7 +7243,7 @@ theorem fastSend_vote_new {nid : ℕ} {s : Node} {o : Option ConsensusVal}
     rw [(fastSend_sent nid s).1]
     exact hsent
   · exact .inr (.inr (.inr (.inl ⟨h1, b, h2, .inl (hm h3)⟩)))
-  · exact .inr (.inr (.inr (.inl ⟨h1, b, h2, .inr (.inl ⟨hzs, h5, hzb, hm h3⟩)⟩)))
+  · exact .inr (.inr (.inr (.inl ⟨h1, b, h2, .inr (.inl ⟨hekr, hm h3⟩)⟩)))
   · exact .inr (.inr (.inr (.inl ⟨h1, b, h2, .inr (.inr (.inl ⟨v, L, (Node.ownReference_spec.1 hp).1, hb, hm h3⟩))⟩)))
   · rw [(preCast_hint nid s).1] at hb h3
     exact .inr (.inr (.inr (.inl ⟨h1, b, h2, .inr (.inr (.inr ⟨body, isFinal, hb, hmk, hm h3⟩))⟩)))
@@ -8877,14 +8872,14 @@ theorem _root_.Das.PreNomMsg.ne_253 {nid : ℕ} {p : ByteString} {F : Fast}
 
 theorem _root_.Das.PreNomMsg.not_isVoteOwn {nid : ℕ} {p : ByteString} {F : Fast}
     (h : PreNomMsg nid p F) : isVoteOwn nid p = false := by
-  rcases h with ⟨rfl, ⟨u, -, rfl⟩ | ⟨u, k, -, -, rfl⟩ | ⟨-, u, -, -, rfl⟩⟩ | ⟨b, -, -, ⟨hzs, -, -⟩, rfl⟩
+  rcases h with ⟨rfl, ⟨u, -, rfl⟩ | ⟨u, k, -, -, rfl⟩ | ⟨-, u, -, -, rfl⟩⟩ | ⟨b, -, -, hekr, rfl⟩
   · unfold encodePreNomVal; cases ConsensusValSerial.encode u <;> simp [isVoteOwn, encodeVoteOwn]
   · rcases encodePreNomHint_cases k with ⟨b, hge, -, -, h⟩ | ⟨b, r, h⟩ <;> rw [h]
     · have hne : b ≠ 126 := fun heq => by rw [heq] at hge; simp at hge
       simp [isVoteOwn, encodeVoteOwn, hne]
     · simp [isVoteOwn, encodeVoteOwn]
   · simp [encodeVotePreNom, isVoteOwn, encodeVoteOwn, isZeroVoteOwn]
-  · have hzv := (isZeroVoteOwn_of_isZeroStubRow hzs).1
+  · have hzv := (isZeroVoteOwn_of_isZeroStubRow (isZeroStubRow_of_isEkrStub hekr)).1
     simp [isVoteOwn, encodeVoteOwn, hzv]
 
 theorem _root_.Das.PreNomMsg.ne_voteOwn {nid : ℕ} {p : ByteString} {F : Fast}
@@ -8998,14 +8993,14 @@ theorem _root_.Das.PreNomMsg.decodeActivated {nid : ℕ} {p : ByteString} {F : F
 
 theorem _root_.Das.PreNomMsg.not_isRowAck {nid : ℕ} {p : ByteString} {F : Fast}
     (h : PreNomMsg nid p F) : isRowAck nid p = false := by
-  rcases h with ⟨rfl, ⟨u, -, rfl⟩ | ⟨u, k, -, -, rfl⟩ | ⟨hzp, u, -, -, rfl⟩⟩ | ⟨b, -, -, ⟨hzs, -, -⟩, rfl⟩
+  rcases h with ⟨rfl, ⟨u, -, rfl⟩ | ⟨u, k, -, -, rfl⟩ | ⟨hzp, u, -, -, rfl⟩⟩ | ⟨b, -, -, hekr, rfl⟩
   · unfold encodePreNomVal; cases ConsensusValSerial.encode u <;> simp [isRowAck]
   · rcases encodePreNomHint_cases k with ⟨b, hge, -, -, h⟩ | ⟨b, r, h⟩ <;> rw [h]
     · have hne : b ≠ 80 := fun heq => by rw [heq] at hge; simp at hge
       simp [isRowAck, hne]
     · simp [isRowAck]
   · simp [encodeVotePreNom, isRowAck, hzp]
-  · simp [isRowAck, hzs]
+  · simp [isRowAck, isZeroStubRow_of_isEkrStub hekr]
 
 theorem _root_.Das.PreNomMsg.decodeInputMsg {nid : ℕ} {p : ByteString} {F : Fast}
     (h : PreNomMsg nid p F) : Das.decodeInputMsg p = none := by
@@ -10739,7 +10734,15 @@ omit [ConsensusInputConfig] [ConsensusValSerial] [ConsensusNodeAssump] [AsksConf
 /-- In a standard configuration, an EKR 0-byte stub sender `j` for `S` is never in `rowKeep S`. -/
 theorem _root_.Das.not_mem_rowKeep_of_isEkrStub (f : ℕ) [StandardConfig f] {j : ℕ} {S : List ℕ}
     (h : isEkrStub j S = true) : j ∉ rowKeep S := by
-  simp [isEkrStub] at h
+  simp only [isEkrStub, Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at h
+  obtain ⟨⟨⟨rfl, hpar⟩, hfr⟩, Q, hQ, rfl⟩ := h
+  have hp := StandardConfig.participants_eq (f := f)
+  have hf2 : f = 2 := by rw [hp, List.length_range] at hpar; omega
+  subst hf2
+  unfold rowKeep canonNodes
+  rw [hp, hfr]
+  simp only [ekrQuorums4, List.mem_cons, List.not_mem_nil, or_false] at hQ
+  rcases hQ with rfl | rfl | rfl | rfl | rfl <;> decide
 
 /-- The reports of a quorum containing `rowKeep b.1` certify its value: each honest member has
 voted for it, cast a row for the group, or cast a 0-byte EKR stub row for the group's intersecting
@@ -10826,7 +10829,8 @@ structure GroupInv (st : (impl f).State) : Prop where
       ((∃ r, ((impl f).node st j).fast.grp.row = some r ∧ r.1 = b.1) ∨
         ((impl f).node st j).fast.vote = some (some b.2))
   ekrStubSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → isZeroStubRow msg.1 = true →
-    msg.2 = [] → ((impl f).node st msg.1).fast.grp.row = some (zeroStubQuorum, RowBody.full [])
+    msg.2 = [] → ∃ S body, isEkrStub msg.1 S = true ∧
+      ((impl f).node st msg.1).fast.grp.row = some (S, body)
   ekrStubRecv : ∀ n, ∀ j ∈ ((impl f).node st n).fast.grp.ekrStubMsgs, nodeIsByz j = false →
     ∃ S body, isEkrStub j S = true ∧ ((impl f).node st j).fast.grp.row = some (S, body)
   noneStateSent : ∀ n, ((impl f).node st n).fast.grp.state = some none →
@@ -10935,7 +10939,7 @@ theorem step_grp_mono {st st' : (impl f).State} (hstep : (impl f).sem.step st st
     exact hv b (h2.symm.trans hb)
   · rw [e1]
     rcases Node.handleMsg_grp msg ((impl f).node st n) with e | ⟨b, -, e⟩ | ⟨v, b, -, -, e⟩ |
-        ⟨b, -, e⟩ | ⟨-, e⟩ | ⟨b, -, e⟩ | ⟨S, -, e⟩ | ⟨hk, -⟩ | ⟨-, e⟩ | ⟨-, -, -, e⟩ <;> first | rw [e] | skip
+        ⟨b, -, e⟩ | ⟨-, e⟩ | ⟨b, -, e⟩ | ⟨S, -, e⟩ | ⟨hk, -⟩ | ⟨-, e⟩ | ⟨-, -, e⟩ <;> first | rw [e] | skip
     · exact ⟨fun _ h => h, fun _ h => h, List.Subset.refl _, List.Subset.refl _, id,
         List.Subset.refl _, List.Subset.refl _, List.Subset.refl _, List.Subset.refl _⟩
     · obtain ⟨h1, h2, h3, h4, h5, h6, h7, -, h8, -⟩ := (Group.recv_fields msg.1 ((impl f).node st n).fast.grp).1 b
@@ -10969,10 +10973,11 @@ theorem step_grp_mono {st st' : (impl f).State} (hstep : (impl f).sem.step st st
         Group.recvRowAck_fields msg.1 ((impl f).node st n).fast.grp
       rw [h1, h2, h3, h4, h5, h6, (Group.recv_ekrStubMsgs _ _).2.2.2.2]
       exact ⟨fun _ h => h, fun _ h => h, List.Subset.refl _, List.Subset.refl _, id, h8, List.Subset.refl _, h7, List.Subset.refl _⟩
-    · obtain ⟨h1, h2, h3, h4, h5, h6, h7, -, h8, -⟩ :=
-        (Group.recv_fields msg.1 ((impl f).node st n).fast.grp).1 (zeroStubQuorum, RowBody.full [])
-      rw [h1, h2, h3, h4, h5, h6, (Group.recv_ekrStubMsgs _ _).1]
-      exact ⟨fun _ h => h, fun _ h => h, h7, List.Subset.refl _, id, h8, List.Subset.refl _, List.Subset.refl _, List.Subset.refl _⟩
+    · obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, -⟩ :=
+        Group.recvEkrStub_fields msg.1 ((impl f).node st n).fast.grp
+      rw [h1, h2, h3, h4, h5, h6, h7, h8]
+      exact ⟨fun _ h => h, fun _ h => h, List.Subset.refl _, List.Subset.refl _, id,
+        List.Subset.refl _, List.Subset.refl _, List.Subset.refl _, h9⟩
 
 omit [ConsensusCommittee] [ConsensusNodeAssump] [AsksConfig] [TroConfig] in
 /-- Messages do not change the row, state, or `stateSent` flag of a node. -/
@@ -10981,7 +10986,7 @@ theorem handleMsg_grp_own (msg : Message) (s : Node) :
       (s.handleMsg msg).fast.grp.state = s.fast.grp.state ∧
       (s.handleMsg msg).fast.grp.stateSent = s.fast.grp.stateSent := by
   rcases Node.handleMsg_grp msg s with e | ⟨b, -, e⟩ | ⟨v, b, -, -, e⟩ |
-      ⟨b, -, e⟩ | ⟨-, e⟩ | ⟨b, -, e⟩ | ⟨S, -, e⟩ | ⟨hk, -⟩ | ⟨-, e⟩ | ⟨-, -, -, e⟩ <;> first | rw [e] | skip
+      ⟨b, -, e⟩ | ⟨-, e⟩ | ⟨b, -, e⟩ | ⟨S, -, e⟩ | ⟨hk, -⟩ | ⟨-, e⟩ | ⟨-, -, e⟩ <;> first | rw [e] | skip
   · exact ⟨rfl, rfl, rfl⟩
   · exact ⟨((Group.recv_fields _ _).1 _).1, ((Group.recv_fields _ _).1 _).2.1,
       ((Group.recv_fields _ _).1 _).2.2.1⟩
@@ -10998,8 +11003,8 @@ theorem handleMsg_grp_own (msg : Message) (s : Node) :
   · exact ⟨hk.row, hk.state, hk.stateSent⟩
   · exact ⟨(Group.recvRowAck_fields _ _).1, (Group.recvRowAck_fields _ _).2.1,
       (Group.recvRowAck_fields _ _).2.2.1⟩
-  · exact ⟨((Group.recv_fields _ _).1 _).1, ((Group.recv_fields _ _).1 _).2.1,
-      ((Group.recv_fields _ _).1 _).2.2.1⟩
+  · exact ⟨(Group.recvEkrStub_fields _ _).1, (Group.recvEkrStub_fields _ _).2.1,
+      (Group.recvEkrStub_fields _ _).2.2.1⟩
 
 omit [TroConfig] in
 /-- The reports of honest nodes that certify a value are kept. -/
@@ -11343,7 +11348,7 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
       · rw [e1, (Node.fastSend_fast _ _).2.2.2.2] at h; exact hold h
       · rw [e1] at h
         rcases Node.handleMsg_grp msg ((impl f).node st n) with e2 | ⟨b, hd, e2⟩ |
-            ⟨v, b, hdv, hown, e2⟩ | ⟨b, hd, e2⟩ | ⟨-, e2⟩ | ⟨b, -, e2⟩ | ⟨S, -, e2⟩ | ⟨hk, hr⟩ | ⟨-, e2⟩ | ⟨hzs, hnil, -, e2⟩ <;>
+            ⟨v, b, hdv, hown, e2⟩ | ⟨b, hd, e2⟩ | ⟨-, e2⟩ | ⟨b, -, e2⟩ | ⟨S, -, e2⟩ | ⟨hk, hr⟩ | ⟨-, e2⟩ | ⟨-, -, e2⟩ <;>
           first | rw [e2] at h | skip
         · exact hold h
         · rcases ((Group.recv_fields _ _).1 _).2.2.2.2.2.2.2.1 _ h with h | rfl
@@ -11369,9 +11374,7 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
           · rw [← e1] at hof
             exact (H'.row_of hof hh).1
         · rw [(Group.recvRowAck_fields _ _).2.2.2.2.1] at h; exact hold h
-        · rcases ((Group.recv_fields _ _).1 _).2.2.2.2.2.2.2.1 _ h with h | rfl
-          · exact hold h
-          · exact (M _).1 _ (ih.ekrStubSent msg hm hh hzs hnil)
+        · rw [(Group.recvEkrStub_fields _ _).2.2.2.2.1] at h; exact hold h
     -- 4. ownRowRecv
     · have hold : e ∈ ((impl f).node st n).fast.grp.ownRowMsgs →
           ∃ v, ((impl f).node st' e.1).ownReference = some v ∧
@@ -11383,7 +11386,7 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
       · rw [e1, (Node.fastSend_fast _ _).2.2.2.2] at h; exact hold h
       · rw [e1] at h
         rcases Node.handleMsg_grp msg ((impl f).node st n) with e2 | ⟨b, -, e2⟩ |
-            ⟨v, b, -, -, e2⟩ | ⟨b, hd, e2⟩ | ⟨-, e2⟩ | ⟨b, -, e2⟩ | ⟨S, -, e2⟩ | ⟨hk, hr⟩ | ⟨-, e2⟩ | ⟨-, -, -, e2⟩ <;>
+            ⟨v, b, -, -, e2⟩ | ⟨b, hd, e2⟩ | ⟨-, e2⟩ | ⟨b, -, e2⟩ | ⟨S, -, e2⟩ | ⟨hk, hr⟩ | ⟨-, e2⟩ | ⟨-, -, e2⟩ <;>
           first | rw [e2] at h | skip
         · exact hold h
         · rw [((Group.recv_fields _ _).1 _).2.2.2.1] at h; exact hold h
@@ -11397,7 +11400,7 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
         · rw [((Group.recv_fields _ _).2.2 _).2.2.2.1] at h; exact hold h
         · rw [hk.ownRowMsgs] at h; exact hold h
         · rw [(Group.recvRowAck_fields _ _).2.2.2.1] at h; exact hold h
-        · rw [((Group.recv_fields _ _).1 _).2.2.2.1] at h; exact hold h
+        · rw [(Group.recvEkrStub_fields _ _).2.2.2.1] at h; exact hold h
     -- 5. noneSent
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, -, he⟩ | he |
           ⟨o, -, he⟩ | ⟨v, -, -, he⟩ | ⟨v, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩ |
@@ -11466,7 +11469,7 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
       · rw [e1, (Node.fastSend_fast _ _).2.2.2.2] at h; exact hold h
       · rw [e1] at h
         rcases Node.handleMsg_grp msg ((impl f).node st n) with e2 | ⟨b, -, e2⟩ |
-            ⟨v, b, -, -, e2⟩ | ⟨b, -, e2⟩ | ⟨hq, e2⟩ | ⟨b, hd, e2⟩ | ⟨S, -, e2⟩ | ⟨hk, hr⟩ | ⟨-, e2⟩ | ⟨-, -, -, e2⟩ <;>
+            ⟨v, b, -, -, e2⟩ | ⟨b, -, e2⟩ | ⟨hq, e2⟩ | ⟨b, hd, e2⟩ | ⟨S, -, e2⟩ | ⟨hk, hr⟩ | ⟨-, e2⟩ | ⟨-, -, e2⟩ <;>
           first | rw [e2] at h | skip
         · exact hold h
         · rw [((Group.recv_fields _ _).1 _).2.2.2.2.1] at h; exact hold h
@@ -11483,7 +11486,7 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
         · rw [((Group.recv_fields _ _).2.2 _).2.2.2.2.2.1] at h; exact hold h
         · rw [hk.stateMsgs] at h; exact hold h
         · rw [(Group.recvRowAck_fields _ _).2.2.2.2.2.1] at h; exact hold h
-        · rw [((Group.recv_fields _ _).1 _).2.2.2.2.1] at h; exact hold h
+        · rw [(Group.recvEkrStub_fields _ _).2.2.2.2.2.1] at h; exact hold h
     -- 8. ackSent
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, -, he⟩ | he |
           ⟨o, -, he⟩ | ⟨v, -, -, he⟩ | ⟨v, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩ |
@@ -11524,7 +11527,7 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
       · rw [e1, (Node.fastSend_fast _ _).2.2.2.2] at h; exact hold h
       · rw [e1] at h
         rcases Node.handleMsg_grp msg ((impl f).node st n) with e2 | ⟨b, hd, e2⟩ |
-            ⟨v, b, -, hown, e2⟩ | ⟨b, hd, e2⟩ | ⟨-, e2⟩ | ⟨b, -, e2⟩ | ⟨S, hd, e2⟩ | ⟨hk, hr⟩ | ⟨hq, e2⟩ | ⟨hzs, hnil, -, e2⟩ <;>
+            ⟨v, b, -, hown, e2⟩ | ⟨b, hd, e2⟩ | ⟨-, e2⟩ | ⟨b, -, e2⟩ | ⟨S, hd, e2⟩ | ⟨hk, hr⟩ | ⟨hq, e2⟩ | ⟨-, -, e2⟩ <;>
           first | rw [e2] at h | skip
         · exact hold h
         · rcases ((Group.recv_fields _ _).1 _).2.2.2.2.2.2.2.2.2 _ h with h | ⟨hra, rfl⟩
@@ -11590,15 +11593,7 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
             · have hrb := ih.rowRecv n _ hb hh
               have hvn := (ih.row _ _ hrb).1
               rw [hv] at hvn; cases hvn
-        · rcases ((Group.recv_fields _ _).1 _).2.2.2.2.2.2.2.2.2 _ h with h | ⟨hra, rfl⟩
-          · exact hold h
-          · obtain ⟨c, hc, ⟨r, hr', hrc⟩ | hv⟩ := ih.rowAckRecv n _ hra hh
-            · have hrb := ih.ekrStubSent msg hm hh hzs hnil
-              rw [hr'] at hrb; cases hrb
-              exact ⟨c, (M _).2.1 _ hc, hrc.symm⟩
-            · have hrb := ih.ekrStubSent msg hm hh hzs hnil
-              have hvn := (ih.row _ _ hrb).1
-              rw [hv] at hvn; cases hvn
+        · rw [(Group.recvEkrStub_fields _ _).2.2.2.2.2.2.1] at h; exact hold h
     -- 9b. rowAckSent
     · have hira : msg.2 = [80] ∨ msg.2 = [] := by
         simp only [isRowAck, Bool.or_eq_true, beq_iff_eq, Bool.and_eq_true, List.isEmpty_iff] at hq
@@ -11670,7 +11665,7 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
       · rw [e1, (Node.fastSend_fast _ _).2.2.2.2] at h; exact hold h
       · rw [e1] at h
         rcases Node.handleMsg_grp msg ((impl f).node st n) with e2 | ⟨b, -, e2⟩ |
-            ⟨v, b, -, -, e2⟩ | ⟨b, -, e2⟩ | ⟨-, e2⟩ | ⟨b, -, e2⟩ | ⟨S, -, e2⟩ | ⟨hk, hr⟩ | ⟨hq, e2⟩ | ⟨-, -, -, e2⟩ <;>
+            ⟨v, b, -, -, e2⟩ | ⟨b, -, e2⟩ | ⟨-, e2⟩ | ⟨b, -, e2⟩ | ⟨S, -, e2⟩ | ⟨hk, hr⟩ | ⟨hq, e2⟩ | ⟨-, -, e2⟩ <;>
           first | rw [e2] at h | skip
         · exact hold h
         · rw [((Group.recv_fields _ _).1 _).2.2.2.2.2.1] at h; exact hold h
@@ -11685,13 +11680,14 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
           · obtain ⟨b, h1, h2⟩ := ih.rowAckSent msg hm hh hq
             exact ⟨b, (M _).2.1 _ h1, h2.imp (fun ⟨r, hr, hrb⟩ => ⟨r, (M _).1 _ hr, hrb⟩)
               (fun hv => step_vote_mono hstep hv)⟩
-        · rw [((Group.recv_fields _ _).1 _).2.2.2.2.2.1] at h; exact hold h
+        · rw [(Group.recvEkrStub_fields _ _).2.2.2.2.2.2.2.1] at h; exact hold h
     -- 9d. ekrStubSent
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, -, he⟩ | he |
           ⟨o, -, he⟩ | ⟨v, -, -, he⟩ | ⟨v, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩ |
           ⟨S, v, L, -, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩ |
           ⟨S, late, -, -, -, he⟩ | ⟨pre, fresh, -, he⟩ | ⟨vK, kK, -, -, heK⟩ | hpn
-      · exact (M _).1 _ (ih.ekrStubSent msg hm hh hzs hnil)
+      · obtain ⟨S, body, hekr, hr⟩ := ih.ekrStubSent msg hm hh hzs hnil
+        exact ⟨S, body, hekr, (M _).1 _ hr⟩
       · rw [hh] at hb; cases hb
       · rw [hnil] at he; simp [encodeActivated] at he
       · rw [hnil] at he; exact absurd he.symm (encodeInput_disjoint _ _ participants.length).2.2.2.2.2.2.2.2.2.2.1
@@ -11723,9 +11719,9 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
       · rw [hnil] at he; exact absurd he.symm (encodeHintRow_ne_rowAck _ _ _ _)
       · rw [hnil] at he; exact absurd he.symm (encodeHint_ne_nil _ _ _)
       · rw [hnil] at heK; exact absurd heK.symm (encodeHintVote_ne_rowAck kK)
-      · rcases hpn with ⟨h1, -⟩ | ⟨b, hb, -, ⟨-, -, rfl⟩, -⟩
+      · rcases hpn with ⟨h1, -⟩ | ⟨b, hb, -, hekr, -⟩
         · exact absurd h1 (isZeroVoteOwn_of_isZeroStubRow hzs).2
-        · exact hb
+        · exact ⟨b.1, b.2, hekr, hb⟩
     -- 9e. ekrStubRecv
     · have hold : j ∈ ((impl f).node st n).fast.grp.ekrStubMsgs →
           ∃ S body, isEkrStub j S = true ∧ ((impl f).node st' j).fast.grp.row = some (S, body) := fun h => by
@@ -11736,7 +11732,7 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
       · rw [e1, (Node.fastSend_fast _ _).2.2.2.2] at h; exact hold h
       · rw [e1] at h
         rcases Node.handleMsg_grp msg ((impl f).node st n) with e2 | ⟨b, -, e2⟩ |
-            ⟨v, b, -, -, e2⟩ | ⟨b, -, e2⟩ | ⟨-, e2⟩ | ⟨b, -, e2⟩ | ⟨S, -, e2⟩ | ⟨hk, hr⟩ | ⟨-, e2⟩ | ⟨-, -, -, e2⟩ <;>
+            ⟨v, b, -, -, e2⟩ | ⟨b, -, e2⟩ | ⟨-, e2⟩ | ⟨b, -, e2⟩ | ⟨S, -, e2⟩ | ⟨hk, hr⟩ | ⟨-, e2⟩ | ⟨hzs, hnil, e2⟩ <;>
           first | rw [e2] at h | skip
         · exact hold h
         · rw [(Group.recv_ekrStubMsgs _ _).1] at h; exact hold h
@@ -11747,7 +11743,10 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
         · rw [(Group.recv_ekrStubMsgs _ _).2.2.1] at h; exact hold h
         · rw [hk.ekrStubMsgs] at h; exact hold h
         · rw [(Group.recv_ekrStubMsgs _ _).2.2.2.2] at h; exact hold h
-        · rw [(Group.recv_ekrStubMsgs _ _).1] at h; exact hold h
+        · rcases (Group.recvEkrStub_fields _ _).2.2.2.2.2.2.2.2.2 _ h with h | rfl
+          · exact hold h
+          · obtain ⟨S, body, hekr, hr⟩ := ih.ekrStubSent msg hm hh hzs hnil
+            exact ⟨S, body, hekr, (M _).1 _ hr⟩
     -- 10. noneStateSent
     · rcases step_grp hstep n with e1 | ⟨-, e1 | ⟨msg, -, e1⟩⟩
       · rw [e1] at h ⊢; exact ih.noneStateSent n h
@@ -11783,7 +11782,7 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
       · rw [e1, (Node.fastSend_fast _ _).2.2.2.2] at h; exact ih.rowLen n e h
       · rw [e1] at h
         rcases Node.handleMsg_grp msg ((impl f).node st n) with e2 | ⟨b, hd, e2⟩ |
-            ⟨v, b, -, hown, e2⟩ | ⟨b, hd, e2⟩ | ⟨-, e2⟩ | ⟨b, -, e2⟩ | ⟨S, -, e2⟩ | ⟨hk, hr⟩ | ⟨-, e2⟩ | ⟨-, -, h5, e2⟩ <;>
+            ⟨v, b, -, hown, e2⟩ | ⟨b, hd, e2⟩ | ⟨-, e2⟩ | ⟨b, -, e2⟩ | ⟨S, -, e2⟩ | ⟨hk, hr⟩ | ⟨-, e2⟩ | ⟨-, -, e2⟩ <;>
           first | rw [e2] at h | skip
         · exact ih.rowLen n e h
         · rcases ((Group.recv_fields _ _).1 _).2.2.2.2.2.2.2.1 _ h with h | rfl
@@ -11805,16 +11804,14 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
           · rw [← e1] at hm'
             exact H'.rowLen n m hm'
         · rw [(Group.recvRowAck_fields _ _).2.2.2.2.1] at h; exact ih.rowLen n e h
-        · rcases ((Group.recv_fields _ _).1 _).2.2.2.2.2.2.2.1 _ h with h | rfl
-          · exact ih.rowLen n e h
-          · exact h5
+        · rw [(Group.recvEkrStub_fields _ _).2.2.2.2.1] at h; exact ih.rowLen n e h
     -- 13. ownRowLen
     · rcases step_grp hstep n with e1 | ⟨-, e1 | ⟨msg, hm, e1⟩⟩
       · rw [e1] at h; exact ih.ownRowLen n e h
       · rw [e1, (Node.fastSend_fast _ _).2.2.2.2] at h; exact ih.ownRowLen n e h
       · rw [e1] at h
         rcases Node.handleMsg_grp msg ((impl f).node st n) with e2 | ⟨b, -, e2⟩ |
-            ⟨v, b, -, -, e2⟩ | ⟨b, hd, e2⟩ | ⟨-, e2⟩ | ⟨b, -, e2⟩ | ⟨S, -, e2⟩ | ⟨hk, hr⟩ | ⟨-, e2⟩ | ⟨-, -, -, e2⟩ <;>
+            ⟨v, b, -, -, e2⟩ | ⟨b, hd, e2⟩ | ⟨-, e2⟩ | ⟨b, -, e2⟩ | ⟨S, -, e2⟩ | ⟨hk, hr⟩ | ⟨-, e2⟩ | ⟨-, -, e2⟩ <;>
           first | rw [e2] at h | skip
         · exact ih.ownRowLen n e h
         · rw [((Group.recv_fields _ _).1 _).2.2.2.1] at h; exact ih.ownRowLen n e h
@@ -11827,7 +11824,7 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
         · rw [((Group.recv_fields _ _).2.2 _).2.2.2.1] at h; exact ih.ownRowLen n e h
         · rw [hk.ownRowMsgs] at h; exact ih.ownRowLen n e h
         · rw [(Group.recvRowAck_fields _ _).2.2.2.1] at h; exact ih.ownRowLen n e h
-        · rw [((Group.recv_fields _ _).1 _).2.2.2.1] at h; exact ih.ownRowLen n e h
+        · rw [(Group.recvEkrStub_fields _ _).2.2.2.1] at h; exact ih.ownRowLen n e h
     -- 14. commit
     · have hcert : Certified st n b → Certified st' n b := fun h =>
         h.mono (fun _ _ => step_vote_mono hstep) (fun j => (M j).1) fun j r hr => (hrow j r hr).1

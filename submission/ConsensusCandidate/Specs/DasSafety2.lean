@@ -1148,11 +1148,22 @@ theorem das_quorum_other_honest (f : ℕ) [StandardConfig f] (hf : 1 ≤ f) {q :
   omega
 
 /-- Two quorums covered by the same EKR 0-byte stub sender `j` intersect outside `{j}` in a weak
-quorum (vacuous when EKR 0-byte stubs are disabled). -/
+quorum. -/
 theorem das_ekrStub_overlap (f : ℕ) [StandardConfig f] {j : ℕ} {S S' : List ℕ}
-    (hS : isEkrStub j S = true) (_hS' : isEkrStub j S' = true) :
+    (hS : isEkrStub j S = true) (hS' : isEkrStub j S' = true) :
     IsWeakQuorum (((canonNodes S).filter fun k => inNats k (canonNodes S')).erase j) := by
-  simp [isEkrStub] at hS
+  simp only [isEkrStub, Bool.and_eq_true, decide_eq_true_eq, List.any_eq_true] at hS hS'
+  obtain ⟨⟨⟨rfl, hpar⟩, -⟩, Q, hQ, rfl⟩ := hS
+  obtain ⟨-, Q', hQ', rfl⟩ := hS'
+  have hf2 := f_eq_two_of_len7 f hpar
+  subst hf2
+  refine sublist_isWeakQuorum 2
+    (List.erase_sublist.trans (List.filter_sublist.trans List.filter_sublist)) ?_
+  unfold canonNodes
+  rw [StandardConfig.participants_eq (f := 2)]
+  simp only [ekrQuorums4, List.mem_cons, List.not_mem_nil, or_false] at hQ hQ'
+  rcases hQ with rfl | rfl | rfl | rfl | rfl <;>
+    rcases hQ' with rfl | rfl | rfl | rfl | rfl <;> decide
 
 /-- If a snapshot `R ⊆ rowMsgs` and `E ⊆ ekrStubMsgs` together with `voteMsgs` at node `m`
 certifies `b`, then `b` is certified in the global state. -/
