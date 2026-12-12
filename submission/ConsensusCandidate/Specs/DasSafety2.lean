@@ -880,8 +880,9 @@ theorem das_rowKeep_props (f : ℕ) [StandardConfig f] {S : List ℕ} (hq : IsQu
     dsimp only
     rw [das_fullRowSize_eq f]
     split_ifs with hc
-    · rw [List.length_dropLast]
-      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
+    · simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
+      have hne : canonNodes S ≠ [] := by intro h; rw [h] at hc; simp at hc
+      rw [List.length_erase_of_mem (minHintNode_mem hne)]
       omega
     · rw [List.length_drop]
       omega

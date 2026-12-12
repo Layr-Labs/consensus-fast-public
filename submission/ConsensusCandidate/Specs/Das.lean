@@ -2571,20 +2571,37 @@ quorums containing the last participant. -/
 def isLateHintNode (nid n : ℕ) : Bool :=
   decide (nid ≤ n / 2) || decide (n ≤ nid + 2)
 
-/-- Late-hint final-chunk threshold `c3` for node `nid` in an `n`-node committee. -/
+/-- Late-hint final-chunk threshold `c3` for node `nid` in an `n`-node committee:
+non-`rowFull` 2-chunk senders `{4, 5}` finalize at `(22, 23)` (`stub = 4`, `pref = 5`),
+3-chunk senders `{0, 3}` finalize at `27`, and `{1, 2, 6}` (including zero-wire self-loopback `n6`)
+finalize at `28`. -/
 def hintC3 (nid n : ℕ) : ℕ :=
   if n = 7 then
-    if nid = 4 || nid = 6 then 22 else 28
+    if nid = 4 then 22
+    else if nid = 5 then 23
+    else if nid = 0 || nid = 3 then 27
+    else 28
   else 3 * n
 
-/-- Select the member of a non-empty list with minimum `hintC3 j n`, breaking ties by highest ID
+/-- Role-selection priority for `minHintNode` (decoupled from `hintC3`): `n4` (`0`) takes the
+1-byte stub role whenever present, `n5` (`1`) takes the compact prefix role (or stub when `n4` is
+absent), and `n6` joins the 3-chunk `rowFull` set so bottleneck receiver `n6` downloads only four
+peer `vl = 28` hints and two peer full rows over the network. -/
+def prefPrio (nid n : ℕ) : ℕ :=
+  if n = 7 then
+    if nid = 4 then 0
+    else if nid = 5 then 1
+    else 2
+  else hintC3 nid n
+
+/-- Select the member of a non-empty list with minimum `prefPrio j n`, breaking ties by highest ID
 (`tieHi = true`) or lowest ID (`tieHi = false`) on ascending lists. -/
 def minHintNode (n : ℕ) (tieHi : Bool) : List ℕ → ℕ
   | [] => 0
   | x :: xs =>
     xs.foldl (fun best j =>
-      let cj := hintC3 j n
-      let cb := hintC3 best n
+      let cj := prefPrio j n
+      let cb := prefPrio best n
       if cj < cb || (tieHi && cj == cb) then j else best) x
 
 /-- EKR 0-byte stub rows disabled so every stub row identifies its quorum explicitly (`72 B` wire),
@@ -2595,12 +2612,12 @@ def isEkrStub (_ : ℕ) (_ : List ℕ) : Bool := false
 def ekrCands (_ : ℕ) : List (List ℕ) := []
 
 /-- Non-stub members of `S` (`f + 2` members in `StandardConfig f`, guaranteeing at least two
-honest non-stub row senders whenever `1 ≤ f`). For `(f + 3)`-member quorums assigns the highest-ID
-member (`c.dropLast`) the stub role. -/
+honest non-stub row senders whenever `1 ≤ f`). For `(f + 3)`-member quorums drops the member with
+minimum `prefPrio` (tie-breaking by highest ID: `n4` if present, else `n5`, else `c.last`). -/
 def rowKeep (S : List ℕ) : List ℕ :=
   let c := canonNodes S
   if c.length = fullRowSize + 1 && 2 < c.length then
-    c.dropLast
+    c.erase (minHintNode participants.length true c)
   else
     c.drop (c.length - fullRowSize)
 
@@ -3484,9 +3501,9 @@ def hintCands (proposal : Option ConsensusVal) (l : List ConsensusVal) : List Co
     l.filter fun w => !lexLt e (ConsensusValSerial.encode w)
 
 /-- Maximum rank among currently validated votes for early-candidate hint inclusion:
-`10` for non-`rowFull` 2-chunk senders `{4, 6}` and `14` for 3-chunk senders `{0, 1, 2, 3, 5}`. -/
+`10` for non-`rowFull` 2-chunk senders `{4, 5}` and `14` for 3-chunk senders `{0, 1, 2, 3, 6}`. -/
 def hintRankCap (nid : ℕ) : ℕ :=
-  if nid = 4 || nid = 6 then 10 else 14
+  if nid = 4 || nid = 5 then 10 else 14
 
 /-- Rank-filtered early candidates from `l` that are `≤ proposal` and among the `hintRankCap nid`
 smallest values in `votes`. -/
@@ -3502,15 +3519,16 @@ downlink-safe `c1 = [9, 10, 10, 11, 10, 11, 12]`, 2-chunk `{4, 6}` ending at `22
 `{0, 1, 2, 3, 5}` ending at `26..28`), falling back to `[n, 2n, 3n, 4n]` for other sizes. -/
 def hintC1 (nid n : ℕ) : ℕ :=
   if n = 7 then
-    if nid = 0 then 9
-    else if nid = 6 then 12
-    else if nid = 3 || nid = 5 then 11
+    if nid = 4 || nid = 5 then 13
+    else if nid = 3 || nid = 6 then 11
     else 10
   else n
 def hintC2 (nid n : ℕ) : ℕ :=
   if n = 7 then
-    if nid = 4 || nid = 6 then 22
-    else if nid = 1 || nid = 2 || nid = 5 then 20
+    if nid = 4 then 22
+    else if nid = 5 then 23
+    else if nid = 6 then 21
+    else if nid = 1 || nid = 2 then 20
     else 19
   else 2 * n
 def hintC4 (nid n : ℕ) : ℕ :=

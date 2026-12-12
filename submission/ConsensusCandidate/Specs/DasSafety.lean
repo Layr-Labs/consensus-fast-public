@@ -4689,7 +4689,7 @@ theorem _root_.Das.rowKeep_sublist_canonNodes (S : List ℕ) :
   unfold rowKeep
   dsimp only
   split_ifs
-  · exact List.dropLast_sublist _
+  · exact List.erase_sublist
   · exact List.drop_sublist _ _
 
 omit [ConsensusInputConfig] in
@@ -4716,8 +4716,8 @@ theorem _root_.Das.minHintNode_mem {n : ℕ} {tieHi : Bool} {l : List ℕ} (hl :
     unfold minHintNode
     have hfold : ∀ (ys : List ℕ) (acc : ℕ), acc ∈ x :: xs → (∀ y ∈ ys, y ∈ x :: xs) →
         ys.foldl (fun best j =>
-          let cj := hintC3 j n
-          let cb := hintC3 best n
+          let cj := prefPrio j n
+          let cb := prefPrio best n
           if cj < cb || (tieHi && cj == cb) then j else best) acc ∈ x :: xs := by
       intro ys
       induction ys with
