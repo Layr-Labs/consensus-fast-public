@@ -2791,13 +2791,15 @@ quorums containing the last participant. -/
 def isLateHintNode (nid n : ℕ) : Bool :=
   decide (nid ≤ n / 2) || decide (n ≤ nid + 2)
 
-/-- Late-hint final-chunk threshold `c3` for node `nid` in an `n`-node committee:
-non-`rowFull` 2-chunk senders `{4, 5}` finalize at `(22, 23)` (`stub = 4`, `pref = 5`),
-and all five 3-chunk `rowFull` senders `{0, 1, 2, 3, 6}` finalize at `28` (full 28-value coverage). -/
+/-- Final early-candidate chunk threshold for `n = 7`: non-`rowFull` 2-chunk senders `{4, 5}`
+finalize at `(20, 23)` (`stub = 4`, `pref = 5`), `{2, 3}` finalize at `27`, and `{0, 1, 6}`
+finalize at `28` (preserving full 28-value coverage on the bottleneck `{0, 1, 6}` roles while
+relieving Hop-2 `split-brain` congestion from `{2, 3, 4}`). -/
 def hintC3 (nid n : ℕ) : ℕ :=
   if n = 7 then
-    if nid = 4 then 22
+    if nid = 4 then 20
     else if nid = 5 then 23
+    else if nid = 2 || nid = 3 then 27
     else 28
   else 3 * n
 
@@ -3763,8 +3765,7 @@ def hintC1 (nid n : ℕ) : ℕ :=
   else n
 def hintC2 (nid n : ℕ) : ℕ :=
   if n = 7 then
-    if nid = 4 then 22
-    else if nid = 5 then 23
+    if nid = 5 then 23
     else if nid = 6 then 21
     else 20
   else 2 * n
@@ -3772,9 +3773,14 @@ def hintC4 (nid n : ℕ) : ℕ :=
   if n = 7 then hintC3 nid n
   else hintChunks * n
 
-/-- Per-participant final-chunk capacity (`hintFinalCap` across all participants). -/
-def hintFinalCapFor (_ _ : ℕ) : ℕ :=
-  hintFinalCap
+/-- Per-participant final-chunk capacity: stub sender `n4` caps at `3`, prefix sender `n5` caps at
+`4`, and `rowFull` 3-chunk senders retain `hintFinalCap` (`5`). -/
+def hintFinalCapFor (nid n : ℕ) : ℕ :=
+  if n = 7 then
+    if nid = 4 then 3
+    else if nid = 5 then 4
+    else hintFinalCap
+  else hintFinalCap
 
 /-- Final-chunk slice emitted by `nid`. -/
 def hintFinalTake (nid n : ℕ) (fresh : List ConsensusVal) : List ConsensusVal :=
