@@ -45,7 +45,7 @@ def VotePayload (src : ℕ) (p : ByteString) : Prop :=
       S.length ≤ participants.length ∧ p = encodeCastOwn S v L) ∨
     (∃ (S : List ℕ) (c : ℕ) (isFinal : Bool) (body : RowBody),
       S.length ≤ participants.length ∧ nodesOfMask (maskOfNodes S) = S ∧
-      p = encodeHintRow S c isFinal body) ∨
+      p = encodeHintRow src S c isFinal body) ∨
     (isZeroStubRow src = true ∧ p = [])
 
 /-- A row is reported by a payload: the given one, an EKR 0-byte stub row, or a reference to the
