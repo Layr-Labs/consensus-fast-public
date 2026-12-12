@@ -2571,10 +2571,14 @@ quorums containing the last participant. -/
 def isLateHintNode (nid n : ℕ) : Bool :=
   decide (nid ≤ n / 2) || decide (n ≤ nid + 2)
 
-/-- Late-hint final-chunk threshold `c3` for node `nid` in an `n`-node committee. -/
+/-- Late-hint final-chunk threshold `c3` for node `nid` in an `n`-node committee:
+2-chunk senders `{4, 6}` stagger finalization at `(22, 23)` while 3-chunk senders `{0, 1, 2, 3, 5}`
+finalize at `28`. -/
 def hintC3 (nid n : ℕ) : ℕ :=
   if n = 7 then
-    if nid = 4 || nid = 6 then 22 else 28
+    if nid = 4 then 22
+    else if nid = 6 then 23
+    else 28
   else 3 * n
 
 /-- Select the member of a non-empty list with minimum `hintC3 j n`, breaking ties by highest ID
@@ -3484,9 +3488,12 @@ def hintCands (proposal : Option ConsensusVal) (l : List ConsensusVal) : List Co
     l.filter fun w => !lexLt e (ConsensusValSerial.encode w)
 
 /-- Maximum rank among currently validated votes for early-candidate hint inclusion:
-`10` for non-`rowFull` 2-chunk senders `{4, 6}` and `14` for 3-chunk senders `{0, 1, 2, 3, 5}`. -/
+`9` for non-`rowFull` 2-chunk senders `{4, 6}`, `13` for `c2 = 19` 3-chunk senders `{0, 3}`
+(whose chunk-3 window spans 9 votes `vl = 20..28`), and `14` for `c2 = 20` senders `{1, 2, 5}`. -/
 def hintRankCap (nid : ℕ) : ℕ :=
-  if nid = 4 || nid = 6 then 10 else 14
+  if nid = 4 || nid = 6 then 9
+  else if nid = 0 || nid = 3 then 13
+  else 14
 
 /-- Rank-filtered early candidates from `l` that are `≤ proposal` and among the `hintRankCap nid`
 smallest values in `votes`. -/
@@ -3502,14 +3509,14 @@ downlink-safe `c1 = [9, 10, 10, 11, 10, 11, 12]`, 2-chunk `{4, 6}` ending at `22
 `{0, 1, 2, 3, 5}` ending at `26..28`), falling back to `[n, 2n, 3n, 4n]` for other sizes. -/
 def hintC1 (nid n : ℕ) : ℕ :=
   if n = 7 then
-    if nid = 0 then 9
-    else if nid = 6 then 12
+    if nid = 4 || nid = 6 then 13
     else if nid = 3 || nid = 5 then 11
     else 10
   else n
 def hintC2 (nid n : ℕ) : ℕ :=
   if n = 7 then
-    if nid = 4 || nid = 6 then 22
+    if nid = 4 then 22
+    else if nid = 6 then 23
     else if nid = 1 || nid = 2 || nid = 5 then 20
     else 19
   else 2 * n
