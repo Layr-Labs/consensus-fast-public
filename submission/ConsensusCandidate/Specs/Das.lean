@@ -1359,11 +1359,12 @@ def curveD10k (x : ℕ) : ℕ :=
   else 8900 + ((x - 31457) * 1100) / 34078
 
 /-- Piecewise-linear asymmetric S-curve 16-bit wire-padding curve scaled to `0..10000`
-(`lo16 = 14418`, `hi16 = 38010`, `ylo = 1000`, `yhi = 8900`), monotone in `valHead16Of`. -/
+(`lo16 = 10000`, `hi16 = 44000`, `sat16 = 50000`, `ylo = 1000`, `yhi = 8900`), monotone in `valHead16Of`. -/
 def curveW10k (x : ℕ) : ℕ :=
-  if x ≤ 14418 then (x * 1000) / 14418
-  else if x ≤ 38010 then 1000 + ((x - 14418) * 7900) / 23592
-  else 8900 + ((x - 38010) * 1100) / 27525
+  if x ≤ 10000 then (x * 1000) / 10000
+  else if x ≤ 44000 then 1000 + ((x - 10000) * 7900) / 34000
+  else if x ≤ 50000 then 8900 + ((x - 44000) * 1100) / 6000
+  else 10000
 
 /-- Base CRH repetition count for valid-proposal Step-2 input pacing (`69 × 500 ns = 34.5 us`,
 combined with `20.5 us` Step-1/callback overhead = `55 us`, clearing Copy-B uplink `≤ 134.9 us`). -/
@@ -2572,13 +2573,13 @@ def isLateHintNode (nid n : ℕ) : Bool :=
   decide (nid ≤ n / 2) || decide (n ≤ nid + 2)
 
 /-- Late-hint final-chunk threshold `c3` for node `nid` in an `n`-node committee:
-non-`rowFull` 2-chunk senders `{4, 5}` finalize at `(22, 23)` (`stub = 4`, `pref = 5`),
+non-`rowFull` 2-chunk senders `{4, 5}` finalize at `(22, 24)` (`stub = 4`, `pref = 5`),
 3-chunk senders `{0, 3}` finalize at `27`, and `{1, 2, 6}` (including zero-wire self-loopback `n6`)
 finalize at `28`. -/
 def hintC3 (nid n : ℕ) : ℕ :=
   if n = 7 then
     if nid = 4 then 22
-    else if nid = 5 then 23
+    else if nid = 5 then 24
     else if nid = 0 || nid = 3 then 27
     else 28
   else 3 * n
@@ -3526,9 +3527,9 @@ def hintC1 (nid n : ℕ) : ℕ :=
 def hintC2 (nid n : ℕ) : ℕ :=
   if n = 7 then
     if nid = 4 then 22
-    else if nid = 5 then 23
+    else if nid = 5 then 24
     else if nid = 6 then 21
-    else if nid = 1 || nid = 2 then 20
+    else if nid = 2 || nid = 3 then 20
     else 19
   else 2 * n
 def hintC4 (nid n : ℕ) : ℕ :=
