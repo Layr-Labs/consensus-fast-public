@@ -879,7 +879,28 @@ theorem das_rowKeep_props (f : ℕ) [StandardConfig f] {S : List ℕ} (hq : IsQu
     unfold rowKeep
     dsimp only
     rw [das_fullRowSize_eq f]
-    split_ifs with hc
+    split_ifs with hc hf5
+    · simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq, inNats_iff] at hc hf5
+      have h5in : 5 ∈ canonNodes S := hf5.1.2
+      have hnodupC : (canonNodes S).Nodup := List.nodup_range.sublist hsubC
+      have hlen_ne : ∀ (l : List ℕ), l.Nodup → 5 ∈ l →
+          (l.filter fun j => decide (j ≠ 5)).length + 1 = l.length := by
+        intro l; induction l with
+        | nil => intro _ hm; cases hm
+        | cons a t ih =>
+          intro hnd hm
+          obtain ⟨ha, hndt⟩ := List.nodup_cons.1 hnd
+          by_cases h5 : a = 5
+          · subst h5
+            simp only [List.filter_cons, ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true,
+              ↓reduceIte, List.length_cons, Nat.add_right_cancel_iff]
+            exact congrArg List.length (List.filter_eq_self.2 fun x hx => decide_eq_true (fun h => ha (h ▸ hx)))
+          · have hmt : 5 ∈ t := (List.mem_cons.1 hm).resolve_left (Ne.symm h5)
+            have := ih hndt hmt
+            simp [h5]
+            omega
+      have := hlen_ne (canonNodes S) hnodupC h5in
+      omega
     · rw [List.length_dropLast]
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
       omega
@@ -1086,11 +1107,81 @@ theorem das_quorum_other_honest (f : ℕ) [StandardConfig f] (hf : 1 ≤ f) {q :
   omega
 
 /-- Two quorums covered by the same EKR 0-byte stub sender `j` intersect outside `{j}` in a weak
-quorum (vacuous when EKR 0-byte stubs are disabled). -/
+quorum because the family omits a common pivot. -/
 theorem das_ekrStub_overlap (f : ℕ) [StandardConfig f] {j : ℕ} {S S' : List ℕ}
-    (hS : isEkrStub j S = true) (_hS' : isEkrStub j S' = true) :
+    (hS : isEkrStub j S = true) (hS' : isEkrStub j S' = true) :
     IsWeakQuorum (((canonNodes S).filter fun k => inNats k (canonNodes S')).erase j) := by
-  simp [isEkrStub] at hS
+  have hpart : participants = List.range (3 * f + 1) := StandardConfig.participants_eq (f := f)
+  have hsplit : ∀ (p : ℕ → Bool) (l : List ℕ),
+      (l.filter p).length + (l.filter fun x => !p x).length = l.length := by
+    intro p l; induction l with
+    | nil => simp
+    | cons a t ih => cases hp : p a <;> simp [hp] <;> omega
+  have key : ∀ (piv : ℕ), piv < 7 → participants.length = 7 →
+      (canonNodes S).length = 5 → (canonNodes S').length = 5 →
+      piv ∉ canonNodes S → piv ∉ canonNodes S' →
+      IsWeakQuorum (((canonNodes S).filter fun k => inNats k (canonNodes S')).erase j) := by
+    intro piv hpiv hplen hc1 hc2 hnp1 hnp2
+    have h7 : 3 * f + 1 = 7 := by rw [hpart, List.length_range] at hplen; exact hplen
+    have hf2 : f = 2 := by omega
+    have hsub1 : (canonNodes S).Sublist (List.range 7) := by
+      rw [← h7, ← hpart]; exact List.filter_sublist
+    have hsub2 : (canonNodes S').Sublist (List.range 7) := by
+      rw [← h7, ← hpart]; exact List.filter_sublist
+    have hnd1 : (canonNodes S).Nodup := List.nodup_range.sublist hsub1
+    have hnd2 : (canonNodes S').Nodup := List.nodup_range.sublist hsub2
+    let I := (canonNodes S).filter fun k => inNats k (canonNodes S')
+    let D := (canonNodes S).filter fun k => !inNats k (canonNodes S')
+    have hID : I.length + D.length = 5 := (hsplit _ _).trans hc1
+    let U := (List.range 7).erase piv
+    have hUlen : U.length = 6 := by
+      rw [List.length_erase_of_mem (List.mem_range.2 hpiv), List.length_range]
+    have hndDc : (D ++ canonNodes S').Nodup := by
+      rw [List.nodup_append]
+      refine ⟨hnd1.filter _, hnd2, fun a ha b hb hab => ?_⟩
+      subst hab
+      have hna := (List.mem_filter.1 ha).2
+      rw [Bool.not_eq_true', Bool.eq_false_iff] at hna
+      exact hna ((inNats_iff _ _).2 hb)
+    have hDcSub : D ++ canonNodes S' ⊆ U := by
+      intro x hx
+      rcases List.mem_append.1 hx with hx | hx
+      · have hx1 := (List.mem_filter.1 hx).1
+        have hne : x ≠ piv := fun h => hnp1 (h ▸ hx1)
+        exact (List.mem_erase_of_ne hne).2 (hsub1.subset hx1)
+      · have hne : x ≠ piv := fun h => hnp2 (h ▸ hx)
+        exact (List.mem_erase_of_ne hne).2 (hsub2.subset hx)
+    have hDle : (D ++ canonNodes S').length ≤ U.length := hndDc.length_le_of_subset hDcSub
+    rw [List.length_append, hc2, hUlen] at hDle
+    have hIge : 4 ≤ I.length := by omega
+    have hEge : 3 ≤ (I.erase j).length := by
+      by_cases hjI : j ∈ I
+      · rw [List.length_erase_of_mem hjI]; omega
+      · rw [List.erase_of_not_mem hjI]; omega
+    refine ⟨(I.erase j).take (f + 1), ?_, List.take_subset _ _⟩
+    rw [StandardConfig.weak_quorums_eq (f := f), List.mem_sublistsLen]
+    refine ⟨(List.take_sublist _ _).trans ((List.erase_sublist.trans List.filter_sublist).trans ?_), ?_⟩
+    · rw [h7]; exact hsub1
+    · rw [List.length_take]; omega
+  unfold isEkrStub at hS hS'
+  dsimp only at hS hS'
+  split_ifs at hS with h1 h5 h4
+  · rw [decide_eq_true_eq] at hS; subst hS
+    split_ifs at hS' with h1' h5' h4'
+    simp only [Bool.and_eq_true, decide_eq_true_eq, inNats_iff] at h1 h1'
+    have hnp1 : 5 ∉ canonNodes S := fun hm => by
+      have := (inNats_iff 5 (canonNodes S)).2 hm; rw [this] at h5; cases h5
+    have hnp2 : 5 ∉ canonNodes S' := fun hm => by
+      have := (inNats_iff 5 (canonNodes S')).2 hm; rw [this] at h5'; cases h5'
+    exact key 5 (by decide) h1.1.1.1 h1.1.2 h1'.1.2 hnp1 hnp2
+  · rw [decide_eq_true_eq] at hS; subst hS
+    split_ifs at hS' with h1' h5' h4'
+    simp only [Bool.and_eq_true, decide_eq_true_eq, inNats_iff] at h1 h1'
+    have hnp1 : 4 ∉ canonNodes S := fun hm => by
+      have := (inNats_iff 4 (canonNodes S)).2 hm; rw [this] at h4; cases h4
+    have hnp2 : 4 ∉ canonNodes S' := fun hm => by
+      have := (inNats_iff 4 (canonNodes S')).2 hm; rw [this] at h4'; cases h4'
+    exact key 4 (by decide) h1.1.1.1 h1.1.2 h1'.1.2 hnp1 hnp2
 
 /-- If a snapshot `R ⊆ rowMsgs` and `E ⊆ ekrStubMsgs` together with `voteMsgs` at node `m`
 certifies `b`, then `b` is certified in the global state. -/
