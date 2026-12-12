@@ -1358,12 +1358,15 @@ def curveD10k (x : ℕ) : ℕ :=
   if x ≤ 31457 then (x * 8900) / 31457
   else 8900 + ((x - 31457) * 1100) / 34078
 
-/-- Piecewise-linear asymmetric S-curve 16-bit wire-padding curve scaled to `0..10000`
-(`lo16 = 14418`, `hi16 = 38010`, `ylo = 1000`, `yhi = 8900`), monotone in `valHead16Of`. -/
+/-- Piecewise-linear wide asymmetric S-curve 16-bit wire-padding curve scaled to `0..10000`
+(`lo16 = 11000`, `hi16 = 46000`, `sat16 = 56000`, `ylo = 800`, `yhi = 8900`), monotone in
+`valHead16Of`. Widening the main ramp through `[11000, 46000]` preserves arrival-time separation
+across the upper quantile range, unlocking earlier `earlyVoteMulti` triggers in `split-brain`. -/
 def curveW10k (x : ℕ) : ℕ :=
-  if x ≤ 14418 then (x * 1000) / 14418
-  else if x ≤ 38010 then 1000 + ((x - 14418) * 7900) / 23592
-  else 8900 + ((x - 38010) * 1100) / 27525
+  if x ≤ 11000 then (x * 800) / 11000
+  else if x ≤ 46000 then 800 + ((x - 11000) * 8100) / 35000
+  else if x ≤ 56000 then 8900 + ((x - 46000) * 1100) / 10000
+  else 10000
 
 /-- Base CRH repetition count for valid-proposal Step-2 input pacing (`69 × 500 ns = 34.5 us`,
 combined with `20.5 us` Step-1/callback overhead = `55 us`, clearing Copy-B uplink `≤ 134.9 us`). -/
@@ -3527,7 +3530,7 @@ def hintC2 (nid n : ℕ) : ℕ :=
     if nid = 4 then 22
     else if nid = 5 then 23
     else if nid = 6 then 21
-    else if nid = 1 || nid = 2 then 20
+    else if nid = 2 || nid = 3 then 20
     else 19
   else 2 * n
 def hintC4 (nid n : ℕ) : ℕ :=
