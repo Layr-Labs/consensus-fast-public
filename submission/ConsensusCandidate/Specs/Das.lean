@@ -1353,10 +1353,10 @@ def valHead16Of : ByteString → ℕ
   | [] => 0
 
 /-- Piecewise-linear concave 16-bit CRH-delay curve scaled to `0..10000` (`sat16 = 31457`,
-`alpha = 8900`), monotone in the first two bytes of the value (`valHead16Of`). -/
+`alpha = 9200`), monotone in the first two bytes of the value (`valHead16Of`). -/
 def curveD10k (x : ℕ) : ℕ :=
-  if x ≤ 31457 then (x * 8900) / 31457
-  else 8900 + ((x - 31457) * 1100) / 34078
+  if x ≤ 31457 then (x * 9200) / 31457
+  else 9200 + ((x - 31457) * 800) / 34078
 
 /-- Piecewise-linear wide asymmetric S-curve 16-bit wire-padding curve scaled to `0..10000`
 (`lo16 = 11000`, `hi16 = 46000`, `sat16 = 56000`, `ylo = 800`, `yhi = 8900`), monotone in
@@ -1372,16 +1372,15 @@ def curveW10k (x : ℕ) : ℕ :=
 combined with `20.5 us` Step-1/callback overhead = `55 us`, clearing Copy-B uplink `≤ 134.9 us`). -/
 def crhBaseR : ℕ := 69
 
-/-- Common CRH delay scale in `500 ns` units (`152 × 500 ns = 76 us`). -/
-def crhScaleR : ℕ := 152
+/-- Common CRH delay scale in `500 ns` units (`136 × 500 ns = 68 us`) for the `3D+4W` axis split. -/
+def crhScaleR : ℕ := 136
 
-/-- Per-sender CRH delay cap in `500 ns` units: Cluster L (`0..3`) uses ascending caps
-`(128, 136, 144, 152)` (`64, 68, 72, 76 us`) while Cluster H (`4..6`) uses `0`. -/
+/-- Per-sender CRH delay cap in `500 ns` units: Cluster L (`0..2`, 3D) uses ascending caps
+`(120, 128, 136)` (`60, 64, 68 us`) while Cluster H (`3..6`, 4W) uses `0`. -/
 def crhCapR (nid : ℕ) : ℕ :=
-  if nid = 0 then 128
-  else if nid = 1 then 136
-  else if nid = 2 then 144
-  else if nid = 3 then 152
+  if nid = 0 then 120
+  else if nid = 1 then 128
+  else if nid = 2 then 136
   else 0
 
 /-- Per-sender value-monotone CRH repetition count above `crhBaseR` from 16-bit prefix `x16`. -/
@@ -1392,13 +1391,15 @@ def crhDelayR16 (nid x16 : ℕ) : ℕ :=
 def crhDelayR (nid : ℕ) (v : ConsensusVal) : ℕ :=
   crhDelayR16 nid (valHead16Of (ConsensusValSerial.encode v))
 
-/-- Common wire-padding scale (`320` bytes). -/
-def inputPadScale : ℕ := 320
+/-- Common wire-padding scale (`335` bytes) for the `3D+4W` axis split. -/
+def inputPadScale : ℕ := 335
 
-/-- Per-sender wire-padding cap: Cluster L (`0..3`) uses `0` bytes while Cluster H (`4..6`) uses
-descending caps `(320, 305, 290)` bytes for 2D `(D, W)` anti-correlation across all 21 fault pairs. -/
+/-- Per-sender wire-padding cap: Cluster L (`0..2`, 3D) uses `0` bytes while Cluster H (`3..6`, 4W)
+uses descending caps `(335, 320, 305, 290)` bytes for higher 2D `(D, W)` resolution across all 21
+fault pairs. -/
 def inputPadCap (nid : ℕ) : ℕ :=
-  if nid = 4 then 320
+  if nid = 3 then 335
+  else if nid = 4 then 320
   else if nid = 5 then 305
   else if nid = 6 then 290
   else 0
@@ -2792,12 +2793,13 @@ def isLateHintNode (nid n : ℕ) : Bool :=
   decide (nid ≤ n / 2) || decide (n ≤ nid + 2)
 
 /-- Late-hint final-chunk threshold `c3` for node `nid` in an `n`-node committee:
-non-`rowFull` 2-chunk senders `{4, 5}` finalize at `(22, 23)` (`stub = 4`, `pref = 5`),
-and all five 3-chunk `rowFull` senders `{0, 1, 2, 3, 6}` finalize at `28` (full 28-value coverage). -/
+non-`rowFull` 2-chunk senders `{4, 5}` finalize at `(20, 23)` (`stub = 4`, `pref = 5`),
+`{2, 3}` finalize at `27`, and `{0, 1, 6}` finalize at `28`. -/
 def hintC3 (nid n : ℕ) : ℕ :=
   if n = 7 then
-    if nid = 4 then 22
+    if nid = 4 then 20
     else if nid = 5 then 23
+    else if nid = 2 || nid = 3 then 27
     else 28
   else 3 * n
 
@@ -3754,17 +3756,18 @@ def hintCandsFiltered (nid : ℕ) (proposal : Option ConsensusVal) (votes : List
     let ew := ConsensusValSerial.encode w
     decide ((votes.filter fun x => lexLt (ConsensusValSerial.encode x) ew).length < rk)
 
-/-- Staggered early-candidate thresholds `(c1, c2, c3, c4)` for `n = 7`. -/
+/-- Staggered early-candidate thresholds `(c1, c2, c3, c4)` for `n = 7` (with `hintC1 6 7 = 12`
+providing `+40 us` `net_recv` headroom at bottleneck receiver `n6` for the 4W padded inputs). -/
 def hintC1 (nid n : ℕ) : ℕ :=
   if n = 7 then
     if nid = 4 || nid = 5 then 13
-    else if nid = 3 || nid = 6 then 11
+    else if nid = 6 then 12
+    else if nid = 3 then 11
     else 10
   else n
 def hintC2 (nid n : ℕ) : ℕ :=
   if n = 7 then
-    if nid = 4 then 22
-    else if nid = 5 then 23
+    if nid = 5 then 23
     else if nid = 6 then 21
     else 20
   else 2 * n
@@ -3772,9 +3775,14 @@ def hintC4 (nid n : ℕ) : ℕ :=
   if n = 7 then hintC3 nid n
   else hintChunks * n
 
-/-- Per-participant final-chunk capacity (`hintFinalCap` across all participants). -/
-def hintFinalCapFor (_ _ : ℕ) : ℕ :=
-  hintFinalCap
+/-- Per-participant final-chunk capacity: stub sender `n4` caps at `3`, prefix sender `n5` caps at
+`4`, and 3-chunk `rowFull` senders retain `hintFinalCap` (`5`). -/
+def hintFinalCapFor (nid n : ℕ) : ℕ :=
+  if n = 7 then
+    if nid = 4 then 3
+    else if nid = 5 then 4
+    else hintFinalCap
+  else hintFinalCap
 
 /-- Final-chunk slice emitted by `nid`. -/
 def hintFinalTake (nid n : ℕ) (fresh : List ConsensusVal) : List ConsensusVal :=
