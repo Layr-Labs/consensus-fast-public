@@ -2571,20 +2571,33 @@ quorums containing the last participant. -/
 def isLateHintNode (nid n : ℕ) : Bool :=
   decide (nid ≤ n / 2) || decide (n ≤ nid + 2)
 
-/-- Late-hint final-chunk threshold `c3` for node `nid` in an `n`-node committee. -/
+/-- Late-hint final-chunk threshold `c3` for node `nid` in an `n`-node committee:
+2-chunk senders `{4, 6}` stagger finalization at `(22, 23)` and `{0, 3}` finalize at `27`
+to shrink the `vl = 28` burst from 5 nodes (`200 us`) to 3 nodes (`120 us`). -/
 def hintC3 (nid n : ℕ) : ℕ :=
   if n = 7 then
-    if nid = 4 || nid = 6 then 22 else 28
+    if nid = 4 then 22
+    else if nid = 6 then 23
+    else if nid = 0 || nid = 3 then 27
+    else 28
   else 3 * n
 
-/-- Select the member of a non-empty list with minimum `hintC3 j n`, breaking ties by highest ID
+/-- Compact-prefix role priority for `minHintNode`, decoupled from `hintC3` so 2-chunk senders
+`{4, 6}` keep prefix priority while 3-chunk `{0, 3}` finalize early at `c3 = 27` without perturbing
+`rowFull` assignments on `{4, 6}`-absent quorums. -/
+def prefPrio (nid n : ℕ) : ℕ :=
+  if n = 7 then
+    if nid = 4 || nid = 6 then 0 else 1
+  else hintC3 nid n
+
+/-- Select the member of a non-empty list with minimum `prefPrio j n`, breaking ties by highest ID
 (`tieHi = true`) or lowest ID (`tieHi = false`) on ascending lists. -/
 def minHintNode (n : ℕ) (tieHi : Bool) : List ℕ → ℕ
   | [] => 0
   | x :: xs =>
     xs.foldl (fun best j =>
-      let cj := hintC3 j n
-      let cb := hintC3 best n
+      let cj := prefPrio j n
+      let cb := prefPrio best n
       if cj < cb || (tieHi && cj == cb) then j else best) x
 
 /-- EKR 0-byte stub rows disabled so every stub row identifies its quorum explicitly (`72 B` wire),
@@ -3484,9 +3497,9 @@ def hintCands (proposal : Option ConsensusVal) (l : List ConsensusVal) : List Co
     l.filter fun w => !lexLt e (ConsensusValSerial.encode w)
 
 /-- Maximum rank among currently validated votes for early-candidate hint inclusion:
-`10` for non-`rowFull` 2-chunk senders `{4, 6}` and `14` for 3-chunk senders `{0, 1, 2, 3, 5}`. -/
+`9` for non-`rowFull` 2-chunk senders `{4, 6}` and `14` for 3-chunk senders `{0, 1, 2, 3, 5}`. -/
 def hintRankCap (nid : ℕ) : ℕ :=
-  if nid = 4 || nid = 6 then 10 else 14
+  if nid = 4 || nid = 6 then 9 else 14
 
 /-- Rank-filtered early candidates from `l` that are `≤ proposal` and among the `hintRankCap nid`
 smallest values in `votes`. -/
@@ -3503,13 +3516,14 @@ downlink-safe `c1 = [9, 10, 10, 11, 10, 11, 12]`, 2-chunk `{4, 6}` ending at `22
 def hintC1 (nid n : ℕ) : ℕ :=
   if n = 7 then
     if nid = 0 then 9
-    else if nid = 6 then 12
+    else if nid = 4 || nid = 6 then 13
     else if nid = 3 || nid = 5 then 11
     else 10
   else n
 def hintC2 (nid n : ℕ) : ℕ :=
   if n = 7 then
-    if nid = 4 || nid = 6 then 22
+    if nid = 4 then 22
+    else if nid = 6 then 23
     else if nid = 1 || nid = 2 || nid = 5 then 20
     else 19
   else 2 * n
