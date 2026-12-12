@@ -587,7 +587,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
         · rw [hq] at he; exact absurd he.symm (encodeAck_ne_253 (by decide) (by decide))
         · rw [hq] at he; exact absurd he.symm encodeRowAckFor_ne_253
       · rw [hq] at he; exact absurd he.symm (encodeHintRow_ne_253 (by decide))
-      · rw [hq] at he; rcases pre with ⟨isF, preL⟩; cases isF <;> simp [encodeHint] at he
+      · rw [hq] at he; exact absurd he.symm encodeHint_ne_253
     · have hold : e ∈ ((impl f).node st n).fast.lock.candMsgs →
           ((impl f).node st' e.1).fast.lock.cand = some e.2 := fun h =>
         (M _).1 _ (ih.candRecv n e h hh)
@@ -640,7 +640,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
         · rw [hq] at he; exact absurd he.symm (encodeAck_ne_253 (by decide) (by decide))
         · rw [hq] at he; exact absurd he.symm encodeRowAckFor_ne_253
       · rw [hq] at he; exact absurd he.symm (encodeHintRow_ne_253 (by decide))
-      · rw [hq] at he; rcases pre with ⟨isF, preL⟩; cases isF <;> simp [encodeHint] at he
+      · rw [hq] at he; exact absurd he.symm encodeHint_ne_253
     · rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨v, -, he⟩ | he |
           ⟨o, -, he⟩ | ⟨v, -, -, he⟩ | ⟨v, -, he⟩ | ⟨o, ho, he⟩ | ⟨b, -, -, he⟩ |
           ⟨S, v, L, -, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩ |
@@ -674,7 +674,7 @@ theorem das_lockInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
         · rw [hq] at he; exact absurd he.symm (encodeAck_ne_253 (by decide) (by decide))
         · rw [hq] at he; exact absurd he.symm encodeRowAckFor_ne_253
       · rw [hq] at he; exact absurd he.symm (encodeHintRow_ne_253 (by decide))
-      · rw [hq] at he; rcases pre with ⟨isF, preL⟩; cases isF <;> simp [encodeHint] at he
+      · rw [hq] at he; exact absurd he.symm encodeHint_ne_253
     · have hold : e ∈ ((impl f).node st n).fast.lock.markMsgs →
           ((impl f).node st' e.1).fast.lock.mark = some e.2 := fun h =>
         (M _).2.1 _ (ih.markRecv n e h hh)
@@ -880,8 +880,9 @@ theorem das_rowKeep_props (f : ℕ) [StandardConfig f] {S : List ℕ} (hq : IsQu
     dsimp only
     rw [das_fullRowSize_eq f]
     split_ifs with hc
-    · rw [List.length_dropLast]
-      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
+    · simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc
+      have hne : canonNodes S ≠ [] := by intro h; rw [h] at hc; simp at hc
+      rw [List.length_erase_of_mem (minHintNode_mem hne)]
       omega
     · rw [List.length_drop]
       omega

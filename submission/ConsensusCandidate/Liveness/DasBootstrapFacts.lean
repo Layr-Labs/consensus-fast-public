@@ -111,8 +111,8 @@ omit [ConsensusCommittee] in
 /-- Handling an input ensures an input from its sender has been recorded. -/
 theorem handleMsg_input (s : Node) (src : ℕ) (kv : ℕ × ConsensusVal) :
     ∃ w, (src, w) ∈ (s.handleMsg (src, encodeInput kv.1 kv.2)).fast.inMsgs := by
-  rw [handleMsg_decodeInputMsg s (decodeInputMsg_encodeInput kv.1 kv.2)]
-  rw [Fast.recvInput_inMsgs]
+  obtain ⟨isFb, hrec⟩ := handleMsg_decodeInputMsg s (decodeInputMsg_encodeInput kv.1 kv.2)
+  rw [hrec, Fast.recvInputTag_inMsgs, Fast.recvInput_inMsgs]
   split_ifs with h
   · obtain ⟨⟨j, w⟩, he, hes⟩ := List.mem_map.1 ((inNats_iff _ _).1 h)
     dsimp only at hes
@@ -256,12 +256,12 @@ theorem fastSend_input_new (nid : ℕ) (s : Node)
         rw [hp] at hnew
         dsimp only at hnew
         split_ifs at hnew with hval hcp
-        · refine ⟨(0, v), hmem _ ?_⟩
+        · refine ⟨(2 * nid + 1, v), hmem _ ?_⟩
           simp [Fast.sendInput, h', hadv, h73, hp, hval]
-        · refine ⟨(nid, v), hmem _ ?_⟩
+        · refine ⟨(2 * nid, v), hmem _ ?_⟩
           simp [Fast.sendInput, h', hadv, h73, hp, hval, hcp]
     · simp only [h73] at hnew
-      refine ⟨(nid, v), hmem _ ?_⟩
+      refine ⟨(2 * nid, v), hmem _ ?_⟩
       simp [Fast.sendInput, h', hadv, h73]
 
 /-- A cast vote remains present after a fast send. -/
@@ -385,7 +385,10 @@ theorem handleMsg_bootTicks (msg : Message) (s : Node) :
                   · split_ifs
                     · rfl
                     · split
-                      · exact hi _ _
+                      · rw [Fast.recvInputTag_bootTicks]; exact hi _ _
+                      · rfl
+                    · split
+                      · rw [Fast.recvInputTag_bootTicks]; exact hi _ _
                       · rfl
                     · exact (Fast.recvHints_spec _ _ _ _).1.bootTicks
 
@@ -469,7 +472,10 @@ theorem handleMsg_rowResent (msg : Message) (s : Node) :
                   · split_ifs
                     · rfl
                     · split
-                      · exact hi _ _
+                      · rw [Fast.recvInputTag_rowResent]; exact hi _ _
+                      · rfl
+                    · split
+                      · rw [Fast.recvInputTag_rowResent]; exact hi _ _
                       · rfl
                     · exact (Fast.recvHints_spec _ _ _ _).1.rowResent
 
@@ -553,7 +559,10 @@ theorem handleMsg_voteTicks (msg : Message) (s : Node) :
                   · split_ifs
                     · rfl
                     · split
-                      · exact hi _ _
+                      · rw [Fast.recvInputTag_voteTicks]; exact hi _ _
+                      · rfl
+                    · split
+                      · rw [Fast.recvInputTag_voteTicks]; exact hi _ _
                       · rfl
                     · exact (Fast.recvHints_spec _ _ _ _).1.voteTicks
 
@@ -691,7 +700,10 @@ theorem handleMsg_crhPhase (msg : Message) (s : Node) :
                   · split_ifs
                     · rfl
                     · split
-                      · exact hi _ _
+                      · rw [Fast.recvInputTag_crhPhase]; exact hi _ _
+                      · rfl
+                    · split
+                      · rw [Fast.recvInputTag_crhPhase]; exact hi _ _
                       · rfl
                     · exact hhints _ _ _ _
 

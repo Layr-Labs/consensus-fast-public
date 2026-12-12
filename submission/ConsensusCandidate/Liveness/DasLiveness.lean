@@ -1659,8 +1659,8 @@ theorem groupNet_of_valid (RT : TroRefinement (DasRound.impl f)) {st : (Net f).S
                   · rw [ef] at hw2 ⊢
                     rcases Node.handleMsg_inMsgs hw2 with hprev | ⟨hsrc, hdq⟩
                     · exact absurd ⟨w2, hprev⟩ hin1
-                    · rw [show msg' = (src, msg'.2) from Prod.ext hsrc rfl,
-                        Node.handleMsg_decodeInputMsg _ hdq]
+                    · obtain ⟨isFb, hrec⟩ := Node.handleMsg_decodeInputMsg (src := src) _ hdq
+                      rw [show msg' = (src, msg'.2) from Prod.ext hsrc rfl, hrec, Fast.recvInputTag_grp]
                       change ∃ c, (src, c) ∈ (((impl f).node b1 k).fast.recvInput src w2).grp.rowMsgs
                       unfold Fast.recvInput
                       dsimp only
@@ -2496,8 +2496,8 @@ theorem bootstrapNet_of_valid {st : (Net f).State} (hv : (Net f).sem.ValidState 
                   · rw [ef] at hw2 ⊢
                     rcases Node.handleMsg_inMsgs hw2 with hprev | ⟨hsrc, hdq⟩
                     · exact absurd ⟨w2, hprev⟩ hin1
-                    · rw [show msg' = (src, msg'.2) from Prod.ext hsrc rfl,
-                        Node.handleMsg_decodeInputMsg _ hdq]
+                    · obtain ⟨isFb, hrec⟩ := Node.handleMsg_decodeInputMsg (src := src) _ hdq
+                      rw [show msg' = (src, msg'.2) from Prod.ext hsrc rfl, hrec, Fast.recvInputTag_voteMsgs]
                       unfold Fast.recvInput
                       dsimp only
                       have hni : inNats src (((impl f).node b1 n).fast.inMsgs.map Prod.fst) = false := by
