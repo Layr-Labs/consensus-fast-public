@@ -1581,12 +1581,12 @@ def hintRow1Mod (src : ℕ) : ℕ :=
   else if src = 2 || src = 3 || src = 6 then 7
   else 0
 
-/-- Combinadic modulus for 2+-late-value `encodeHintRow` from sender `src` (`6*14=84`, `13*6=78`,
-`14*6=84`, `15*5=75 ≤ 84`). -/
+/-- Combinadic modulus for 2+-late-value `encodeHintRow` from sender `src` (`6*16=96`, `13*7=91`,
+`14*7=98`, `15*6=90 ≤ 98`). -/
 def hintRow2Mod (src : ℕ) : ℕ :=
-  if src = 0 then 14
-  else if src = 1 || src = 6 then 6
-  else if src = 2 || src = 3 then 5
+  if src = 0 then 16
+  else if src = 1 || src = 6 then 7
+  else if src = 2 || src = 3 then 6
   else 0
 
 /-- Sender-relative `rowFull7` index for `(src, S)`. -/
@@ -1613,17 +1613,20 @@ def unpackHintRow1Tag (b : UInt8) : Option ℕ :=
   if decide (127 ≤ n) && decide (n < 232) then some (n - 127)
   else none
 
-/-- Map `code ∈ 0..83` (`2+` late values, `124 ≤ q.length`) to its 1-byte opcode
-(`0..41 → 42..83`, `42..83 → 190..231`), keeping `0..41`, `84..126`, and `127..189` untouched. -/
+/-- Map `code ∈ 0..97` (`2+` late values, `124 ≤ q.length`) to its 1-byte opcode
+(`0..41 → 42..83`, `42..55 → 127..140`, `56..97 → 190..231`), leaving `141..189` for high-modulus
+multi-value `encodeHint` chunks 0 and 1. -/
 def packHintRow2Tag (code : ℕ) : UInt8 :=
   if code < 42 then (42 + code).toUInt8
-  else (148 + code).toUInt8
+  else if code < 56 then (85 + code).toUInt8
+  else (134 + code).toUInt8
 
-/-- Inverse of `packHintRow2Tag`, returning `some code` with `code < 84` or `none`. -/
+/-- Inverse of `packHintRow2Tag`, returning `some code` with `code < 98` or `none`. -/
 def unpackHintRow2Tag (b : UInt8) : Option ℕ :=
   let n := b.toNat
   if decide (42 ≤ n) && decide (n < 84) then some (n - 42)
-  else if decide (190 ≤ n) && decide (n < 232) then some (n - 148)
+  else if decide (127 ≤ n) && decide (n < 141) then some (n - 85)
+  else if decide (190 ≤ n) && decide (n < 232) then some (n - 134)
   else none
 
 /-- First two bytes of an encoded value as a big-endian 16-bit natural number. -/
@@ -1933,7 +1936,7 @@ def encodeRow (b : Row) : ByteString :=
     match packQuorum5 b.1, encodeComb16Vals3 l with
     | some idx, some (rem, payload) =>
       let tail := rowCombTail b.1 l payload
-      if !(decide (62 ≤ tail.length) && decide (tail.length ≤ 63)) then
+      if !(decide (62 ≤ tail.length) && decide (tail.length ≤ 63)) && decide (tail.length < 124) then
         (127 + idx * 3 + rem).toUInt8 :: tail
       else if nodesOfMask (maskOfNodes b.1) == b.1 then
         if l.isEmpty then 253 :: 9 :: encodeNat (maskOfNodes b.1)
@@ -1982,7 +1985,7 @@ def decodeRow (n : ℕ) : ByteString → Option Row
           else none
       | _ => none
     else if decide (127 ≤ tag.toNat) && decide (tag.toNat < 190) &&
-        !(decide (62 ≤ p.length) && decide (p.length ≤ 63)) && decide (5 ≤ n) then
+        !(decide (62 ≤ p.length) && decide (p.length ≤ 63)) && decide (p.length < 124) && decide (5 ≤ n) then
       let off := tag.toNat - 127
       (decodeComb16Vals3 (off % 3) p).map fun v => (unpackQuorum5 (off / 3), .full v)
     else none
@@ -2056,18 +2059,33 @@ def packHint2Tag (rem : ℕ) : UInt8 :=
   else if rem = 5 then 126
   else (99 + rem).toUInt8
 
-/-- Map a combinadic remainder `rem < 4` for multi-value final chunk `idx = 1` (`124 ≤ q.length`)
-to its 1-byte unallocated opcode (`245..246`, `254..255`). -/
+/-- Map a combinadic remainder `rem < 26` for multi-value non-final chunk `idx = 0`
+(`124 ≤ q.length`) to its 1-byte opcode (`232..237`, `141..160`). -/
+def packHint0MultiTag (rem : ℕ) : UInt8 :=
+  if rem < 6 then (232 + rem).toUInt8
+  else (135 + rem).toUInt8
+
+/-- Map a combinadic remainder `rem < 27` for multi-value non-final chunk `idx = 1`
+(`124 ≤ q.length`) to its 1-byte opcode (`238..244`, `161..180`). -/
+def packHint1MultiTag (rem : ℕ) : UInt8 :=
+  if rem < 7 then (238 + rem).toUInt8
+  else (154 + rem).toUInt8
+
+/-- Map a combinadic remainder `rem < 13` for multi-value final chunk `idx = 1` (`124 ≤ q.length`)
+to its 1-byte unallocated opcode (`245..246`, `254..255`, `181..189`). -/
 def packHint1FinTag (rem : ℕ) : UInt8 :=
   if rem < 2 then (245 + rem).toUInt8
-  else (252 + rem).toUInt8
+  else if rem < 4 then (252 + rem).toUInt8
+  else (177 + rem).toUInt8
 
 /-- The payload carrying early candidate values `vals` for chunk index `idx`.
 Uses length-multiplexed high-modulus combinadic 16-bit prefix packing (`62..123` B for 1-value chunks
-vs `124+` B for multi-value chunks): mod-6 on non-final chunk `0` (`232..237`), mod-4 (`1` value,
-`!isFinal`: `238..241`) / mod-2 (`1` value, `isFinal`: `242..243`) / mod-7 (`2+` values, `!isFinal`:
-`238..244`) / mod-4 (`2+` values, `isFinal`: `245..246, 254..255`) on chunk `1`, and mod-6 (`1` value:
-`244..246, 254..255, 126`) / mod-43 (`2+` values: `84..126`) on final chunk `2` (`isFinal = true`);
+vs `124+` B for multi-value chunks):
+- 1-value (`62..123` B): mod-6 on chunk `0` (`232..237`), mod-4 (`!isFinal`: `238..241`) / mod-2
+  (`isFinal`: `242..243`) on chunk `1`, and mod-6 (`244..246, 254..255, 126`) on final chunk `2`;
+- 2+-value (`124+` B): mod-26 on chunk `0` (`232..237, 141..160`), mod-27 (`!isFinal`:
+  `238..244, 161..180`) / mod-13 (`isFinal`: `245..246, 254..255, 181..189`) on chunk `1`, and
+  mod-43 (`84..126`) on final chunk `2`;
 falls back to `249`/`250 :: encodeHintBody idx vals` otherwise. -/
 def encodeHint (isFinal : Bool) (idx : ℕ) (vals : List ConsensusVal) : ByteString :=
   match vals with
@@ -2106,18 +2124,18 @@ def encodeHint (isFinal : Bool) (idx : ℕ) (vals : List ConsensusVal) : ByteStr
         else 250 :: encodeHintBody idx vals
       | none => 250 :: encodeHintBody idx vals
     else if decide (idx = 0) && !isFinal then
-      match encodeComb16ValsM 6 (v :: w :: rest) with
+      match encodeComb16ValsM 26 (v :: w :: rest) with
       | some (rem, payload) =>
-        if decide (rem < 6) && decide (124 ≤ payload.length) then
-          (232 + rem).toUInt8 :: payload
+        if decide (rem < 26) && decide (124 ≤ payload.length) then
+          packHint0MultiTag rem :: payload
         else 249 :: encodeHintBody idx vals
       | none => 249 :: encodeHintBody idx vals
     else if idx = 1 then
-      let m := if isFinal then 4 else 7
+      let m := if isFinal then 13 else 27
       match encodeComb16ValsM m (v :: w :: rest) with
       | some (rem, payload) =>
         if decide (rem < m) && decide (124 ≤ payload.length) then
-          let tag := if isFinal then packHint1FinTag rem else (238 + rem).toUInt8
+          let tag := if isFinal then packHint1FinTag rem else packHint1MultiTag rem
           tag :: payload
         else if isFinal then 250 :: encodeHintBody idx vals else 249 :: encodeHintBody idx vals
       | none => if isFinal then 250 :: encodeHintBody idx vals else 249 :: encodeHintBody idx vals
@@ -2131,10 +2149,10 @@ def decodeHint : ByteString → Option (Bool × ℕ × List ConsensusVal)
   | 249 :: q => (decodeHintBody q.length q).map fun p => (false, p.1, p.2)
   | 250 :: q => (decodeHintBody q.length q).map fun p => (true, p.1, p.2)
   | b :: q =>
-    if !q.isEmpty && decide (232 ≤ b.toNat) && decide (b.toNat < 238) then
-      (decodeComb16ValsM 6 (b.toNat - 232) q).map fun v => (false, 0, v)
-    else if decide (62 ≤ q.length) && decide (q.length < 124) then
-      if decide (238 ≤ b.toNat) && decide (b.toNat < 242) then
+    if decide (62 ≤ q.length) && decide (q.length < 124) then
+      if decide (232 ≤ b.toNat) && decide (b.toNat < 238) then
+        (decodeComb16ValsM 6 (b.toNat - 232) q).map fun v => (false, 0, v)
+      else if decide (238 ≤ b.toNat) && decide (b.toNat < 242) then
         (decodeComb16ValsM 4 (b.toNat - 238) q).map fun v => (false, 1, v)
       else if decide (242 ≤ b.toNat) && decide (b.toNat < 244) then
         (decodeComb16ValsM 2 (b.toNat - 242) q).map fun v => (true, 1, v)
@@ -2145,11 +2163,22 @@ def decodeHint : ByteString → Option (Bool × ℕ × List ConsensusVal)
     else if decide (124 ≤ q.length) then
       if decide (84 ≤ b.toNat) && decide (b.toNat < 127) then
         (decodeComb16ValsM 43 (b.toNat - 84) q).map fun v => (true, 2, v)
-      else if decide (238 ≤ b.toNat) && decide (b.toNat < 245) then
-        (decodeComb16ValsM 7 (b.toNat - 238) q).map fun v => (false, 1, v)
-      else if (decide (245 ≤ b.toNat) && decide (b.toNat < 247)) || b == 254 || b == 255 then
-        let rem := if b == 254 then 2 else if b == 255 then 3 else b.toNat - 245
-        (decodeComb16ValsM 4 rem q).map fun v => (true, 1, v)
+      else if (decide (232 ≤ b.toNat) && decide (b.toNat < 238)) ||
+          (decide (141 ≤ b.toNat) && decide (b.toNat < 161)) then
+        let rem := if decide (232 ≤ b.toNat) then b.toNat - 232 else b.toNat - 135
+        (decodeComb16ValsM 26 rem q).map fun v => (false, 0, v)
+      else if (decide (238 ≤ b.toNat) && decide (b.toNat < 245)) ||
+          (decide (161 ≤ b.toNat) && decide (b.toNat < 181)) then
+        let rem := if decide (238 ≤ b.toNat) then b.toNat - 238 else b.toNat - 154
+        (decodeComb16ValsM 27 rem q).map fun v => (false, 1, v)
+      else if (decide (245 ≤ b.toNat) && decide (b.toNat < 247)) || b == 254 || b == 255 ||
+          (decide (181 ≤ b.toNat) && decide (b.toNat < 190)) then
+        let rem :=
+          if b == 254 then 2
+          else if b == 255 then 3
+          else if decide (245 ≤ b.toNat) then b.toNat - 245
+          else b.toNat - 177
+        (decodeComb16ValsM 13 rem q).map fun v => (true, 1, v)
       else none
     else none
   | [] => none
@@ -2205,7 +2234,7 @@ def encodeHintRow (src : ℕ) (S : List ℕ) (c : ℕ) (isFinal : Bool) (body : 
       let m2 := hintRow2Mod src
       match packQuorumFull7 src S, encodeComb16ValsM m2 (v :: w :: rest) with
       | some k, some (rem, payload) =>
-        if decide (0 < m2) && decide (rem < m2) && decide (k * m2 + rem < 84) &&
+        if decide (0 < m2) && decide (rem < m2) && decide (k * m2 + rem < 98) &&
             decide (124 ≤ payload.length) then
           packHintRow2Tag (k * m2 + rem) :: payload
         else
@@ -3780,6 +3809,16 @@ def hintFinalCapFor (_ _ : ℕ) : ℕ :=
 def hintFinalTake (nid n : ℕ) (fresh : List ConsensusVal) : List ConsensusVal :=
   fresh.take (hintFinalCapFor nid n)
 
+/-- Upper bound on the 16-bit prefix `valHead16` for early-candidate hint inclusion (`56000 / 65536`
+covers `> 99.99%` of 5- and 7-input minima while shedding high-tail hint bytes). -/
+def hintX16Cap : ℕ := 56000
+
+/-- Filter sorted early candidates by `hintX16Cap`, keeping the smallest candidate at chunk `c1`
+when all candidates exceed the cap so the `c1` self-delivery gate remains populated. -/
+def hintFilterX16 (isC1 : Bool) (base : List ConsensusVal) : List ConsensusVal :=
+  let capped := base.filter fun w => decide (valHead16 (ConsensusValSerial.encode w) ≤ hintX16Cap)
+  if capped.isEmpty && isC1 then base.take 1 else capped
+
 /-- Broadcast early candidate values across staggered chunks. Returns
 `(hintOut, hintSeen, hintCount, hintFinalSent)` and the payloads to send. Emits unconditionally at
 `c2` (when `hintOut` is non-empty, giving a distinct `off > 0` second self-delivery) and at the
@@ -3796,7 +3835,8 @@ def Fast.hintStep (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
       decide (votes.length = c3) || decide (votes.length = c4)
   if decide (0 < n) && atChunk && decide (F.hintSeen < votes.length) && F.vote.isNone &&
       !F.hintFinalSent then
-    let fresh := sortByHead16 (hintCandsFiltered nid proposal votes (votes.take (votes.length - F.hintSeen)))
+    let fresh := hintFilterX16 (decide (votes.length = c1))
+      (sortByHead16 (hintCandsFiltered nid proposal votes (votes.take (votes.length - F.hintSeen))))
     if votes.length = c4 then
       let emit := hintFinalTake nid n fresh
       if !F.hintOut.isEmpty || !emit.isEmpty then
