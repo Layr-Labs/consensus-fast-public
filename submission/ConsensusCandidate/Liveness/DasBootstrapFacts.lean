@@ -46,18 +46,18 @@ def VotePayload (src : ℕ) (p : ByteString) : Prop :=
     (∃ (S : List ℕ) (c : ℕ) (isFinal : Bool) (body : RowBody),
       S.length ≤ participants.length ∧ nodesOfMask (maskOfNodes S) = S ∧
       p = encodeHintRow src S c isFinal body) ∨
-    (isZeroStubRow src = true ∧ p = [])
+    (isZeroStubRow src = true ∧ 5 ≤ participants.length ∧ p = [])
 
-/-- A row is reported by a payload: the given one, an EKR 0-byte stub row, or a reference to the
+/-- A row is reported by a payload: the given one, a canonical 0-byte stub row, or a reference to the
 early candidate values. -/
 theorem Fast.castRow_votePayload (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast)
     (hlen : r.1.length ≤ participants.length) (hd : VotePayload nid dflt) :
     ∃ p ∈ (F.castRow nid r dflt).2, VotePayload nid p := by
   rcases (Fast.castRow_spec nid r dflt F).2 with
-    ⟨-, hm⟩ | ⟨-, hekr, -, hm⟩ | ⟨L, -, -, -, hmk, -, -, hm⟩ | ⟨P, -, -, -, -, hmk, -, -, hm⟩
+    ⟨-, hm⟩ | ⟨-, hzs, h5, -, -, hm⟩ | ⟨L, -, -, -, hmk, -, -, hm⟩ | ⟨P, -, -, -, -, hmk, -, -, hm⟩
   · exact ⟨dflt, by rw [hm]; exact List.mem_singleton_self _, hd⟩
   · exact ⟨[], by rw [hm]; exact List.mem_singleton_self _,
-      .inr (.inr (.inr (.inr ⟨isZeroStubRow_of_isEkrStub hekr, rfl⟩)))⟩
+      .inr (.inr (.inr (.inr ⟨hzs, h5, rfl⟩)))⟩
   · exact ⟨_, by rw [hm]; exact List.mem_singleton_self _,
       .inr (.inr (.inr (.inl ⟨_, _, _, _, hlen, hmk, rfl⟩)))⟩
   · exact ⟨_, by rw [hm]; exact List.mem_singleton_self _,
@@ -124,12 +124,22 @@ omit [ConsensusCommittee] in
 /-- Handling the report of a vote ensures a vote from its sender has been recorded. -/
 theorem handleMsg_votePayload (s : Node) (src : ℕ) {p : ByteString} (hp : VotePayload src p) :
     ∃ o, (src, o) ∈ (s.handleMsg (src, p)).fast.voteMsgs := by
-  rcases hp with ⟨o, rfl⟩ | ⟨b, hb, rfl⟩ | ⟨S, v, L, hS, rfl⟩ | ⟨S, c, isFinal, body, hS, hmk, rfl⟩ | ⟨hzs, rfl⟩
+  rcases hp with ⟨o, rfl⟩ | ⟨b, hb, rfl⟩ | ⟨S, v, L, hS, rfl⟩ | ⟨S, c, isFinal, body, hS, hmk, rfl⟩ | ⟨hzs, h5, rfl⟩
   · exact (handleMsg_vote_rec src s).1 o
   · exact (handleMsg_vote_rec src s).2.1 b hb
   · exact (handleMsg_vote_rec src s).2.2 S v L hS
   · exact handleMsg_hintRow_rec src s S c isFinal body hmk hS
-  · simp [isZeroStubRow] at hzs
+  · have hzv : isZeroVoteOwn src = false := by
+      simp only [isZeroStubRow, isZeroVoteOwn, decide_eq_true_eq, decide_eq_false_iff_not] at hzs ⊢
+      omega
+    simp only [Node.handleMsg, decodeActivated, Fast.recv, isZeroPreNom, hzv, hzs, h5,
+      decide_true, Bool.false_eq_true, ite_false, ite_true]
+    change ∃ o, (src, o) ∈ (s.fast.recvVote src none).voteMsgs
+    unfold Fast.recvVote
+    split_ifs with h
+    · obtain ⟨⟨j, o⟩, hm, hj⟩ := List.mem_map.1 ((inNats_iff _ _).1 h)
+      dsimp only at hj; subst j; exact ⟨o, hm⟩
+    · exact ⟨none, List.mem_append_right _ (List.mem_singleton_self _)⟩
 
 /-- The CRH pacing phase after a fast send is that set by `Fast.sendInput`. -/
 theorem fastSend_crhPhase (nid : ℕ) (s : Node) :
@@ -352,6 +362,7 @@ theorem handleMsg_bootTicks (msg : Message) (s : Node) :
       · exact hvo _
       · exact hv _ _ _
       · rfl
+      · rfl
     · split
       · split
         · split
@@ -436,6 +447,7 @@ theorem handleMsg_rowResent (msg : Message) (s : Node) :
       · exact hvo _
       · exact hv _ _ _
       · rfl
+      · rfl
     · split
       · split
         · split
@@ -519,6 +531,7 @@ theorem handleMsg_voteTicks (msg : Message) (s : Node) :
       · exact hvpn _
       · exact hvo _
       · exact hv _ _ _
+      · rfl
       · rfl
     · split
       · split
@@ -657,6 +670,7 @@ theorem handleMsg_crhPhase (msg : Message) (s : Node) :
       · exact hvpn _
       · exact hvo _
       · exact hv _ _ _
+      · rfl
       · rfl
     · split
       · split
