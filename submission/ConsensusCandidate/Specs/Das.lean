@@ -1372,15 +1372,14 @@ def curveW10k (x : ℕ) : ℕ :=
 combined with `20.5 us` Step-1/callback overhead = `55 us`, clearing Copy-B uplink `≤ 134.9 us`). -/
 def crhBaseR : ℕ := 69
 
-/-- Common CRH delay scale in `500 ns` units (`152 × 500 ns = 76 us`). -/
-def crhScaleR : ℕ := 152
+/-- Common CRH delay scale, in units of 500 ns. -/
+def crhScaleR : ℕ := 184
 
-/-- Per-sender CRH delay cap in `500 ns` units: Cluster L (`0..3`) uses ascending caps
-`(128, 136, 144, 152)` (`64, 68, 72, 76 us`) while Cluster H (`4..6`) uses `0`. -/
+/-- Per-sender CRH delay caps in units of 500 ns. -/
 def crhCapR (nid : ℕ) : ℕ :=
-  if nid = 0 then 128
-  else if nid = 1 then 136
-  else if nid = 2 then 144
+  if nid = 0 then 122
+  else if nid = 1 then 132
+  else if nid = 2 then 142
   else if nid = 3 then 152
   else 0
 
@@ -1392,15 +1391,14 @@ def crhDelayR16 (nid x16 : ℕ) : ℕ :=
 def crhDelayR (nid : ℕ) (v : ConsensusVal) : ℕ :=
   crhDelayR16 nid (valHead16Of (ConsensusValSerial.encode v))
 
-/-- Common wire-padding scale (`320` bytes). -/
-def inputPadScale : ℕ := 320
+/-- Common wire-padding scale (`220` bytes). -/
+def inputPadScale : ℕ := 220
 
-/-- Per-sender wire-padding cap: Cluster L (`0..3`) uses `0` bytes while Cluster H (`4..6`) uses
-descending caps `(320, 305, 290)` bytes for 2D `(D, W)` anti-correlation across all 21 fault pairs. -/
+/-- Per-sender padding caps in bytes. -/
 def inputPadCap (nid : ℕ) : ℕ :=
   if nid = 4 then 320
-  else if nid = 5 then 305
-  else if nid = 6 then 290
+  else if nid = 5 then 285
+  else if nid = 6 then 250
   else 0
 
 /-- Per-sender value-monotone input padding length from 16-bit prefix `x16`. -/
@@ -3740,10 +3738,9 @@ def hintCands (proposal : Option ConsensusVal) (l : List ConsensusVal) : List Co
     let e := ConsensusValSerial.encode pv
     l.filter fun w => !lexLt e (ConsensusValSerial.encode w)
 
-/-- Maximum rank among currently validated votes for early-candidate hint inclusion:
-`10` for non-`rowFull` 2-chunk senders `{4, 5}` and `14` for 3-chunk senders `{0, 1, 2, 3, 6}`. -/
+/-- Maximum candidate rank for early hints. -/
 def hintRankCap (nid : ℕ) : ℕ :=
-  if nid = 4 || nid = 5 then 10 else 14
+  if nid = 4 || nid = 5 then 10 else 12
 
 /-- Rank-filtered early candidates from `l` that are `≤ proposal` and among the `hintRankCap nid`
 smallest values in `votes`. -/
