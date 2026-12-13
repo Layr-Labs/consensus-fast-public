@@ -75,7 +75,7 @@ theorem Fast.castVote_report {F : Fast} {nid : ℕ} {proposal : Option Consensus
   unfold castVote at hnew ⊢
   rw [hold] at hnew ⊢
   dsimp only at hnew ⊢
-  split_ifs at hnew ⊢ with h1 h2 h3
+  split_ifs at hnew ⊢ with h1 h2
   · exact .inl ⟨_, List.mem_singleton_self _, .inl ⟨_, rfl⟩⟩
   · cases minVal ((F.validInputs votes).map Prod.snd) with
     | none => exact .inl ⟨_, List.mem_singleton_self _, .inl ⟨_, rfl⟩⟩
@@ -92,18 +92,20 @@ theorem Fast.castVote_report {F : Fast} {nid : ℕ} {proposal : Option Consensus
       · rcases Fast.voteMsg_spec v F with hm | ⟨k, hrs, ht, -, -⟩
         · exact .inl ⟨_, List.mem_singleton_self _, .inl ⟨_, hm⟩⟩
         · exact .inr (.inr ⟨v, rfl, hrs, ht, by simpa using h1⟩)
-  · cases minVal ((F.validInputs votes).map Prod.snd) with
-    | none => exact .inl ⟨_, List.mem_singleton_self _, .inl ⟨_, rfl⟩⟩
-    | some v =>
-      dsimp only at hnew ⊢
-      split_ifs at hnew ⊢
-      · refine .inl (Fast.castRow_votePayload _ _ _ _ ?_ (.inr (.inr (.inl ⟨_, v, _, ?_, rfl⟩)))) <;>
-        · simp only [List.length_map]
-          exact List.length_filterMap_le _ _
-      · refine .inl (Fast.castRow_votePayload _ _ _ _ ?_ (.inr (.inl ⟨_, ?_, rfl⟩))) <;>
-        · simp only [List.length_map]
-          exact List.length_filterMap_le _ _
-  · exact absurd hold hnew
+  · cases hS : F.rowTarget nid (F.validInputs votes) votes with
+    | none =>
+      simp only [hS] at hnew
+      exact absurd hold hnew
+    | some S =>
+      simp only [hS] at hnew ⊢
+      have hSlen : S.length ≤ participants.length := (Fast.rowTarget_spec hS).1
+      cases minVal ((F.validInputs votes).map Prod.snd) with
+      | none => exact .inl ⟨_, List.mem_singleton_self _, .inl ⟨_, rfl⟩⟩
+      | some v =>
+        dsimp only at hnew ⊢
+        split_ifs at hnew ⊢
+        · exact .inl (Fast.castRow_votePayload _ _ _ _ hSlen (.inr (.inr (.inl ⟨_, v, _, hSlen, rfl⟩))))
+        · exact .inl (Fast.castRow_votePayload _ _ _ _ hSlen (.inr (.inl ⟨_, hSlen, rfl⟩)))
 
 namespace Node
 
