@@ -3390,7 +3390,10 @@ def Fast.certifiesFor (nid : ℕ) (S : List ℕ) (v : ConsensusVal) (F : Fast) :
         (selfAct && (rk.take 3).all (fun j => inNats j V)) ||
         rNonEkr.any (fun r =>
           inNats r rk && selfAct &&
-            rk.all (fun j => decide (j = r) || inNats j V)))
+            rk.all (fun j => decide (j = r) || inNats j V)) ||
+        (selfAct && decide (4 ≤ V.length) && decide (6 ≤ V.length + rNonEkr.length) &&
+          rNonEkr.any (fun r1 => inNats r1 (rowFull S) &&
+            rNonEkr.any (fun r2 => decide (r1 ≠ r2) && inNats r2 rk))))
   (certStd || cert5) &&
     L.all (fun a => isValid a.2 v &&
       L.all (fun b => decide (a.1 = b.1) || isVoteFor v (minVal (common a.2 b.2))) &&
@@ -3741,9 +3744,9 @@ def hintCands (proposal : Option ConsensusVal) (l : List ConsensusVal) : List Co
     l.filter fun w => !lexLt e (ConsensusValSerial.encode w)
 
 /-- Maximum rank among currently validated votes for early-candidate hint inclusion:
-`10` for non-`rowFull` 2-chunk senders `{4, 5}` and `14` for 3-chunk senders `{0, 1, 2, 3, 6}`. -/
+`7` for non-`rowFull` 2-chunk senders `{4, 5}` and `14` for 3-chunk senders `{0, 1, 2, 3, 6}`. -/
 def hintRankCap (nid : ℕ) : ℕ :=
-  if nid = 4 || nid = 5 then 10 else 14
+  if nid = 4 || nid = 5 then 7 else 14
 
 /-- Rank-filtered early candidates from `l` that are `≤ proposal` and among the `hintRankCap nid`
 smallest values in `votes`. -/
