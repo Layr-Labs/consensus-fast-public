@@ -129,10 +129,11 @@ theorem handleMsg_votePayload (s : Node) (src : ℕ) {p : ByteString} (hp : Vote
   · exact (handleMsg_vote_rec src s).2.1 b hb
   · exact (handleMsg_vote_rec src s).2.2 S v L hS
   · exact handleMsg_hintRow_rec src s S c isFinal body hmk hS
-  · have hzv : isZeroVoteOwn src = false := by
-      simp only [isZeroStubRow, isZeroVoteOwn, decide_eq_true_eq, decide_eq_false_iff_not] at hzs ⊢
+  · have hzv : isZeroVoteOwn src = false := rfl
+    have hzp : isZeroPreNom src = false := by
+      simp only [isZeroStubRow, isZeroPreNom, decide_eq_true_eq, decide_eq_false_iff_not] at hzs ⊢
       omega
-    simp only [Node.handleMsg, decodeActivated, Fast.recv, isZeroPreNom, hzv, hzs, h5,
+    simp only [Node.handleMsg, decodeActivated, Fast.recv, hzp, hzv, hzs, h5,
       decide_true, Bool.false_eq_true, ite_false, ite_true]
     change ∃ o, (src, o) ∈ (s.fast.recvVote src none).voteMsgs
     unfold Fast.recvVote
