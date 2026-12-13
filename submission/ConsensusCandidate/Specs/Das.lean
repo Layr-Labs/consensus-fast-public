@@ -2335,21 +2335,21 @@ def hintIndex (v : ConsensusVal) : List ConsensusVal → Option ℕ
 /-- The 0-byte payload acknowledging a commit for the sender's Hop-2 row quorum or voted value. -/
 def encodeRowAck : ByteString := []
 
-/-- Participants whose 0-byte `[]` payload is reserved for own-proposal positive votes (`nid ≥ 4`,
+/-- Participants whose 0-byte `[]` payload is reserved for own-proposal positive votes (`{5, 6}`,
 accelerating Hop-2 own-proposal votes for Cluster-H proposers while keeping 0-byte `71 B`-wire
 `row_ack` on `{0, 1, 2, 3}`, at least two of whom are honest in every `f = 2` fault pair). -/
-def isZeroVoteOwn (nid : ℕ) : Bool := decide (nid = 6)
+def isZeroVoteOwn (nid : ℕ) : Bool := decide (5 ≤ nid ∧ nid ≤ 6)
 
 /-- Canonical 5-of-7 quorum whose stub row from participant `4` is encoded as 0-byte `[]`. -/
 def zeroStubQuorum : List ℕ := [2, 3, 4, 5, 6]
 
 /-- Participants whose 0-byte `[]` payload is reserved for the canonical stub row
 `(zeroStubQuorum, .full [])` (`nid = 4`, saving 1 wire byte on the critical `f = (0, 1)` quorum
-while keeping 0-byte `row_ack` on `{0, 1, 2, 3, 5}`). -/
+while keeping 0-byte `row_ack` on `{0, 1, 2, 3}`). -/
 def isZeroStubRow (nid : ℕ) : Bool := decide (nid = 4)
 
 /-- Compact own-proposal positive vote payload: `[]` (`71 B` wire) for `isZeroVoteOwn` senders
-(`4`), and `[126]` (`72 B` wire) for all other senders. -/
+(`{5, 6}`), and `[126]` (`72 B` wire) for all other senders. -/
 def encodeVoteOwnFor (nid : ℕ) : ByteString :=
   if isZeroVoteOwn nid then [] else encodeVoteOwn
 
@@ -2363,7 +2363,7 @@ pre-nomination is disabled, freeing participant `1` for 0-byte `row_ack`). -/
 def isZeroPreNom (_ : ℕ) : Bool := false
 
 /-- Compact commit acknowledgment payload: un-escaped 1-byte `[80]` (`72 B` wire) for `isZeroPreNom`,
-`isZeroVoteOwn` (`4`), and `isZeroStubRow` (`5, 6`), and `[]` (`71 B` wire) for all other senders
+`isZeroVoteOwn` (`{5, 6}`), and `isZeroStubRow` (`4`), and `[]` (`71 B` wire) for all other senders
 (keeping `0, 1, 2, 3` critical-path `row_ack` at `71 B`). -/
 def encodeRowAckFor (nid : ℕ) : ByteString :=
   if isZeroPreNom nid || isZeroVoteOwn nid || isZeroStubRow nid then [80] else []
@@ -2793,11 +2793,13 @@ def isLateHintNode (nid n : ℕ) : Bool :=
 
 /-- Late-hint final-chunk threshold `c3` for node `nid` in an `n`-node committee:
 non-`rowFull` 2-chunk senders `{4, 5}` finalize at `(22, 23)` (`stub = 4`, `pref = 5`),
-and all five 3-chunk `rowFull` senders `{0, 1, 2, 3, 6}` finalize at `28` (full 28-value coverage). -/
+non-`pref` `rowFull` sender `2` staggers to `27`, and the remaining `rowFull` senders
+`{0, 1, 3, 6}` finalize at `28` (full 28-value coverage). -/
 def hintC3 (nid n : ℕ) : ℕ :=
   if n = 7 then
     if nid = 4 then 22
     else if nid = 5 then 23
+    else if nid = 2 then 27
     else 28
   else 3 * n
 
@@ -3390,7 +3392,12 @@ def Fast.certifiesFor (nid : ℕ) (S : List ℕ) (v : ConsensusVal) (F : Fast) :
         (selfAct && (rk.take 3).all (fun j => inNats j V)) ||
         rNonEkr.any (fun r =>
           inNats r rk && selfAct &&
-            rk.all (fun j => decide (j = r) || inNats j V)))
+            rk.all (fun j => decide (j = r) || inNats j V)) ||
+        (selfAct && decide (4 ≤ V.length) && decide (6 ≤ V.length + rNonEkr.length) &&
+          rNonEkr.any (fun r1 => inNats r1 (rowFull S) &&
+            rNonEkr.any (fun r2 => decide (r1 ≠ r2) && inNats r2 rk))) ||
+        (selfAct && decide (3 ≤ V.length) && decide (6 ≤ V.length + rNonEkr.length) &&
+          decide (3 ≤ (rk.filter fun j => inNats j rNonEkr).length)))
   (certStd || cert5) &&
     L.all (fun a => isValid a.2 v &&
       L.all (fun b => decide (a.1 = b.1) || isVoteFor v (minVal (common a.2 b.2))) &&
@@ -3741,9 +3748,9 @@ def hintCands (proposal : Option ConsensusVal) (l : List ConsensusVal) : List Co
     l.filter fun w => !lexLt e (ConsensusValSerial.encode w)
 
 /-- Maximum rank among currently validated votes for early-candidate hint inclusion:
-`10` for non-`rowFull` 2-chunk senders `{4, 5}` and `14` for 3-chunk senders `{0, 1, 2, 3, 6}`. -/
+`7` for non-`rowFull` 2-chunk senders `{4, 5}` and `14` for 3-chunk senders `{0, 1, 2, 3, 6}`. -/
 def hintRankCap (nid : ℕ) : ℕ :=
-  if nid = 4 || nid = 5 then 10 else 14
+  if nid = 4 || nid = 5 then 7 else 14
 
 /-- Rank-filtered early candidates from `l` that are `≤ proposal` and among the `hintRankCap nid`
 smallest values in `votes`. -/
