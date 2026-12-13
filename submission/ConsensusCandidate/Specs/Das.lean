@@ -3165,6 +3165,53 @@ def Fast.selfGate (nid cLen : ℕ) (F : Fast) : Bool :=
   if cLen + 1 == participants.length then inNats nid F.hint1Recv
   else inNats nid F.hint0Recv
 
+/-- Check whether NO honest, single-faulty-peer (`sb1B`, gated by `wt2Senders`), or
+two-faulty-peer (`wh2_sb2A`, `sb2B`) 2D arrival world allows all `missing` participants to arrive
+after the last observed peer for any unrecorded valid vote in `remVV`. -/
+def Fast.noFullWorldAllowsMissing (nid : ℕ) (peerXs : List (ℕ × ℕ)) (missing remVV : List ℕ)
+    (F : Fast) : Bool :=
+  if worldAllowsMissing2D peerXs missing remVV (fun s => kHon s nid) (fun _ => 0) then false
+  else
+    let allPeers := participants.filter fun j => j != nid
+    let singleOk :=
+      allPeers.any fun f1 =>
+        if !inNats f1 F.wt2Senders then false
+        else
+          let honT := (peerXs.filter fun sx => sx.1 != f1).map fun sx =>
+            arrKey2D sx.1 sx.2 (kHon sx.1 nid) 0
+          if !isMonoKey honT then false
+          else
+            (List.range (kHon f1 nid)).any fun dk =>
+              let kf1 := dk + 1
+              let kOf := fun s => if s == f1 then kf1 else kHon s nid
+              worldAllowsMissing2D peerXs missing remVV kOf (fun s => if s == f1 then 2 else 0)
+    if singleOk then false
+    else
+      let pairOk :=
+        (unorderedPairs allPeers).any fun fp =>
+          let f1 := fp.1
+          let f2 := fp.2
+          let honT := (peerXs.filter fun sx => sx.1 != f1 && sx.1 != f2).map fun sx =>
+            arrKey2D sx.1 sx.2 (kHon sx.1 nid) 0
+          if !isMonoKey honT then false
+          else
+            let pairWt2Ok :=
+              (inNats f1 F.wt2Senders || inNats f1 missing) &&
+                (inNats f2 F.wt2Senders || inNats f2 missing)
+            let hLt := (participants.filter fun j =>
+              decide (j < nid) && j != f1 && j != f2).length
+            let hGt := (participants.filter fun j =>
+              decide (nid < j) && j != f1 && j != f2).length
+            let gALen := if hGt == 0 then hLt else hLt + 1
+            (List.range gALen).any fun gLt =>
+              let kf1 := gLt + (if f2 < nid then 1 else 0) + 1
+              let kf2 := gLt + (if f1 < nid then 1 else 0) + 1
+              let kOf := fun s => if s == f1 then kf1 else if s == f2 then kf2 else kHon s nid
+              worldAllowsMissing2D peerXs missing remVV kOf (fun _ => 0) ||
+                (pairWt2Ok && worldAllowsMissing2D peerXs missing remVV kOf
+                  (fun s => if s == f1 || s == f2 then 2 else 0))
+      !pairOk
+
 /-- Exact 2D `(D, W)` arrival-order certified instant row-casting gate when `c.length = 5`
 (`n = 7, f = 2`, covering all 21 faulty pairs): returns `true` iff no arrival-order-consistent
 honest, single-faulty-peer (`sb1B`, gated by `wt2Senders`), or two-faulty-peer (`wh2_sb2A`, `sb2B`)
@@ -3184,54 +3231,59 @@ def Fast.safeNo0Gate (nid : ℕ) (c : List (ℕ × ConsensusVal)) (votes : List 
       let cVals := c.map Prod.snd
       let remVV := (votes.filter fun w => !isValid cVals w).map
         fun w => valHead16Of (ConsensusValSerial.encode w)
-      if worldAllowsMissing2D peerXs missing remVV (fun s => kHon s nid) (fun _ => 0) then false
-      else
-        let allPeers := participants.filter fun j => j != nid
-        let singleOk :=
-          allPeers.any fun f1 =>
-            if !inNats f1 F.wt2Senders then false
-            else
-              let honT := (peerXs.filter fun sx => sx.1 != f1).map fun sx =>
-                arrKey2D sx.1 sx.2 (kHon sx.1 nid) 0
-              if !isMonoKey honT then false
-              else
-                (List.range (kHon f1 nid)).any fun dk =>
-                  let kf1 := dk + 1
-                  let kOf := fun s => if s == f1 then kf1 else kHon s nid
-                  worldAllowsMissing2D peerXs missing remVV kOf (fun s => if s == f1 then 2 else 0)
-        if singleOk then false
-        else
-          let pairOk :=
-            (unorderedPairs allPeers).any fun fp =>
-              let f1 := fp.1
-              let f2 := fp.2
-              let honT := (peerXs.filter fun sx => sx.1 != f1 && sx.1 != f2).map fun sx =>
-                arrKey2D sx.1 sx.2 (kHon sx.1 nid) 0
-              if !isMonoKey honT then false
-              else
-                let pairWt2Ok :=
-                  (inNats f1 F.wt2Senders || inNats f1 missing) &&
-                    (inNats f2 F.wt2Senders || inNats f2 missing)
-                let hLt := (participants.filter fun j =>
-                  decide (j < nid) && j != f1 && j != f2).length
-                let hGt := (participants.filter fun j =>
-                  decide (nid < j) && j != f1 && j != f2).length
-                let gALen := if hGt == 0 then hLt else hLt + 1
-                (List.range gALen).any fun gLt =>
-                  let kf1 := gLt + (if f2 < nid then 1 else 0) + 1
-                  let kf2 := gLt + (if f1 < nid then 1 else 0) + 1
-                  let kOf := fun s => if s == f1 then kf1 else if s == f2 then kf2 else kHon s nid
-                  worldAllowsMissing2D peerXs missing remVV kOf (fun _ => 0) ||
-                    (pairWt2Ok && worldAllowsMissing2D peerXs missing remVV kOf
-                      (fun s => if s == f1 || s == f2 then 2 else 0))
-          !pairOk
+      F.noFullWorldAllowsMissing nid peerXs missing remVV
+
+/-- Early 2D `(D, W)` arrival-order certified row-casting quorum inference when `3 ≤ c.length < 5`
+(`n = 7, f = 2`): when observed peer arrivals are strictly monotone under honest pacing, no
+fallback/equivocation was seen, exactly two missing participants can no longer arrive after the last
+observed peer for any unrecorded valid vote, and no full honest or faulty arrival world allows all
+missing participants to arrive after the last observed peer, uniquely identifies the surviving
+5-node quorum `S = participants \ dead` so the node can emit its Hop-2 row 1–2 `c_msg` steps early. -/
+def Fast.earlyRowQuorum (nid : ℕ) (c : List (ℕ × ConsensusVal)) (votes : List ConsensusVal)
+    (F : Fast) : Option (List ℕ) :=
+  if participants.length == 7 && fullStateSize == 3 &&
+      decide (3 ≤ c.length) && decide (c.length < 5) && F.inMsgs.length == c.length &&
+      F.wt2Senders.isEmpty && F.dupInSenders.isEmpty then
+    let peers := F.inMsgs.filter fun m => m.1 != nid
+    if peers.length + 1 == c.length then
+      let peerXs := peers.map fun m => (m.1, valHead16Of (ConsensusValSerial.encode m.2))
+      let obs := peerXs.map fun sx => arrKey2D sx.1 sx.2 (kHon sx.1 nid) 0
+      if isMonoKey obs then
+        let lastKey := obs.getD (obs.length - 1) (0, 0, 0)
+        let present := c.map Prod.fst
+        let missing := participants.filter fun j => !inNats j present
+        let cVals := c.map Prod.snd
+        let remVV := (votes.filter fun w => !isValid cVals w).map
+          fun w => valHead16Of (ConsensusValSerial.encode w)
+        let dead := missing.filter fun m => !canArriveAfter2D m lastKey (kHon m nid) 0 remVV
+        if dead.length == 2 && F.noFullWorldAllowsMissing nid peerXs missing remVV then
+          some (participants.filter fun j => !inNats j dead)
+        else none
+      else none
+    else none
+  else none
+
+/-- Target quorum for Hop-2 row casting: either an early arrival-order certified surviving 5-node
+quorum at `3 ≤ c.length < 5`, or the observed valid-input senders `c.map Prod.fst` once `F.ready votes`
+and `rowGate` hold. -/
+def Fast.rowTarget (nid : ℕ) (c : List (ℕ × ConsensusVal)) (votes : List ConsensusVal)
+    (F : Fast) : Option (List ℕ) :=
+  match F.earlyRowQuorum nid c votes with
+  | some S => some S
+  | none =>
+    let rowGate :=
+      inNats nid F.pingMsgs || F.selfGate nid c.length ||
+        Fast.safeNo0Gate nid c votes F ||
+        decide (participants.length ≤ F.inMsgs.length) ||
+        F.inMsgs.any fun m => !isValid votes m.2
+    if F.ready votes && rowGate then some (c.map Prod.fst) else none
 
 /-- Cast the vote: for the smallest input once the inputs of all participants are there and valid
 (or an order-certified early-vote set is known, or the local validated minimum is already advertised);
-a row if the node has the valid inputs of a quorum and either its ping or early-candidate self-delivery
-has come back, an input of every participant is recorded, or an unvalidated input has arrived; a blank
-vote if it has the TRO output of round `0`. When a `rowFull` sender's own proposal equals the minimum
-input `v`, it omits `v` on the wire via `encodeCastOwn`. -/
+a row if either `earlyRowQuorum` uniquely certifies the surviving 5-node quorum at `3 ≤ c.length < 5`
+or the node has the valid inputs of a quorum and its row gate holds; a blank vote if it has the TRO
+output of round `0`. When a `rowFull` sender's own proposal equals the minimum input `v`, it omits
+`v` on the wire via `encodeCastOwn`. -/
 def Fast.castVote (nid : ℕ) (proposal : Option ConsensusVal) (votes : List ConsensusVal) (tro : Bool)
     (F : Fast) : Fast × List ByteString :=
   match F.vote with
@@ -3258,13 +3310,8 @@ def Fast.castVote (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
         else ({ F with vote := some (some v) }, [F.voteMsg v])
       | none => ({ F with vote := some none }, [encodeVote none])
     else
-      let S := c.map Prod.fst
-      let rowGate :=
-        inNats nid F.pingMsgs || F.selfGate nid c.length ||
-          Fast.safeNo0Gate nid c votes F ||
-          decide (participants.length ≤ F.inMsgs.length) ||
-          F.inMsgs.any fun m => !isValid votes m.2
-      if F.ready votes && rowGate then
+      match F.rowTarget nid c votes with
+      | some S =>
         match minVal (c.map Prod.snd) with
         | some v =>
           let ownMatch :=
@@ -3282,7 +3329,7 @@ def Fast.castVote (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
             let r : Row := (S, rowBody nid S v votes)
             F.castRow nid r (encodeCast r)
         | none => ({ F with vote := some none }, [encodeVote none])
-      else (F, [])
+      | none => (F, [])
 
 /-- The participants whose row was received and satisfies `p`. -/
 def Group.casters (p : Row → Bool) (G : Group) : List ℕ :=
