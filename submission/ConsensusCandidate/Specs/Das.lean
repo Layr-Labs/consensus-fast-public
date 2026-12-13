@@ -3390,7 +3390,10 @@ def Fast.certifiesFor (nid : ℕ) (S : List ℕ) (v : ConsensusVal) (F : Fast) :
         (selfAct && (rk.take 3).all (fun j => inNats j V)) ||
         rNonEkr.any (fun r =>
           inNats r rk && selfAct &&
-            rk.all (fun j => decide (j = r) || inNats j V)))
+            rk.all (fun j => decide (j = r) || inNats j V)) ||
+        (selfAct && decide (4 ≤ V.length) && decide (6 ≤ V.length + rNonEkr.length) &&
+          rNonEkr.any (fun r1 => inNats r1 (rowFull S) &&
+            rNonEkr.any (fun r2 => decide (r1 ≠ r2) && inNats r2 rk))))
   (certStd || cert5) &&
     L.all (fun a => isValid a.2 v &&
       L.all (fun b => decide (a.1 = b.1) || isVoteFor v (minVal (common a.2 b.2))) &&
@@ -3741,9 +3744,9 @@ def hintCands (proposal : Option ConsensusVal) (l : List ConsensusVal) : List Co
     l.filter fun w => !lexLt e (ConsensusValSerial.encode w)
 
 /-- Maximum rank among currently validated votes for early-candidate hint inclusion:
-`10` for non-`rowFull` 2-chunk senders `{4, 5}` and `14` for 3-chunk senders `{0, 1, 2, 3, 6}`. -/
+`7` for non-`rowFull` 2-chunk senders `{4, 5}` and `13` for 3-chunk senders `{0, 1, 2, 3, 6}`. -/
 def hintRankCap (nid : ℕ) : ℕ :=
-  if nid = 4 || nid = 5 then 10 else 14
+  if nid = 4 || nid = 5 then 7 else 13
 
 /-- Rank-filtered early candidates from `l` that are `≤ proposal` and among the `hintRankCap nid`
 smallest values in `votes`. -/
@@ -3776,9 +3779,19 @@ def hintC4 (nid n : ℕ) : ℕ :=
 def hintFinalCapFor (_ _ : ℕ) : ℕ :=
   hintFinalCap
 
-/-- Final-chunk slice emitted by `nid`. -/
-def hintFinalTake (nid n : ℕ) (fresh : List ConsensusVal) : List ConsensusVal :=
-  fresh.take (hintFinalCapFor nid n)
+/-- Final-chunk slice emitted by `nid`: up to `4` candidates unconditionally, plus a `5`th
+candidate only when its rank among currently validated `votes` is `< 7` (retaining top-rank
+proposal-tier cluster arrivals while pruning high-rank 5-value `390 B`-wire final-chunk bursts). -/
+def hintFinalTake (nid n : ℕ) (votes fresh : List ConsensusVal) : List ConsensusVal :=
+  let cap :=
+    match fresh[4]? with
+    | some w =>
+      let ew := ConsensusValSerial.encode w
+      if decide ((votes.filter fun x => lexLt (ConsensusValSerial.encode x) ew).length < 7) then
+        hintFinalCapFor nid n
+      else 4
+    | none => 4
+  fresh.take cap
 
 /-- Broadcast early candidate values across staggered chunks. Returns
 `(hintOut, hintSeen, hintCount, hintFinalSent)` and the payloads to send. Emits unconditionally at
@@ -3798,7 +3811,7 @@ def Fast.hintStep (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
       !F.hintFinalSent then
     let fresh := sortByHead16 (hintCandsFiltered nid proposal votes (votes.take (votes.length - F.hintSeen)))
     if votes.length = c4 then
-      let emit := hintFinalTake nid n fresh
+      let emit := hintFinalTake nid n votes fresh
       if !F.hintOut.isEmpty || !emit.isEmpty then
         ((F.hintOut ++ emit, votes.length, F.hintCount + 1, true),
           [encodeHint true F.hintCount emit])

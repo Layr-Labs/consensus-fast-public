@@ -862,9 +862,10 @@ private theorem mem_sortByHead16_hints {l : List ConsensusVal} {z : ConsensusVal
     · exact List.mem_cons_self
     · exact List.mem_cons_of_mem a (ih hz)
 
+variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
-theorem hintFinalTake_subset (nid n : ℕ) (fresh : List ConsensusVal) :
-    hintFinalTake nid n fresh ⊆ fresh := by
+theorem hintFinalTake_subset (nid n : ℕ) (votes fresh : List ConsensusVal) :
+    hintFinalTake nid n votes fresh ⊆ fresh := by
   unfold hintFinalTake
   exact List.take_subset _ _
 
@@ -897,7 +898,7 @@ theorem Fast.hintStep_spec (nid : ℕ) (proposal : Option ConsensusVal) (votes :
       exact h1.2
     refine .inr ⟨true, _, hv, hnf, ?_, ?_, rfl, rfl, rfl, rfl⟩
     · exact fun x hx =>
-        List.take_subset _ _ (hintCandsFiltered_subset _ _ _ _ (mem_sortByHead16_hints (hintFinalTake_subset _ _ _ hx)))
+        List.take_subset _ _ (hintCandsFiltered_subset _ _ _ _ (mem_sortByHead16_hints (hintFinalTake_subset _ _ _ _ hx)))
     · intro hne
       simp only [hne, List.isEmpty_nil, Bool.not_true, Bool.false_or, Bool.not_eq_true',
         List.isEmpty_eq_false_iff] at h3
