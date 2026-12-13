@@ -1331,12 +1331,46 @@ theorem das_certified_uniq_5_std {st : (impl f).State} (hval : (impl f).sem.Vali
     · exact voteInQ' n (hRK' (hS ▸ hnRK)) hnb (hnv hnb)
     · obtain ⟨hsubR, -, -, -⟩ := das_rowKeep_props f hq
       have hrkLen := das_rowKeep_len7 f C.hpar hq
-      have htSub : ((rowKeep b.1).take 3).Sublist participants :=
-        (List.take_sublist 3 _).trans (by rw [StandardConfig.participants_eq (f := f)]; exact hsubR)
-      have htLen : f + 1 ≤ ((rowKeep b.1).take 3).length := by rw [List.length_take, hrkLen]; omega
+      have hsortR : (rowKeep b.1).Pairwise (· < ·) := List.pairwise_lt_range.sublist hsubR
+      have htSub : (c5Top3 (rowKeep b.1)).Sublist participants := by
+        have hs : (c5Top3 (rowKeep b.1)).Sublist (rowKeep b.1) := by
+          unfold c5Top3
+          split_ifs
+          · exact List.filter_sublist
+          · exact List.take_sublist 3 _
+        exact hs.trans (by rw [StandardConfig.participants_eq (f := f)]; exact hsubR)
+      have htLen : f + 1 ≤ (c5Top3 (rowKeep b.1)).length := by
+        have h07 : ∀ x ∈ rowKeep b.1, x < 7 := fun x hx => by
+          have hm' := List.mem_range.1 (hsubR.subset hx)
+          omega
+        match hrk : rowKeep b.1, hrkLen, hsortR with
+        | [x0, x1, x2, x3], _, hpw =>
+          rw [hrk] at h07
+          have hx0 := h07 x0 (by simp); have hx1 := h07 x1 (by simp)
+          have hx2 := h07 x2 (by simp); have hx3 := h07 x3 (by simp)
+          simp only [List.pairwise_cons, List.mem_cons, List.not_mem_nil, or_false,
+            forall_eq_or_imp, forall_eq] at hpw
+          unfold c5Top3
+          split_ifs with h56
+          · simp only [Bool.and_eq_true, inNats_iff, List.mem_cons, List.not_mem_nil, or_false] at h56
+            have hx25 : x2 = 5 := by omega
+            have hx36 : x3 = 6 := by omega
+            subst hx25; subst hx36
+            have hne0 : (x0 != 5) = true := bne_iff_ne.2 (by omega)
+            have hne1 : (x1 != 5) = true := bne_iff_ne.2 (by omega)
+            simp only [List.filter_cons, List.filter_nil, hne0, hne1, show (5 != 5) = false by decide,
+              show (6 != 5) = true by decide, Bool.false_eq_true, ite_true, ite_false,
+              List.length_cons]
+            omega
+          · simp only [List.length_take, List.length_cons, List.length_nil]; omega
       obtain ⟨k, hk, hkh⟩ := weak_quorum_exists_honest (sublist_isWeakQuorum f htSub htLen)
       have hkb := (node_is_byz_false k).2 hkh
-      exact voteInQ' k (hRK' (hS ▸ List.take_subset 3 _ hk)) hkb (htake k hk hkb)
+      have hkRK : k ∈ rowKeep b.1 := by
+        unfold c5Top3 at hk
+        split_ifs at hk
+        · exact (List.mem_filter.1 hk).1
+        · exact List.take_subset 3 _ hk
+      exact voteInQ' k (hRK' (hS ▸ hkRK)) hkb (htake k hk hkb)
     · obtain ⟨hsubR, hndR, -, -⟩ := das_rowKeep_props f hq
       have hrkLen := das_rowKeep_len7 f C.hpar hq
       have heSub : ((rowKeep b.1).erase r0).Sublist participants :=
@@ -1405,32 +1439,94 @@ theorem das_certified_uniq_5_5 {st : (impl f).State} (hval : (impl f).sem.ValidS
   obtain ⟨hsubR, hndR, -, -⟩ := das_rowKeep_props f hq
   have hrkLen := das_rowKeep_len7 f C.hpar hq
   have hsortR : (rowKeep b.1).Pairwise (· < ·) := List.pairwise_lt_range.sublist hsubR
-  have hTakeWQ : IsWeakQuorum ((rowKeep b.1).take 3) := by
-    have htSub : ((rowKeep b.1).take 3).Sublist participants :=
-      (List.take_sublist 3 _).trans (by rw [StandardConfig.participants_eq (f := f)]; exact hsubR)
-    exact sublist_isWeakQuorum f htSub (by rw [List.length_take, hrkLen]; omega)
+  have hTakeSub : (c5Top3 (rowKeep b.1)).Sublist (rowKeep b.1) := by
+    unfold c5Top3
+    split_ifs
+    · exact List.filter_sublist
+    · exact List.take_sublist 3 _
+  have hTakeWQ : IsWeakQuorum (c5Top3 (rowKeep b.1)) := by
+    have htSub : (c5Top3 (rowKeep b.1)).Sublist participants :=
+      hTakeSub.trans (by rw [StandardConfig.participants_eq (f := f)]; exact hsubR)
+    have h07 : ∀ x ∈ rowKeep b.1, x < 7 := fun x hx => by
+      have hm' := List.mem_range.1 (hsubR.subset hx)
+      omega
+    have htLen : f + 1 ≤ (c5Top3 (rowKeep b.1)).length := by
+      match hrk : rowKeep b.1, hrkLen, hsortR with
+      | [x0, x1, x2, x3], _, hpw =>
+        rw [hrk] at h07
+        have hx0 := h07 x0 (by simp); have hx1 := h07 x1 (by simp)
+        have hx2 := h07 x2 (by simp); have hx3 := h07 x3 (by simp)
+        simp only [List.pairwise_cons, List.mem_cons, List.not_mem_nil, or_false,
+          forall_eq_or_imp, forall_eq] at hpw
+        unfold c5Top3
+        split_ifs with h56
+        · simp only [Bool.and_eq_true, inNats_iff, List.mem_cons, List.not_mem_nil, or_false] at h56
+          have hx25 : x2 = 5 := by omega
+          have hx36 : x3 = 6 := by omega
+          subst hx25; subst hx36
+          have hne0 : (x0 != 5) = true := bne_iff_ne.2 (by omega)
+          have hne1 : (x1 != 5) = true := bne_iff_ne.2 (by omega)
+          simp only [List.filter_cons, List.filter_nil, hne0, hne1, show (5 != 5) = false by decide,
+            show (6 != 5) = true by decide, Bool.false_eq_true, ite_true, ite_false,
+            List.length_cons]
+          omega
+        · simp only [List.length_take, List.length_cons, List.length_nil]; omega
+    exact sublist_isWeakQuorum f htSub htLen
   have hRmWQ : ∀ r0 ∈ rowKeep b.1, IsWeakQuorum ((rowKeep b.1).erase r0) := fun r0 hr0 => by
     have heSub : ((rowKeep b.1).erase r0).Sublist participants :=
       List.erase_sublist.trans (by rw [StandardConfig.participants_eq (f := f)]; exact hsubR)
     exact sublist_isWeakQuorum f heSub (by rw [List.length_erase_of_mem hr0, hrkLen]; omega)
-  have hLeOfNotTake : ∀ {m : ℕ}, m ∈ rowKeep b.1 → m ∉ (rowKeep b.1).take 3 →
-      ∀ j ∈ (rowKeep b.1).take 3, j ≤ m := by
+  have hLeOfNotTake : ∀ {m : ℕ}, m ∈ rowKeep b.1 → m ∉ c5Top3 (rowKeep b.1) →
+      ∀ j ∈ c5Top3 (rowKeep b.1), c5Rank j ≤ c5Rank m := by
     intro m hm hmNT j hjT
+    have h07 : ∀ x ∈ rowKeep b.1, x < 7 := fun x hx => by
+      have hm' := List.mem_range.1 (hsubR.subset hx)
+      omega
     match hrk : rowKeep b.1, hrkLen, hsortR with
     | [x0, x1, x2, x3], _, hpw =>
-      rw [hrk] at hm hmNT hjT
-      simp only [List.take_succ_cons, List.take_zero, List.mem_cons, List.not_mem_nil, or_false] at hm hmNT hjT
+      rw [hrk] at hm hmNT hjT h07
+      have hx0 := h07 x0 (by simp); have hx1 := h07 x1 (by simp)
+      have hx2 := h07 x2 (by simp); have hx3 := h07 x3 (by simp)
       simp only [List.pairwise_cons, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp,
         forall_eq] at hpw
-      rcases hm with rfl | rfl | rfl | rfl
-      · exact absurd (.inl rfl) hmNT
-      · exact absurd (.inr (.inl rfl)) hmNT
-      · exact absurd (.inr (.inr rfl)) hmNT
-      · rcases hjT with rfl | rfl | rfl <;> omega
+      unfold c5Top3 at hmNT hjT
+      split_ifs at hmNT hjT with h56
+      · simp only [Bool.and_eq_true, inNats_iff, List.mem_cons, List.not_mem_nil, or_false] at h56
+        have hx25 : x2 = 5 := by omega
+        have hx36 : x3 = 6 := by omega
+        subst hx25; subst hx36
+        have hne0 : (x0 != 5) = true := bne_iff_ne.2 (by omega)
+        have hne1 : (x1 != 5) = true := bne_iff_ne.2 (by omega)
+        simp only [List.filter_cons, List.filter_nil, hne0, hne1, show (5 != 5) = false by decide,
+          show (6 != 5) = true by decide, Bool.false_eq_true, ite_true, ite_false, List.mem_cons,
+          List.not_mem_nil, or_false] at hm hmNT hjT
+        have hm5 : m = 5 := by
+          rcases hm with rfl | rfl | rfl | rfl
+          · exact absurd (.inl rfl) hmNT
+          · exact absurd (.inr (.inl rfl)) hmNT
+          · rfl
+          · exact absurd (.inr (.inr rfl)) hmNT
+        subst hm5
+        rcases hjT with rfl | rfl | rfl <;> simp only [c5Rank] <;> split_ifs <;> omega
+      · simp only [Bool.and_eq_true, inNats_iff, List.mem_cons, List.not_mem_nil, or_false,
+          not_and] at h56
+        simp only [List.take_succ_cons, List.take_zero, List.mem_cons, List.not_mem_nil,
+          or_false] at hm hmNT hjT
+        have hnot56 : ¬ (x2 = 5 ∧ x3 = 6) := by
+          rintro ⟨h25, h36⟩
+          exact h56 (.inr (.inr (.inl h25.symm))) (.inr (.inr (.inr h36.symm)))
+        have hmx3 : m = x3 := by
+          rcases hm with rfl | rfl | rfl | rfl
+          · exact absurd (.inl rfl) hmNT
+          · exact absurd (.inr (.inl rfl)) hmNT
+          · exact absurd (.inr (.inr rfl)) hmNT
+          · rfl
+        subst hmx3
+        rcases hjT with rfl | rfl | rfl <;> (simp only [c5Rank]; split_ifs <;> omega)
   rcases C.guard with ⟨hnRK, hnv, hle⟩ | htake | ⟨r0, hr0RK, hr0R, hall⟩ <;>
     rcases C'.guard with ⟨hn'RK, hn'v, hle'⟩ | htake' | ⟨r0', hr0'RK, hr0'R, hall'⟩
   · rw [← hS] at hn'RK hle'
-    rcases Nat.le_total n n' with hnn' | hn'n
+    rcases Nat.le_total (c5Rank n) (c5Rank n') with hnn' | hn'n
     · have h1 := hnv hnb
       rcases hle' n hnRK hnn' hnb with h2 | ⟨B, hB⟩
       · rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
@@ -1440,14 +1536,14 @@ theorem das_certified_uniq_5_5 {st : (impl f).State} (hval : (impl f).sem.ValidS
       · rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
       · rw [(G.row n' _ hB).1] at h2; cases h2
   · rw [← hS] at htake'
-    by_cases hnT : n ∈ (rowKeep b.1).take 3
+    by_cases hnT : n ∈ c5Top3 (rowKeep b.1)
     · have h1 := hnv hnb
       have h2 := htake' n hnT hnb
       rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
     · obtain ⟨k, hk, hkh⟩ := weak_quorum_exists_honest hTakeWQ
       have hkb := (node_is_byz_false k).2 hkh
       have h2 := htake' k hk hkb
-      rcases hle k (List.take_subset 3 _ hk) (hLeOfNotTake hnRK hnT k hk) hkb with h1 | ⟨B, hB⟩
+      rcases hle k (hTakeSub.subset hk) (hLeOfNotTake hnRK hnT k hk) hkb with h1 | ⟨B, hB⟩
       · rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
       · rw [(G.row k _ hB).1] at h2; cases h2
   · rw [← hS] at hr0'RK hall'
@@ -1460,14 +1556,14 @@ theorem das_certified_uniq_5_5 {st : (impl f).State} (hval : (impl f).sem.ValidS
       have h2 := hall' n hnRK hnr hnb
       rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
   · rw [← hS] at hn'RK hle'
-    by_cases hn'T : n' ∈ (rowKeep b.1).take 3
+    by_cases hn'T : n' ∈ c5Top3 (rowKeep b.1)
     · have h1 := htake n' hn'T hnb'
       have h2 := hn'v hnb'
       rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
     · obtain ⟨k, hk, hkh⟩ := weak_quorum_exists_honest hTakeWQ
       have hkb := (node_is_byz_false k).2 hkh
       have h1 := htake k hk hkb
-      rcases hle' k (List.take_subset 3 _ hk) (hLeOfNotTake hn'RK hn'T k hk) hkb with h2 | ⟨B, hB⟩
+      rcases hle' k (hTakeSub.subset hk) (hLeOfNotTake hn'RK hn'T k hk) hkb with h2 | ⟨B, hB⟩
       · rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
       · rw [(G.row k _ hB).1] at h1; cases h1
   · rw [← hS] at htake'
@@ -1485,7 +1581,7 @@ theorem das_certified_uniq_5_5 {st : (impl f).State} (hval : (impl f).sem.ValidS
       have h1 := htake k hk hkb
       rw [(G.row k _ hB).1] at h1; cases h1
     · have h1 := htake k hk hkb
-      have h2 := hall' k (List.take_subset 3 _ hk) hkr hkb
+      have h2 := hall' k (hTakeSub.subset hk) hkr hkb
       rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
   · rw [← hS] at hn'RK
     by_cases hnr : n' = r0
@@ -1504,7 +1600,7 @@ theorem das_certified_uniq_5_5 {st : (impl f).State} (hval : (impl f).sem.ValidS
       obtain ⟨B, hB⟩ := hr0R hkb
       have h2 := htake' k hk hkb
       rw [(G.row k _ hB).1] at h2; cases h2
-    · have h1 := hall k (List.take_subset 3 _ hk) hkr hkb
+    · have h1 := hall k (hTakeSub.subset hk) hkr hkb
       have h2 := htake' k hk hkb
       rw [h1] at h2; exact Option.some.inj (Option.some.inj h2)
   · rw [← hS] at hr0'RK hall'
