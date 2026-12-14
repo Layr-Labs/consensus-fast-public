@@ -1372,16 +1372,18 @@ def curveW10k (x : ℕ) : ℕ :=
 combined with `20.5 us` Step-1/callback overhead = `55 us`, clearing Copy-B uplink `≤ 134.9 us`). -/
 def crhBaseR : ℕ := 69
 
-/-- Common CRH delay scale in `500 ns` units (`152 × 500 ns = 76 us`). -/
-def crhScaleR : ℕ := 152
+/-- Common CRH delay scale in `500 ns` units (`146 × 500 ns = 73 us`). -/
+def crhScaleR : ℕ := 146
 
-/-- Per-sender CRH delay cap in `500 ns` units: Cluster L (`0..3`) uses ascending caps
-`(128, 136, 144, 152)` (`64, 68, 72, 76 us`) while Cluster H (`4..6`) uses `0`. -/
+/-- Per-sender CRH delay cap in `500 ns` units: Cluster L (`0..3`) uses wider ascending caps
+`(116, 126, 136, 146)` (`58, 63, 68, 73 us`, `step = 10`) to widen Cluster-L ceiling separation for
+`safeNo0Gate` and `earlyRowQuorum` in `crash`/`withhold` while preserving shared low-value slope for
+`honest-behaving` and `split-brain`, and Cluster H (`4..6`) uses `0`. -/
 def crhCapR (nid : ℕ) : ℕ :=
-  if nid = 0 then 128
-  else if nid = 1 then 136
-  else if nid = 2 then 144
-  else if nid = 3 then 152
+  if nid = 0 then 116
+  else if nid = 1 then 126
+  else if nid = 2 then 136
+  else if nid = 3 then 146
   else 0
 
 /-- Per-sender value-monotone CRH repetition count above `crhBaseR` from 16-bit prefix `x16`. -/
@@ -3929,17 +3931,18 @@ def Fast.hintStep (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
   else ((F.hintOut, F.hintSeen, F.hintCount, F.hintFinalSent), [])
 
 /-- Adaptive monotone arrival-order-gated pre-nomination on `isZeroPreNom` (`nid = 3`) for `n = 7`:
-at `2 ≤ c ≤ 4` validated inputs with strictly monotone 2D arrival keys and no fallback/duplicate
+at `2 ≤ c ≤ 3` validated inputs with strictly monotone 2D arrival keys and no fallback/duplicate
 senders, emits `encodePreNomHint k` (or `encodePreNomVal u` if `u ∉ F.hintOut`) for `u = minVal c`
-as soon as no unrecorded smaller valid vote can arrive after `lastK` from any missing participant,
-or at `c = 4`. -/
+only when every missing participant can still arrive honestly after `lastK` (suppressing useless
+pre-nominations in `crash`/`withhold` and dead-peer `split-brain`), as soon as no unrecorded smaller
+valid vote can arrive after `lastK`, or at `c = 3` (avoiding `c = 4` Hop-2 CPU spillover). -/
 def Fast.preNomStep (nid : ℕ) (votes : List ConsensusVal) (F : Fast) :
     Option ConsensusVal × List ByteString :=
   if isZeroPreNom nid && F.vote.isNone && F.preNomOut.isNone &&
       participants.length == 7 && fullStateSize == 3 && decide (32 ≤ votes.length) &&
       F.wt2Senders.isEmpty && F.dupInSenders.isEmpty then
     let c := F.validInputs votes
-    if decide (2 ≤ c.length) && decide (c.length ≤ 4) && F.inMsgs.length == c.length then
+    if decide (2 ≤ c.length) && decide (c.length ≤ 3) && F.inMsgs.length == c.length then
       let peers := F.inMsgs.filter fun m => m.1 != nid
       if peers.length + 1 == c.length then
         let peerXs := peers.map fun m => (m.1, valHead16Of (ConsensusValSerial.encode m.2))
@@ -3951,13 +3954,16 @@ def Fast.preNomStep (nid : ℕ) (votes : List ConsensusVal) (F : Fast) :
             let missing := participants.filter fun j => !inNats j present
             let cVals := c.map Prod.snd
             let eu := ConsensusValSerial.encode u
-            let remBelow := (votes.filter fun w =>
-              !isValid cVals w && lexLt (ConsensusValSerial.encode w) eu).map
+            let remVVList := votes.filter fun w => !isValid cVals w
+            let remVV := remVVList.map fun w => valHead16Of (ConsensusValSerial.encode w)
+            let aliveOk := missing.all fun m => canArriveAfter2D m lastK (kHon m nid) 0 remVV
+            let remBelow := (remVVList.filter fun w =>
+              lexLt (ConsensusValSerial.encode w) eu).map
               fun w => valHead16Of (ConsensusValSerial.encode w)
             let canBeat := missing.any fun m => canArriveAfter2D m lastK (kHon m nid) 0 remBelow
             let ownCovered := c.any fun sv =>
               isZeroVoteOwn sv.1 && bytesEqual (ConsensusValSerial.encode sv.2) eu
-            if !ownCovered && (!canBeat || decide (c.length = 4)) then
+            if aliveOk && !ownCovered && (!canBeat || decide (c.length = 3)) then
               match hintIndex u F.hintOut with
               | some k => (some u, [encodePreNomHint k])
               | none => (some u, [encodePreNomVal u])
