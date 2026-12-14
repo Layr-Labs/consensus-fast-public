@@ -2569,7 +2569,7 @@ def Fast.resolveHintRow (src : ℕ) (F : Fast) : Fast :=
       let body :=
         match m.2.2.2 with
         | .full late => RowBody.full (e.2 ++ late)
-        | .pref lateP => RowBody.pref (e.2.map valPrefix ++ lateP)
+        | .pref lateP => RowBody.pref (e.2.map ConsensusValSerial.encode ++ lateP)
       { F with grp := F.grp.recvRow src (m.2.1, body) }
     | none => F
   | none => F
@@ -2793,13 +2793,14 @@ def isLateHintNode (nid n : ℕ) : Bool :=
   decide (nid ≤ n / 2) || decide (n ≤ nid + 2)
 
 /-- Late-hint final-chunk threshold `c3` for node `nid` in an `n`-node committee:
-non-`rowFull` 2-chunk senders `{4, 5}` finalize at `(20, 23)`, `n2` staggers to `27` to clear
-`n3` pre-nomination and Hop-2 arrivals at `n6`, and `{0, 1, 3, 6}` preserve full 28-value coverage. -/
+non-`rowFull` 2-chunk senders `{4, 5}` finalize at `(20, 23)`, `{1, 2}` stagger to `27` to relieve
+the `vl = 28` downlink burst at `n6` and clear `split-brain` early votes, and `{0, 3, 6}` preserve
+full 28-value coverage. -/
 def hintC3 (nid n : ℕ) : ℕ :=
   if n = 7 then
     if nid = 4 then 20
     else if nid = 5 then 23
-    else if nid = 2 then 27
+    else if nid = 1 || nid = 2 then 27
     else 28
   else 3 * n
 
@@ -2891,7 +2892,7 @@ def Fast.castRow (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) : Fast × 
       let lateP := P.filter fun p => !F.hintOut.any fun w => bytesEqual (valPrefix w) p
       let isFinal := F.hintFinalSent
       ({ F with vote := some none,
-                grp := { F.grp with row := some (r.1, .pref (F.hintOut.map valPrefix ++ lateP)) } },
+                grp := { F.grp with row := some (r.1, .pref (F.hintOut.map ConsensusValSerial.encode ++ lateP)) } },
         [encodeHintRow nid r.1 F.hintOut.length isFinal (.pref lateP)])
     else ({ F with vote := some none, grp := { F.grp with row := some r } }, [dflt])
 
@@ -3394,10 +3395,12 @@ def isCommitVal (v : ConsensusVal) : Option Ballot → Bool
 /-- The values of `l` that are in `k` too. -/
 def common (l k : List ConsensusVal) : List ConsensusVal := l.filter fun v => isValid k v
 
-/-- Whether a prefix list `ps` contains the compact prefix of `v`. -/
+/-- Whether a prefix list `ps` (combining exact full encodings resolved from hints and compact
+`prefWidth`-byte late prefixes) matches `v`. -/
 def matchesPrefix (ps : List ByteString) (v : ConsensusVal) : Bool :=
+  let ev := ConsensusValSerial.encode v
   let p := valPrefix v
-  ps.any fun q => bytesEqual q p
+  ps.any fun q => if q.length == prefWidth then bytesEqual q p else bytesEqual q ev
 
 /-- The values of full list `l` whose compact prefix appears in `ps`. -/
 def commonPref (l : List ConsensusVal) (ps : List ByteString) : List ConsensusVal :=
@@ -3951,13 +3954,16 @@ def Fast.preNomStep (nid : ℕ) (votes : List ConsensusVal) (F : Fast) :
             let missing := participants.filter fun j => !inNats j present
             let cVals := c.map Prod.snd
             let eu := ConsensusValSerial.encode u
+            let remVV := (votes.filter fun w => !isValid cVals w).map
+              fun w => valHead16Of (ConsensusValSerial.encode w)
             let remBelow := (votes.filter fun w =>
               !isValid cVals w && lexLt (ConsensusValSerial.encode w) eu).map
               fun w => valHead16Of (ConsensusValSerial.encode w)
+            let aliveOk := missing.all fun m => canArriveAfter2D m lastK (kHon m nid) 0 remVV
             let canBeat := missing.any fun m => canArriveAfter2D m lastK (kHon m nid) 0 remBelow
             let ownCovered := c.any fun sv =>
               isZeroVoteOwn sv.1 && bytesEqual (ConsensusValSerial.encode sv.2) eu
-            if !ownCovered && (!canBeat || decide (c.length = 4)) then
+            if aliveOk && !ownCovered && (!canBeat || decide (c.length = 4)) then
               match hintIndex u F.hintOut with
               | some k => (some u, [encodePreNomHint k])
               | none => (some u, [encodePreNomVal u])

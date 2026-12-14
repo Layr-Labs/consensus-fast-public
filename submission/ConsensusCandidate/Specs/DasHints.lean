@@ -129,7 +129,7 @@ theorem Fast.recvVote_keep (src : ℕ) (o : Option ConsensusVal) (F : Fast) :
 /-- Body resolved from early candidate values `H` and late body `b`. -/
 def resolveHintBody [ConsensusValSerial] (H : List ConsensusVal) : RowBody → RowBody
   | .full late => .full (H ++ late)
-  | .pref lateP => .pref (H.map valPrefix ++ lateP)
+  | .pref lateP => .pref (H.map ConsensusValSerial.encode ++ lateP)
 
 /-- A row recorded from early candidate values: the values recorded for `src`, then the late body. -/
 def Fast.HintRowOf [ConsensusValSerial] (src : ℕ) (F : Fast) (e : ℕ × Row) : Prop :=
@@ -649,7 +649,7 @@ theorem Fast.castRow_spec (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) :
           let lateP := P.filter fun p => !F.hintOut.any fun w => bytesEqual (valPrefix w) p
           let isFinal := F.hintFinalSent
           (F.castRow nid r dflt).1.grp.row =
-            some (r.1, RowBody.pref (F.hintOut.map valPrefix ++ lateP)) ∧
+            some (r.1, RowBody.pref (F.hintOut.map ConsensusValSerial.encode ++ lateP)) ∧
           (F.castRow nid r dflt).2 = [encodeHintRow nid r.1 F.hintOut.length isFinal (.pref lateP)])) := by
   unfold Fast.castRow
   cases hb : r.2 with
@@ -744,7 +744,7 @@ theorem Fast.castRow_new {nid : ℕ} {r : Row} {dflt : ByteString} {F : Fast} {b
       (∃ P, F.rowResent = false ∧ r.2 = RowBody.pref P ∧ nodesOfMask (maskOfNodes r.1) = r.1 ∧
         let lateP := P.filter fun q => !F.hintOut.any fun w => bytesEqual (valPrefix w) q
         let isFinal := F.hintFinalSent
-        b = (r.1, RowBody.pref (F.hintOut.map valPrefix ++ lateP)) ∧
+        b = (r.1, RowBody.pref (F.hintOut.map ConsensusValSerial.encode ++ lateP)) ∧
         (F.castRow nid r dflt).2 = [encodeHintRow nid r.1 F.hintOut.length isFinal (.pref lateP)]) := by
   rcases (Fast.castRow_spec nid r dflt F).2 with
     ⟨hr, hm⟩ | ⟨hrs, hzs, h5, hr0, hr, hm⟩ | ⟨L, hrs, hL, -, hmk, -, hr, hm⟩ | ⟨P, hrs, hP, -, -, hmk, -, hr, hm⟩
