@@ -75,7 +75,7 @@ theorem Fast.castVote_report {F : Fast} {nid : ℕ} {proposal : Option Consensus
   unfold castVote at hnew ⊢
   rw [hold] at hnew ⊢
   dsimp only at hnew ⊢
-  split_ifs at hnew ⊢ with h1 h2 h3
+  split_ifs at hnew ⊢ with h1 h2
   · exact .inl ⟨_, List.mem_singleton_self _, .inl ⟨_, rfl⟩⟩
   · cases minVal ((F.validInputs votes).map Prod.snd) with
     | none => exact .inl ⟨_, List.mem_singleton_self _, .inl ⟨_, rfl⟩⟩
@@ -92,18 +92,19 @@ theorem Fast.castVote_report {F : Fast} {nid : ℕ} {proposal : Option Consensus
       · rcases Fast.voteMsg_spec v F with hm | ⟨k, hrs, ht, -, -⟩
         · exact .inl ⟨_, List.mem_singleton_self _, .inl ⟨_, hm⟩⟩
         · exact .inr (.inr ⟨v, rfl, hrs, ht, by simpa using h1⟩)
-  · cases minVal ((F.validInputs votes).map Prod.snd) with
-    | none => exact .inl ⟨_, List.mem_singleton_self _, .inl ⟨_, rfl⟩⟩
-    | some v =>
+  · cases hrt : F.rowTarget nid (F.validInputs votes) votes with
+    | none => rw [hrt] at hnew; exact absurd hold hnew
+    | some S =>
+      rw [hrt] at hnew
       dsimp only at hnew ⊢
-      split_ifs at hnew ⊢
-      · refine .inl (Fast.castRow_votePayload _ _ _ _ ?_ (.inr (.inr (.inl ⟨_, v, _, ?_, rfl⟩)))) <;>
-        · simp only [List.length_map]
-          exact List.length_filterMap_le _ _
-      · refine .inl (Fast.castRow_votePayload _ _ _ _ ?_ (.inr (.inl ⟨_, ?_, rfl⟩))) <;>
-        · simp only [List.length_map]
-          exact List.length_filterMap_le _ _
-  · exact absurd hold hnew
+      have hSlen : S.length ≤ participants.length := (Fast.rowTarget_spec hrt).1
+      cases minVal ((F.validInputs votes).map Prod.snd) with
+      | none => exact .inl ⟨_, List.mem_singleton_self _, .inl ⟨_, rfl⟩⟩
+      | some v =>
+        dsimp only at hnew ⊢
+        split_ifs at hnew ⊢
+        · exact .inl (Fast.castRow_votePayload _ _ _ _ hSlen (.inr (.inr (.inl ⟨_, v, _, hSlen, rfl⟩))))
+        · exact .inl (Fast.castRow_votePayload _ _ _ _ hSlen (.inr (.inl ⟨_, hSlen, rfl⟩)))
 
 namespace Node
 
@@ -129,9 +130,7 @@ theorem handleMsg_votePayload (s : Node) (src : ℕ) {p : ByteString} (hp : Vote
   · exact (handleMsg_vote_rec src s).2.1 b hb
   · exact (handleMsg_vote_rec src s).2.2 S v L hS
   · exact handleMsg_hintRow_rec src s S c isFinal body hmk hS
-  · have hzv : isZeroVoteOwn src = false := by
-      simp only [isZeroStubRow, isZeroVoteOwn, decide_eq_true_eq, decide_eq_false_iff_not] at hzs ⊢
-      omega
+  · have hzv : isZeroVoteOwn src = false := rfl
     simp only [Node.handleMsg, decodeActivated, Fast.recv, isZeroPreNom, hzv, hzs, h5,
       decide_true, Bool.false_eq_true, ite_false, ite_true]
     change ∃ o, (src, o) ∈ (s.fast.recvVote src none).voteMsgs

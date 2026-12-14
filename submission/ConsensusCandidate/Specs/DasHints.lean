@@ -870,22 +870,29 @@ theorem hintFinalTake_subset (nid n : ℕ) (fresh : List ConsensusVal) :
 
 variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
+theorem hintCandsFilteredRk_subset (nid rk : ℕ) (proposal : Option ConsensusVal)
+    (votes l : List ConsensusVal) : hintCandsFilteredRk nid rk proposal votes l ⊆ l :=
+  fun _ hx => hintCands_subset _ _ (List.mem_filter.1 hx).1
+
+variable [ConsensusValSerial] in
+omit [ConsensusParticipant] [ConsensusCommittee] in
 theorem hintCandsFiltered_subset (nid : ℕ) (proposal : Option ConsensusVal)
     (votes l : List ConsensusVal) : hintCandsFiltered nid proposal votes l ⊆ l :=
-  fun _ hx => hintCands_subset _ _ (List.mem_filter.1 hx).1
+  hintCandsFilteredRk_subset nid (hintRankCap nid) proposal votes l
 
 variable [ConsensusValSerial] in
 /-- A step of the early broadcast: nothing, or new candidate values among the valid votes, sent by a node
 that has not voted and has not yet emitted its final chunk. -/
-theorem Fast.hintStep_spec (nid : ℕ) (proposal : Option ConsensusVal) (votes : List ConsensusVal) (F : Fast) :
-    ((F.hintStep nid proposal votes).1 = (F.hintOut, F.hintSeen, F.hintCount, F.hintFinalSent) ∧
-      (F.hintStep nid proposal votes).2 = []) ∨
+theorem Fast.hintStep_spec (nid : ℕ) (proposal : Option ConsensusVal) (votes : List ConsensusVal)
+    (isFb : Bool) (F : Fast) :
+    ((F.hintStep nid proposal votes isFb).1 = (F.hintOut, F.hintSeen, F.hintCount, F.hintFinalSent) ∧
+      (F.hintStep nid proposal votes isFb).2 = []) ∨
       ∃ isFinal emit, F.vote = none ∧ F.hintFinalSent = false ∧ emit ⊆ votes ∧
         (F.hintOut = [] → emit ≠ []) ∧
-        (F.hintStep nid proposal votes).1.1 = F.hintOut ++ emit ∧
-        (F.hintStep nid proposal votes).1.2.2.1 = F.hintCount + 1 ∧
-        (F.hintStep nid proposal votes).1.2.2.2 = isFinal ∧
-        (F.hintStep nid proposal votes).2 = [encodeHint isFinal F.hintCount emit] := by
+        (F.hintStep nid proposal votes isFb).1.1 = F.hintOut ++ emit ∧
+        (F.hintStep nid proposal votes isFb).1.2.2.1 = F.hintCount + 1 ∧
+        (F.hintStep nid proposal votes isFb).1.2.2.2 = isFinal ∧
+        (F.hintStep nid proposal votes isFb).2 = [encodeHint isFinal F.hintCount emit] := by
   unfold Fast.hintStep
   dsimp only
   split_ifs with h1 h2 h3 h4 h5
@@ -897,7 +904,7 @@ theorem Fast.hintStep_spec (nid : ℕ) (proposal : Option ConsensusVal) (votes :
       exact h1.2
     refine .inr ⟨true, _, hv, hnf, ?_, ?_, rfl, rfl, rfl, rfl⟩
     · exact fun x hx =>
-        List.take_subset _ _ (hintCandsFiltered_subset _ _ _ _ (mem_sortByHead16_hints (hintFinalTake_subset _ _ _ hx)))
+        List.take_subset _ _ (hintCandsFilteredRk_subset _ _ _ _ _ (mem_sortByHead16_hints (List.take_subset _ _ hx)))
     · intro hne
       simp only [hne, List.isEmpty_nil, Bool.not_true, Bool.false_or, Bool.not_eq_true',
         List.isEmpty_eq_false_iff] at h3
@@ -910,7 +917,7 @@ theorem Fast.hintStep_spec (nid : ℕ) (proposal : Option ConsensusVal) (votes :
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at h1
       exact h1.2
     refine .inr ⟨false, _, hv, hnf, ?_, ?_, rfl, rfl, rfl, rfl⟩
-    · exact fun x hx => List.take_subset _ _ (hintCandsFiltered_subset _ _ _ _ (mem_sortByHead16_hints hx))
+    · exact fun x hx => List.take_subset _ _ (hintCandsFilteredRk_subset _ _ _ _ _ (mem_sortByHead16_hints hx))
     · intro hne
       simp only [hne, List.isEmpty_nil, Bool.not_true, Bool.and_false] at h4
       cases h4
@@ -921,7 +928,7 @@ theorem Fast.hintStep_spec (nid : ℕ) (proposal : Option ConsensusVal) (votes :
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at h1
       exact h1.2
     refine .inr ⟨false, _, hv, hnf, ?_, ?_, rfl, rfl, rfl, rfl⟩
-    · exact fun x hx => List.take_subset _ _ (hintCandsFiltered_subset _ _ _ _ (mem_sortByHead16_hints hx))
+    · exact fun x hx => List.take_subset _ _ (hintCandsFilteredRk_subset _ _ _ _ _ (mem_sortByHead16_hints hx))
     · intro _
       simp only [Bool.not_eq_true', List.isEmpty_eq_false_iff] at h5
       exact h5
@@ -930,15 +937,15 @@ theorem Fast.hintStep_spec (nid : ℕ) (proposal : Option ConsensusVal) (votes :
 
 variable [ConsensusValSerial] in
 /-- A payload of the early broadcast carries new candidate values, of a node that has not voted. -/
-theorem Fast.mem_hintStep {nid : ℕ} {proposal : Option ConsensusVal} {votes : List ConsensusVal} {F : Fast}
-    {p : ByteString} (h : p ∈ (F.hintStep nid proposal votes).2) :
+theorem Fast.mem_hintStep {nid : ℕ} {proposal : Option ConsensusVal} {votes : List ConsensusVal}
+    {isFb : Bool} {F : Fast} {p : ByteString} (h : p ∈ (F.hintStep nid proposal votes isFb).2) :
     ∃ isFinal emit, F.vote = none ∧ F.hintFinalSent = false ∧ emit ⊆ votes ∧
       (F.hintOut = [] → emit ≠ []) ∧
-      (F.hintStep nid proposal votes).1.1 = F.hintOut ++ emit ∧
-      (F.hintStep nid proposal votes).1.2.2.1 = F.hintCount + 1 ∧
-      (F.hintStep nid proposal votes).1.2.2.2 = isFinal ∧
+      (F.hintStep nid proposal votes isFb).1.1 = F.hintOut ++ emit ∧
+      (F.hintStep nid proposal votes isFb).1.2.2.1 = F.hintCount + 1 ∧
+      (F.hintStep nid proposal votes isFb).1.2.2.2 = isFinal ∧
       p = encodeHint isFinal F.hintCount emit := by
-  rcases Fast.hintStep_spec nid proposal votes F with ⟨-, hm⟩ |
+  rcases Fast.hintStep_spec nid proposal votes isFb F with ⟨-, hm⟩ |
     ⟨isFinal, emit, hv, hnf, hsub, hne, ho, hc, hf, hm⟩
   · rw [hm] at h
     cases h
