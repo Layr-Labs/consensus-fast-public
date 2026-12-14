@@ -1352,20 +1352,24 @@ def valHead16Of : ByteString → ℕ
   | [b0] => b0.toNat * 256
   | [] => 0
 
-/-- Piecewise-linear concave 16-bit CRH-delay curve scaled to `0..10000` (`sat16 = 31457`,
-`alpha = 8900`), monotone in the first two bytes of the value (`valHead16Of`). -/
+/-- Piecewise-linear concave 16-bit CRH-delay curve scaled to `0..10000` (`knee16 = 31457`,
+`sat16 = 53000`, `alpha = 8900`), monotone in the first two bytes of the value (`valHead16Of`).
+Saturating `curveD10k` at `53000` aligns Cluster-L upper-quantile ceiling arrivals with
+`curveW10k` so `Fast.safeNo0Gate` certifies instant 5-input row release `-40,000` ns earlier. -/
 def curveD10k (x : ℕ) : ℕ :=
   if x ≤ 31457 then (x * 8900) / 31457
-  else 8900 + ((x - 31457) * 1100) / 34078
+  else if x ≤ 53000 then 8900 + ((x - 31457) * 1100) / 21543
+  else 10000
 
 /-- Piecewise-linear wide asymmetric S-curve 16-bit wire-padding curve scaled to `0..10000`
-(`lo16 = 11000`, `hi16 = 46000`, `sat16 = 56000`, `ylo = 800`, `yhi = 8900`), monotone in
+(`lo16 = 11000`, `hi16 = 46000`, `sat16 = 48000`, `ylo = 800`, `yhi = 8900`), monotone in
 `valHead16Of`. Widening the main ramp through `[11000, 46000]` preserves arrival-time separation
-across the upper quantile range, unlocking earlier `earlyVoteMulti` triggers in `split-brain`. -/
+across the upper quantile range while saturating at `48000` aligns Cluster-H ceiling arrivals for
+`Fast.safeNo0Gate` instant 5-input row release. -/
 def curveW10k (x : ℕ) : ℕ :=
   if x ≤ 11000 then (x * 800) / 11000
   else if x ≤ 46000 then 800 + ((x - 11000) * 8100) / 35000
-  else if x ≤ 56000 then 8900 + ((x - 46000) * 1100) / 10000
+  else if x ≤ 48000 then 8900 + ((x - 46000) * 1100) / 2000
   else 10000
 
 /-- Base CRH repetition count for valid-proposal Step-2 input pacing (`69 × 500 ns = 34.5 us`,
@@ -1602,6 +1606,28 @@ def packQuorumFull7 (src : ℕ) (S : List ℕ) : Option ℕ :=
 /-- Inverse of `packQuorumFull7`. -/
 def unpackQuorumFull7 (src k : ℕ) : Option (List ℕ) :=
   ((rowFull7Quorums src)[k]?).map unpackQuorum5
+
+/-- Per-sender 1-byte pre-final `encodeHintRow` candidate-count capacity (`6*16=96`, `13*7=91`,
+`14*7=98`, `15*6=90 < 101`). -/
+def hintRow1bCap (src : ℕ) : ℕ :=
+  if src = 0 then 16
+  else if src = 1 || src = 2 || src = 6 then 7
+  else if src = 3 then 6
+  else 0
+
+/-- Map `code ∈ 0..100` to its 1-byte pre-final `[b]` HintRow opcode (`22..79`, `125`, `190..231`). -/
+def packHintRow1bTag (code : ℕ) : UInt8 :=
+  if code < 58 then (22 + code).toUInt8
+  else if code = 58 then 125
+  else (131 + code).toUInt8
+
+/-- Inverse of `packHintRow1bTag`, returning `some code` with `code < 101` or `none`. -/
+def unpackHintRow1bTag (b : UInt8) : Option ℕ :=
+  let n := b.toNat
+  if decide (22 ≤ n) && decide (n < 80) then some (n - 22)
+  else if n = 125 then some 58
+  else if decide (190 ≤ n) && decide (n < 232) then some (n - 131)
+  else none
 
 /-- Map `code ∈ 0..104` (`1` late value, `62 ≤ q.length ≤ 63`) to its 1-byte opcode `127..231`. -/
 def packHintRow1Tag (code : ℕ) : UInt8 :=
@@ -2221,8 +2247,16 @@ def encodeHintRow (src : ℕ) (S : List ℕ) (c : ℕ) (isFinal : Bool) (body : 
           else 253 :: 18 :: (encodeNat (maskOfNodes S) ++ (encodeNat c ++ encodeRowValues late))
         | none => 253 :: 18 :: (encodeNat (maskOfNodes S) ++ (encodeNat c ++ encodeRowValues late))
     | some idx, false, [] =>
-      if c < 256 then [idx.toUInt8, c.toUInt8]
-      else 253 :: 18 :: (encodeNat (maskOfNodes S) ++ (encodeNat c ++ encodeRowValues late))
+      let mc := hintRow1bCap src
+      match packQuorumFull7 src S with
+      | some k =>
+        if decide (1 ≤ c) && decide (c ≤ mc) && decide (k * mc + (c - 1) < 101) then
+          [packHintRow1bTag (k * mc + (c - 1))]
+        else if c < 256 then [idx.toUInt8, c.toUInt8]
+        else 253 :: 18 :: (encodeNat (maskOfNodes S) ++ (encodeNat c ++ encodeRowValues late))
+      | none =>
+        if c < 256 then [idx.toUInt8, c.toUInt8]
+        else 253 :: 18 :: (encodeNat (maskOfNodes S) ++ (encodeNat c ++ encodeRowValues late))
     | some idx, false, [v] =>
       let e := ConsensusValSerial.encode v
       if c < 256 && e.length == 64 then idx.toUInt8 :: c.toUInt8 :: e
@@ -2269,7 +2303,16 @@ def decodeHintRow (n src : ℕ) : ByteString → Option (List ℕ × Option ℕ 
       some (unpackQuorum5 (b.toNat - 83), none, .full [])
     else if decide (104 ≤ b.toNat) && decide (b.toNat < 125) && decide (5 ≤ n) then
       some (unpackQuorum5 (b.toNat - 104), none, .pref [])
-    else none
+    else
+      let mc := hintRow1bCap src
+      if decide (0 < mc) && decide (5 ≤ n) then
+        match unpackHintRow1bTag b with
+        | some code =>
+          match unpackQuorumFull7 src (code / mc) with
+          | some S => some (S, some ((code % mc) + 1), .full [])
+          | none => none
+        | none => none
+      else none
   | [b0, b1] =>
     if decide (b0.toNat < 21) && decide (5 ≤ n) then
       some (unpackQuorum5 b0.toNat, some b1.toNat, .full [])
@@ -2315,13 +2358,13 @@ def decodeHintRow (n src : ℕ) : ByteString → Option (List ℕ × Option ℕ 
   | _ => none
 
 /-- The payload voting for the early candidate value of index `k` of the sender (1 byte `[k]` for
-`k < 80`, or fallback `253 :: 19 :: encodeNat k`). -/
+`k < 22`, or fallback `253 :: 19 :: encodeNat k`). -/
 def encodeHintVote (k : ℕ) : ByteString :=
-  if k < 80 then [k.toUInt8] else 253 :: 19 :: encodeNat k
+  if k < 22 then [k.toUInt8] else 253 :: 19 :: encodeNat k
 
 /-- Parse a vote that refers to an early candidate value. -/
 def decodeHintVote : ByteString → Option ℕ
-  | [b] => if b.toNat < 80 then some b.toNat else none
+  | [b] => if b.toNat < 22 then some b.toNat else none
   | 253 :: 19 :: q => (decodeNat q).map Prod.fst
   | _ => none
 
@@ -2667,7 +2710,7 @@ def Fast.recv (n src : ℕ) (p : ByteString) (F : Fast) : Fast :=
     else if isZeroVoteOwn src then F.recvVoteOwn src
     else if isZeroStubRow src then
       if decide (5 ≤ n) then
-        { F.recvVote src none with grp := F.grp.recvRow src (zeroStubQuorum, .full []) }
+        { F.recvVote src none with grp := F.grp.recvEkrStub src }
       else F
     else { F with grp := F.grp.recvRowAck src }
   | b :: q =>
@@ -2824,12 +2867,18 @@ def minHintNode (n : ℕ) (tieHi : Bool) : List ℕ → ℕ
       let cb := prefPrio best n
       if cj < cb || (tieHi && cj == cb) then j else best) x
 
-/-- EKR 0-byte stub rows disabled so every stub row identifies its quorum explicitly (`72 B` wire),
-enabling `cert5` across all 21 quorums and freeing all 7 participants for 0-byte `row_ack`. -/
-def isEkrStub (_ : ℕ) (_ : List ℕ) : Bool := false
+/-- Canonical candidate quorums belonging to `nid`'s 2-quorum EKR 0-byte stub family for `n = 7`
+(the two non-`{1, 2, 3}`-prefix quorums containing stub sender `4` and lacking fast-ack `0`,
+which intersect outside `{4}` in the 3-node weak quorum `[2, 3, 6]`). -/
+def ekrCands (nid : ℕ) : List (List ℕ) :=
+  if participants.length = 7 && nid = 4 then
+    [[2, 3, 4, 5, 6], [1, 2, 3, 4, 6]]
+  else []
 
-/-- Canonical candidate quorums belonging to `nid`'s EKR 0-byte stub family (empty when disabled). -/
-def ekrCands (_ : ℕ) : List (List ℕ) := []
+/-- Whether participant `nid` emits a 0-byte EKR stub row for quorum `S`. -/
+def isEkrStub (nid : ℕ) (S : List ℕ) : Bool :=
+  decide (participants.length = 7) && decide (nid = 4) &&
+    (ekrCands 4).any (fun Q => decide (Q = S))
 
 /-- Non-stub members of `S` (`f + 2` members in `StandardConfig f`, guaranteeing at least two
 honest non-stub row senders whenever `1 ≤ f`). For `(f + 3)`-member quorums drops the member with
@@ -2881,8 +2930,7 @@ def Fast.castRow (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) : Fast × 
       let isFinal := F.hintFinalSent
       ({ F with vote := some none, grp := { F.grp with row := some (r.1, .full (F.hintOut ++ late)) } },
         [encodeHintRow nid r.1 F.hintOut.length isFinal (.full late)])
-    else if isZeroStubRow nid && decide (5 ≤ participants.length) &&
-        decide (r.1 = zeroStubQuorum) && L.isEmpty && !F.rowResent then
+    else if isEkrStub nid r.1 && L.isEmpty && !F.rowResent then
       ({ F with vote := some none, grp := { F.grp with row := some r } }, [[]])
     else ({ F with vote := some none, grp := { F.grp with row := some r } }, [dflt])
   | .pref P =>
@@ -3869,7 +3917,9 @@ def hintC2 (nid n : ℕ) : ℕ :=
     else 20
   else 2 * n
 def hintC4 (nid n : ℕ) : ℕ :=
-  if n = 7 then hintC3 nid n
+  if n = 7 then
+    if nid = 4 || nid = 5 then hintC3 nid n
+    else 30
   else hintChunks * n
 
 /-- Per-participant final-chunk capacity (`hintFinalCap` across all participants). -/
@@ -3894,8 +3944,9 @@ def Node.isFbHint (s : Node) : Bool :=
 
 /-- Broadcast early candidate values across staggered chunks. Returns
 `(hintOut, hintSeen, hintCount, hintFinalSent)` and the payloads to send. Emits unconditionally at
-`c2` (when `hintOut` is non-empty, giving a distinct `off > 0` second self-delivery) and at the
-final chunk `c4` (closing `hintFinalSent` for 1-byte `encodeHintRow`). -/
+`c2` (when `hintOut` is non-empty), closes at `c3` when `fresh` is non-empty, `isFb` holds, or
+`hintOut` exceeds `hintRow1bCap`, and otherwise watches `(c3, c4]` for late non-empty candidates
+without emitting empty `[250, 4]` packets. -/
 def Fast.hintStep (nid : ℕ) (proposal : Option ConsensusVal) (votes : List ConsensusVal)
     (isFb : Bool) (F : Fast) :
     (List ConsensusVal × ℕ × ℕ × Bool) × List ByteString :=
@@ -3909,13 +3960,16 @@ def Fast.hintStep (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
   let fcap := sch.2.2.2.2.2
   let atChunk :=
     decide (votes.length = c1) || decide (votes.length = c2) ||
-      decide (votes.length = c3) || decide (votes.length = c4)
+      (decide (c3 ≤ votes.length) && decide (votes.length ≤ c4))
   if decide (0 < n) && atChunk && decide (F.hintSeen < votes.length) && F.vote.isNone &&
       !F.hintFinalSent then
     let fresh := sortByHead16 (hintCandsFilteredRk nid rk proposal votes (votes.take (votes.length - F.hintSeen)))
-    if votes.length = c4 then
+    let needCloseAtC3 :=
+      isFb || decide (nid = 4 || nid = 5) || decide (hintRow1bCap nid < F.hintOut.length)
+    if decide (votes.length = c4) ||
+        (decide (c3 ≤ votes.length) && (!fresh.isEmpty || (decide (votes.length = c3) && needCloseAtC3))) then
       let emit := fresh.take fcap
-      if !F.hintOut.isEmpty || !emit.isEmpty then
+      if (!F.hintOut.isEmpty && needCloseAtC3 && decide (votes.length = c3)) || !emit.isEmpty then
         ((F.hintOut ++ emit, votes.length, F.hintCount + 1, true),
           [encodeHint true F.hintCount emit])
       else ((F.hintOut, F.hintSeen, F.hintCount, F.hintFinalSent), [])
