@@ -1376,11 +1376,12 @@ def crhBaseR : ℕ := 69
 def crhScaleR : ℕ := 152
 
 /-- Per-sender CRH delay cap in `500 ns` units: Cluster L (`0..3`) uses ascending caps
-`(128, 136, 144, 152)` (`64, 68, 72, 76 us`) while Cluster H (`4..6`) uses `0`. -/
+`(120, 130, 142, 152)` (`60, 65, 71, 76 us`, giving `11.0 us > 10.88 us` `Δk = 1` separation
+on both `n2 - n0` and `n3 - n1` for `safeNo0Gate`) while Cluster H (`4..6`) uses `0`. -/
 def crhCapR (nid : ℕ) : ℕ :=
-  if nid = 0 then 128
-  else if nid = 1 then 136
-  else if nid = 2 then 144
+  if nid = 0 then 120
+  else if nid = 1 then 130
+  else if nid = 2 then 142
   else if nid = 3 then 152
   else 0
 
@@ -1873,15 +1874,18 @@ def foldHash16 : ℕ → ByteString → ℕ
   | h, [] => h % 65536
   | h, b :: bs => foldHash16 ((h * 257 + b.toNat + 1) % 65536) bs
 
-/-- Compact `prefWidth`-byte digest of a consensus value (rank-independent 16-bit tail hash when
-`prefWidth = 2` and `2 ≤ (encode v).length`, falling back to leading bytes otherwise). -/
-def valPrefix (v : ConsensusVal) : ByteString :=
-  let e := ConsensusValSerial.encode v
+/-- Compact `prefWidth`-byte digest of an encoded consensus value (rank-independent 16-bit tail
+hash when `prefWidth = 2` and `2 ≤ e.length`, falling back to leading bytes otherwise). -/
+def valPrefixOf (e : ByteString) : ByteString :=
   if prefWidth == 2 && decide (2 ≤ e.length) then
     let h := foldHash16 0 (e.drop 2)
     [(h / 256).toUInt8, (h % 256).toUInt8]
   else
     e.take prefWidth
+
+/-- Compact `prefWidth`-byte digest of a consensus value. -/
+def valPrefix (v : ConsensusVal) : ByteString :=
+  valPrefixOf (ConsensusValSerial.encode v)
 
 /-- Split a byte string into `k` fixed-width chunks of `w` bytes. -/
 def splitFixed (w : ℕ) : ℕ → ByteString → List ByteString
@@ -2569,7 +2573,7 @@ def Fast.resolveHintRow (src : ℕ) (F : Fast) : Fast :=
       let body :=
         match m.2.2.2 with
         | .full late => RowBody.full (e.2 ++ late)
-        | .pref lateP => RowBody.pref (e.2.map valPrefix ++ lateP)
+        | .pref lateP => RowBody.pref (e.2.map ConsensusValSerial.encode ++ lateP)
       { F with grp := F.grp.recvRow src (m.2.1, body) }
     | none => F
   | none => F
@@ -2858,10 +2862,11 @@ def rowValues (v : ConsensusVal) (votes : List ConsensusVal) : List ConsensusVal
   let e := ConsensusValSerial.encode v
   sortByHead16 (votes.filter fun w => !lexLt e (ConsensusValSerial.encode w))
 
-/-- Compact 8-byte prefixes of filtered candidate values carried by a prefix-row sender. -/
+/-- Encoded filtered candidate values carried by a prefix-row sender (`castRow` filters exact
+hint-covered encodings and projects only unhinted late entries via `valPrefixOf`). -/
 def prefValues (v : ConsensusVal) (votes : List ConsensusVal) : List ByteString :=
   let e := ConsensusValSerial.encode v
-  (votes.filter fun w => !lexLt e (ConsensusValSerial.encode w)).map valPrefix
+  (votes.filter fun w => !lexLt e (ConsensusValSerial.encode w)).map ConsensusValSerial.encode
 
 /-- Row body emitted by `nid` for group `S` and threshold `v` (outside the `OwnRow` fast path). -/
 def rowBody (nid : ℕ) (S : List ℕ) (v : ConsensusVal) (votes : List ConsensusVal) : RowBody :=
@@ -2888,10 +2893,12 @@ def Fast.castRow (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) : Fast × 
   | .pref P =>
     if inNats nid (rowKeep r.1) && !inNats nid (rowFull r.1) && !F.hintOut.isEmpty &&
         (nodesOfMask (maskOfNodes r.1) == r.1) && !F.rowResent then
-      let lateP := P.filter fun p => !F.hintOut.any fun w => bytesEqual (valPrefix w) p
+      let lateP :=
+        (P.filter fun ev => !F.hintOut.any fun w => bytesEqual (ConsensusValSerial.encode w) ev).map
+          valPrefixOf
       let isFinal := F.hintFinalSent
       ({ F with vote := some none,
-                grp := { F.grp with row := some (r.1, .pref (F.hintOut.map valPrefix ++ lateP)) } },
+                grp := { F.grp with row := some (r.1, .pref (F.hintOut.map ConsensusValSerial.encode ++ lateP)) } },
         [encodeHintRow nid r.1 F.hintOut.length isFinal (.pref lateP)])
     else ({ F with vote := some none, grp := { F.grp with row := some r } }, [dflt])
 
@@ -3394,10 +3401,12 @@ def isCommitVal (v : ConsensusVal) : Option Ballot → Bool
 /-- The values of `l` that are in `k` too. -/
 def common (l k : List ConsensusVal) : List ConsensusVal := l.filter fun v => isValid k v
 
-/-- Whether a prefix list `ps` contains the compact prefix of `v`. -/
+/-- Whether a prefix list `ps` (combining exact full encodings resolved from hints and compact
+`prefWidth`-byte late prefixes) matches `v`. -/
 def matchesPrefix (ps : List ByteString) (v : ConsensusVal) : Bool :=
+  let ev := ConsensusValSerial.encode v
   let p := valPrefix v
-  ps.any fun q => bytesEqual q p
+  ps.any fun q => if q.length == prefWidth then bytesEqual q p else bytesEqual q ev
 
 /-- The values of full list `l` whose compact prefix appears in `ps`. -/
 def commonPref (l : List ConsensusVal) (ps : List ByteString) : List ConsensusVal :=
@@ -3951,13 +3960,16 @@ def Fast.preNomStep (nid : ℕ) (votes : List ConsensusVal) (F : Fast) :
             let missing := participants.filter fun j => !inNats j present
             let cVals := c.map Prod.snd
             let eu := ConsensusValSerial.encode u
+            let remVV := (votes.filter fun w => !isValid cVals w).map
+              fun w => valHead16Of (ConsensusValSerial.encode w)
             let remBelow := (votes.filter fun w =>
               !isValid cVals w && lexLt (ConsensusValSerial.encode w) eu).map
               fun w => valHead16Of (ConsensusValSerial.encode w)
+            let aliveOk := missing.all fun m => canArriveAfter2D m lastK (kHon m nid) 0 remVV
             let canBeat := missing.any fun m => canArriveAfter2D m lastK (kHon m nid) 0 remBelow
             let ownCovered := c.any fun sv =>
               isZeroVoteOwn sv.1 && bytesEqual (ConsensusValSerial.encode sv.2) eu
-            if !ownCovered && (!canBeat || decide (c.length = 4)) then
+            if aliveOk && !ownCovered && (!canBeat || decide (c.length = 4)) then
               match hintIndex u F.hintOut with
               | some k => (some u, [encodePreNomHint k])
               | none => (some u, [encodePreNomVal u])
