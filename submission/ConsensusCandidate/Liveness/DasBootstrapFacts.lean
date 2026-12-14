@@ -154,89 +154,42 @@ theorem fastSend_crhPhase (nid : ℕ) (s : Node) :
   dsimp only
   rw [Fast.castVote_fields]
 
-/-- Once a node has started its input-pacing schedule (`inSent = true ∨ 1 ≤ crhPhase`), a fast send
-preserves that invariant. -/
+/-- Sending preserves the bootstrap invariant even for partially started states. -/
 theorem fastSend_inStarted_mono {nid : ℕ} {s : Node}
     (h : s.fast.inSent = true ∨ 1 ≤ s.fast.crhPhase) :
     (s.fastSend nid).1.fast.inSent = true ∨ 1 ≤ (s.fastSend nid).1.fast.crhPhase := by
   rcases h with hins | hcp
   · exact .inl (fastSend_inSent_mono hins)
-  · have hfix : (s.fixed nid).crhPhase = s.fast.crhPhase := by
-      unfold fixed; rw [Fast.fix_fields]
-    rw [(fastSend_sent nid s).1, fastSend_crhPhase]
-    unfold preCast Fast.sendInput
-    cases h1 : (s.fixed nid).inSent
-    · simp only [Bool.false_eq_true, ite_false]
-      cases s.advertisement with
-      | none => exact .inr (by rw [hfix]; exact hcp)
-      | some v =>
-        dsimp only
-        by_cases h73 : (participants.length == 7 && fullStateSize == 3) = true
-        · simp only [h73, ite_true]
-          cases s.proposal with
-          | none => exact .inr (by rw [hfix]; exact hcp)
-          | some p =>
-            dsimp only
-            split_ifs
-            · exact .inl rfl
-            · exact .inr le_rfl
-            · exact .inl rfl
-        · simp only [h73]
-          exact .inl rfl
-    · simp only [ite_true]
-      split_ifs
-      · exact .inl rfl
-      · exact .inl h1
-
-/-- A node with a validated proposal starts its input-pacing schedule on its next fast send. -/
-theorem fastSend_inStarted (nid : ℕ) (s : Node) {v : ConsensusVal}
-    (hp : s.proposal = some v) (hv : v ∈ s.validVotes) :
-    (s.fastSend nid).1.fast.inSent = true ∨ 1 ≤ (s.fastSend nid).1.fast.crhPhase := by
-  have hadv : s.advertisement = some v := by simp [Node.advertisement, hp, hv]
-  rw [(fastSend_sent nid s).1, fastSend_crhPhase]
-  unfold preCast Fast.sendInput
-  cases h1 : (s.fixed nid).inSent
-  · simp only [Bool.false_eq_true, ite_false, hadv]
-    by_cases h73 : (participants.length == 7 && fullStateSize == 3) = true
-    · simp only [h73, ite_true, hp]
-      split_ifs
-      · exact .inl rfl
-      · exact .inr le_rfl
-      · exact .inl rfl
-    · simp only [h73, ite_false]
-      exact .inl rfl
-  · simp only [ite_true]
-    split_ifs
-    · exact .inl rfl
-    · exact .inl h1
-
-/-- A node with a validated proposal that has already started its input-pacing schedule sends its
-input on its next fast send. -/
-theorem fastSend_inSent_of_inStarted (nid : ℕ) (s : Node) {v : ConsensusVal}
-    (hp : s.proposal = some v) (hv : v ∈ s.validVotes)
-    (hstart : s.fast.inSent = true ∨ 1 ≤ s.fast.crhPhase) :
-    (s.fastSend nid).1.fast.inSent = true := by
-  rcases hstart with hins | hcp
-  · exact fastSend_inSent_mono hins
-  · have hadv : s.advertisement = some v := by simp [Node.advertisement, hp, hv]
+  · right
+    rw [fastSend_crhPhase]
     have hfix : (s.fixed nid).crhPhase = s.fast.crhPhase := by
       unfold fixed; rw [Fast.fix_fields]
-    rw [(fastSend_sent nid s).1]
     unfold preCast Fast.sendInput
-    cases h1 : (s.fixed nid).inSent
-    · simp only [Bool.false_eq_true, ite_false, hadv]
-      by_cases h73 : (participants.length == 7 && fullStateSize == 3) = true
-      · simp only [h73, ite_true, hp]
-        split_ifs with h4 h5
-        · rfl
-        · have h0 : (s.fixed nid).crhPhase = 0 := beq_iff_eq.1 h5
-          omega
-        · rfl
-      · simp only [h73, ite_false]; rfl
-    · simp only [ite_true]
-      split_ifs
-      · rfl
-      · exact h1
+    split
+    · exact Nat.le_trans hcp (Nat.le_of_eq hfix.symm)
+    · cases s.advertisement <;> exact Nat.le_trans hcp (Nat.le_of_eq hfix.symm)
+
+/-- A single send suffices when a validated proposal is available. -/
+theorem fastSend_input_immediate (nid : ℕ) (s : Node) {v : ConsensusVal}
+    (hp : s.proposal = some v) (hv : v ∈ s.validVotes) :
+    (s.fastSend nid).1.fast.inSent = true := by
+  have hadv : s.advertisement = some v := by simp [Node.advertisement, hp, hv]
+  rw [(fastSend_sent nid s).1]
+  unfold preCast Fast.sendInput
+  split
+  · next hs => exact hs
+  · rw [hadv]
+
+theorem fastSend_inStarted (nid : ℕ) (s : Node) {v : ConsensusVal}
+    (hp : s.proposal = some v) (hv : v ∈ s.validVotes) :
+    (s.fastSend nid).1.fast.inSent = true ∨ 1 ≤ (s.fastSend nid).1.fast.crhPhase :=
+  .inl (fastSend_input_immediate nid s hp hv)
+
+theorem fastSend_inSent_of_inStarted (nid : ℕ) (s : Node) {v : ConsensusVal}
+    (hp : s.proposal = some v) (hv : v ∈ s.validVotes)
+    (_hstart : s.fast.inSent = true ∨ 1 ≤ s.fast.crhPhase) :
+    (s.fastSend nid).1.fast.inSent = true :=
+  fastSend_input_immediate nid s hp hv
 
 /-- An input flag that becomes true is justified by an emitted advertisement. -/
 theorem fastSend_input_new (nid : ℕ) (s : Node)
@@ -258,25 +211,8 @@ theorem fastSend_input_new (nid : ℕ) (s : Node)
     rw [hadv] at hnew
     exact absurd hnew (by simp [h'])
   | some v =>
-    rw [hadv] at hnew
-    dsimp only at hnew
-    by_cases h73 : (participants.length == 7 && fullStateSize == 3) = true
-    · simp only [h73, ite_true] at hnew
-      cases hp : s.proposal with
-      | none =>
-        rw [hp] at hnew
-        exact absurd hnew (by simp [h'])
-      | some p =>
-        rw [hp] at hnew
-        dsimp only at hnew
-        split_ifs at hnew with hval hcp
-        · refine ⟨(2 * nid + 1, v), hmem _ ?_⟩
-          simp [Fast.sendInput, h', hadv, h73, hp, hval]
-        · refine ⟨(2 * nid, v), hmem _ ?_⟩
-          simp [Fast.sendInput, h', hadv, h73, hp, hval, hcp]
-    · simp only [h73] at hnew
-      refine ⟨(2 * nid, v), hmem _ ?_⟩
-      simp [Fast.sendInput, h', hadv, h73]
+    refine ⟨(2 * nid, v), hmem _ ?_⟩
+    simp [Fast.sendInput, h', hadv]
 
 /-- A cast vote remains present after a fast send. -/
 theorem fastSend_voted (nid : ℕ) (s : Node) (h : s.fast.vote ≠ none) :

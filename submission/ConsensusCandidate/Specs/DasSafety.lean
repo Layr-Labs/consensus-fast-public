@@ -1627,20 +1627,9 @@ theorem _root_.Das.Fast.sendInput_fields (nid : ℕ) (proposal : Option Consensu
         inSent := (F.sendInput nid proposal votes adv).1.inSent,
         crhPhase := (F.sendInput nid proposal votes adv).1.crhPhase } := by
   unfold Fast.sendInput
-  cases h1 : F.inSent
-  · simp only [Bool.false_eq_true, ite_false]
-    cases adv with
-    | none => rfl
-    | some v =>
-      dsimp only
-      by_cases h73 : (participants.length == 7 && fullStateSize == 3) = true
-      · simp only [h73, ite_true]
-        cases proposal with
-        | none => rfl
-        | some p => dsimp only; split_ifs <;> rfl
-      · simp only [h73, ite_false]; rfl
-  · simp only [ite_true]
-    split_ifs <;> rfl
+  split
+  · rfl
+  · cases adv <;> rfl
 
 variable [ConsensusValSerial] in
 theorem _root_.Das.Fast.sendPing_fields (votes : List ConsensusVal) (F : Fast) :
@@ -1693,60 +1682,22 @@ theorem _root_.Das.Fast.sendPing_ready {votes : List ConsensusVal} {F : Fast}
     · exact .inl hv
 
 variable [ConsensusValSerial] in
-/-- Any quorum `S` returned by `Fast.earlyRowQuorum` is a sublist of `participants` (hence
-`S.length ≤ participants.length` and `S ⊆ participants`) and guarantees `participants.length = 7`. -/
-theorem _root_.Das.Fast.earlyRowQuorum_spec {nid : ℕ} {c : List (ℕ × ConsensusVal)}
-    {votes : List ConsensusVal} {F : Fast} {S : List ℕ}
-    (h : F.earlyRowQuorum nid c votes = some S) :
-    S.length ≤ participants.length ∧ S ⊆ participants ∧ participants.length = 7 := by
-  unfold Fast.earlyRowQuorum at h
-  dsimp only at h
-  split at h
-  · cases h
-  · next h0 =>
-    split at h
-    · cases h
-    · split at h
-      · cases h
-      · split at h
-        · cases h
-        · split at h
-          · cases h
-          · split at h
-            · cases h
-            · cases h
-              have hp7 : participants.length = 7 := by
-                simp only [Bool.or_eq_true, Bool.not_eq_true', bne_iff_ne, ne_eq,
-                  decide_eq_false_iff_not, decide_eq_true_eq, not_or, not_not] at h0
-                exact h0.1.1.1.1.1.1
-              exact ⟨List.length_filter_le _ _, fun _ hx => (List.mem_filter.1 hx).1, hp7⟩
-
-variable [ConsensusValSerial] in
-/-- Any quorum `S` returned by `Fast.rowTarget` satisfies `S.length ≤ participants.length`,
-`S ⊆ participants`, and either `F.ready votes = true` or `participants.length = 7`. -/
+/-- A selected row always has actual quorum evidence, for every committee size. -/
 theorem _root_.Das.Fast.rowTarget_spec {nid : ℕ} {votes : List ConsensusVal} {F : Fast} {S : List ℕ}
     (h : F.rowTarget nid (F.validInputs votes) votes = some S) :
     S.length ≤ participants.length ∧ S ⊆ participants ∧
-      (F.ready votes = true ∨ participants.length = 7) := by
+      F.ready votes = true := by
   unfold Fast.rowTarget at h
-  cases he : F.earlyRowQuorum nid (F.validInputs votes) votes with
-  | some S0 =>
-    rw [he] at h
+  dsimp only at h
+  split at h
+  · next hrg =>
     cases h
-    obtain ⟨hl, hs, hq⟩ := Fast.earlyRowQuorum_spec he
-    exact ⟨hl, hs, .inr hq⟩
-  | none =>
-    rw [he] at h
-    dsimp only at h
-    split at h
-    · next hrg =>
-      cases h
-      rw [Bool.and_eq_true] at hrg
-      refine ⟨by rw [List.length_map]; exact Fast.validInputs_length_le _ _, ?_, .inl hrg.1⟩
-      intro j hj
-      obtain ⟨⟨j', v⟩, h6, rfl⟩ := List.mem_map.1 hj
-      exact (Fast.mem_validInputs h6).1
-    · cases h
+    rw [Bool.and_eq_true] at hrg
+    refine ⟨by rw [List.length_map]; exact Fast.validInputs_length_le _ _, ?_, hrg.1⟩
+    intro j hj
+    obtain ⟨⟨j', v⟩, h6, rfl⟩ := List.mem_map.1 hj
+    exact (Fast.mem_validInputs h6).1
+  · cases h
 
 variable [ConsensusValSerial] in
 theorem _root_.Das.Fast.castVote_fields (nid : ℕ) (proposal : Option ConsensusVal)
@@ -1828,7 +1779,7 @@ theorem _root_.Das.Fast.castVote_row {nid : ℕ} {proposal : Option ConsensusVal
         obtain ⟨hSlen, hSsub, hSrq⟩ := Fast.rowTarget_spec hrt
         have hrfq : (F.ready votes = true ∧ (F.validInputs votes).length ≠ participants.length) ∨
             participants.length = 7 :=
-          hSrq.imp (fun hr => ⟨hr, by intro heq; apply h2; simp [heq]⟩) id
+          .inl ⟨hSrq, by intro heq; apply h2; simp [heq]⟩
         split at h
         · next v hv =>
           split_ifs at h ⊢ with hown
@@ -2132,18 +2083,14 @@ theorem _root_.Das.Fast.castVote_ready {nid : ℕ} {proposal : Option ConsensusV
         · simp
       | none =>
         unfold Fast.rowTarget at hrt
-        cases he : F.earlyRowQuorum nid (F.validInputs votes) votes with
-        | some S => rw [he] at hrt; cases hrt
-        | none =>
-          rw [he] at hrt
-          dsimp only at hrt
-          split at hrt
-          · cases hrt
-          · next h3 =>
-            rcases hp with hp | ⟨h0, h1'⟩
-            · simp [hr, (inNats_iff _ _).2 hp] at h3
-            · unfold Fast.selfGate at h3
-              split_ifs at h3 <;> simp [hr, (inNats_iff _ _).2 h0, (inNats_iff _ _).2 h1'] at h3
+        dsimp only at hrt
+        split at hrt
+        · cases hrt
+        · next h3 =>
+          rcases hp with hp | ⟨h0, h1'⟩
+          · simp [hr, (inNats_iff _ _).2 hp] at h3
+          · unfold Fast.selfGate at h3
+            split_ifs at h3 <;> simp [hr, (inNats_iff _ _).2 h0, (inNats_iff _ _).2 h1'] at h3
 
 variable [ConsensusValSerial] in
 /-- Handling a message changes the state of the lock only by `Lock.recv`. -/
@@ -6720,11 +6667,7 @@ theorem fastSend_inSent_mono {nid : ℕ} {s : Node} (h : s.fast.inSent = true) :
     unfold fixed
     rw [Fast.fix_fields]
     exact h
-  unfold preCast Fast.sendInput
-  simp only [h1, ite_true]
-  split_ifs
-  · rfl
-  · exact h1
+  simp [preCast, Fast.sendInput, h1]
 
 variable [ConsensusValSerial] in
 theorem preSend_ping (nid : ℕ) (s : Node) :
@@ -7260,26 +7203,13 @@ theorem mem_fastSend {nid : ℕ} {s : Node} {p : ByteString} (h : p ∈ (s.fastS
           rw [Fast.fix_fields] at hv
           exact hv
   · unfold Fast.sendInput at h
-    cases h1 : (s.fixed nid).inSent
-    · simp only [h1, Bool.false_eq_true, ite_false] at h
-      cases ha : s.advertisement with
+    split at h
+    · simp at h
+    · cases ha : s.advertisement with
       | none => rw [ha] at h; simp at h
       | some v =>
-        rw [ha] at h; dsimp only at h
-        by_cases h73 : (participants.length == 7 && fullStateSize == 3) = true
-        · simp only [h73, ite_true] at h
-          cases hp : s.proposal with
-          | none => rw [hp] at h; simp at h
-          | some pv =>
-            rw [hp] at h; dsimp only at h
-            split_ifs at h
-            · exact .inl (.inl ⟨(2 * nid + 1, v), rfl, List.mem_singleton.1 h⟩)
-            · simp at h
-            · exact .inl (.inl ⟨(2 * nid, v), rfl, List.mem_singleton.1 h⟩)
-        · simp only [h73, ite_false] at h
-          exact .inl (.inl ⟨(2 * nid, v), rfl, List.mem_singleton.1 h⟩)
-    · simp only [h1, ite_true] at h
-      split_ifs at h <;> simp at h
+        rw [ha] at h
+        exact .inl (.inl ⟨(2 * nid, v), rfl, List.mem_singleton.1 h⟩)
 
 variable [ConsensusValSerial] in
 /-- A new row and a newly broadcast full state are sent. -/
