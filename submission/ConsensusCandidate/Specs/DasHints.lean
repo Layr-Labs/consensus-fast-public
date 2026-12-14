@@ -636,7 +636,7 @@ theorem Fast.castRow_spec (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) :
                  grp := { F.grp with row := (F.castRow nid r dflt).1.grp.row } } ∧
       (((F.castRow nid r dflt).1.grp.row = some r ∧ (F.castRow nid r dflt).2 = [dflt]) ∨
         (F.rowResent = false ∧ isZeroStubRow nid = true ∧ 5 ≤ participants.length ∧
-          r = (zeroStubQuorum, RowBody.full []) ∧
+          (isEkrStub nid r.1 = true ∧ r.2 = RowBody.full []) ∧
           (F.castRow nid r dflt).1.grp.row = some r ∧ (F.castRow nid r dflt).2 = [[]]) ∨
         (∃ L, F.rowResent = false ∧ r.2 = RowBody.full L ∧ nid ∈ rowFull r.1 ∧
           nodesOfMask (maskOfNodes r.1) = r.1 ∧ F.hintOut ≠ [] ∧
@@ -665,11 +665,14 @@ theorem Fast.castRow_spec (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) :
         exact hc.1.2
       · simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_eq_false_iff] at hc
         exact hc.1.1.2
-    · simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq, List.isEmpty_iff] at hz
+    · simp only [Bool.and_eq_true, Bool.not_eq_true', List.isEmpty_iff] at hz
+      have hekr := hz.1.1
+      simp only [isEkrStub, Bool.and_eq_true, decide_eq_true_eq] at hekr
       rcases r with ⟨r1, r2⟩
       simp only at hb hz
       subst hb
-      exact ⟨rfl, .inr (.inl ⟨hz.2, hz.1.1.1.1, hz.1.1.1.2, by rw [hz.1.1.2, hz.1.2], rfl, rfl⟩)⟩
+      exact ⟨rfl, .inr (.inl ⟨hz.2, by simp [isZeroStubRow, hekr.1.2], by omega,
+        ⟨hz.1.1, by rw [hz.1.2]⟩, rfl, rfl⟩)⟩
     · exact ⟨rfl, .inl ⟨rfl, rfl⟩⟩
   | pref P =>
     dsimp only
@@ -709,7 +712,7 @@ theorem Fast.mem_castRow {nid : ℕ} {r : Row} {dflt : ByteString} {F : Fast} {p
     (h : p ∈ (F.castRow nid r dflt).2) :
     ((F.castRow nid r dflt).1.grp.row = some r ∧ p = dflt) ∨
       ((F.castRow nid r dflt).1.grp.row = some r ∧ isZeroStubRow nid = true ∧
-        5 ≤ participants.length ∧ r = (zeroStubQuorum, RowBody.full []) ∧ p = []) ∨
+        5 ≤ participants.length ∧ (isEkrStub nid r.1 = true ∧ r.2 = RowBody.full []) ∧ p = []) ∨
       ∃ body isFinal,
         nodesOfMask (maskOfNodes r.1) = r.1 ∧ F.hintOut ≠ [] ∧
         (isFinal = true → F.hintFinalSent = true) ∧
@@ -735,7 +738,7 @@ theorem Fast.castRow_new {nid : ℕ} {r : Row} {dflt : ByteString} {F : Fast} {b
     (h : (F.castRow nid r dflt).1.grp.row = some b) :
     (b = r ∧ (F.castRow nid r dflt).2 = [dflt]) ∨
       (b = r ∧ F.rowResent = false ∧ isZeroStubRow nid = true ∧ 5 ≤ participants.length ∧
-        r = (zeroStubQuorum, RowBody.full []) ∧ (F.castRow nid r dflt).2 = [[]]) ∨
+        (isEkrStub nid r.1 = true ∧ r.2 = RowBody.full []) ∧ (F.castRow nid r dflt).2 = [[]]) ∨
       (∃ L, F.rowResent = false ∧ r.2 = RowBody.full L ∧ nodesOfMask (maskOfNodes r.1) = r.1 ∧
         let late := L.filter fun w => !isValid F.hintOut w
         let isFinal := F.hintFinalSent
@@ -784,7 +787,8 @@ variable [ConsensusValSerial] in
 theorem Fast.castRow_sent_plain (nid : ℕ) (r : Row) (F : Fast) (proposal : Option ConsensusVal) :
     ∃ b, (F.castRow nid r (encodeCast r)).1.grp.row = some b ∧
       (encodeCast b ∈ (F.castRow nid r (encodeCast r)).2 ∨
-        (isZeroStubRow nid = true ∧ 5 ≤ participants.length ∧ b = (zeroStubQuorum, RowBody.full []) ∧
+        (isZeroStubRow nid = true ∧ 5 ≤ participants.length ∧
+          (isEkrStub nid b.1 = true ∧ b.2 = RowBody.full []) ∧
           [] ∈ (F.castRow nid r (encodeCast r)).2) ∨
         (∃ v L, proposal = some v ∧ b = (b.1, RowBody.full (v :: L)) ∧
           encodeCastOwn b.1 v L ∈ (F.castRow nid r (encodeCast r)).2) ∨
@@ -804,7 +808,8 @@ theorem Fast.castRow_sent_own (nid : ℕ) (S : List ℕ) (v : ConsensusVal) (L :
     (F : Fast) (proposal : Option ConsensusVal) (hp : proposal = some v) :
     ∃ b, (F.castRow nid (S, RowBody.full (v :: L)) (encodeCastOwn S v L)).1.grp.row = some b ∧
       (encodeCast b ∈ (F.castRow nid (S, RowBody.full (v :: L)) (encodeCastOwn S v L)).2 ∨
-        (isZeroStubRow nid = true ∧ 5 ≤ participants.length ∧ b = (zeroStubQuorum, RowBody.full []) ∧
+        (isZeroStubRow nid = true ∧ 5 ≤ participants.length ∧
+          (isEkrStub nid b.1 = true ∧ b.2 = RowBody.full []) ∧
           [] ∈ (F.castRow nid (S, RowBody.full (v :: L)) (encodeCastOwn S v L)).2) ∨
         (∃ v' L', proposal = some v' ∧ b = (b.1, RowBody.full (v' :: L')) ∧
           encodeCastOwn b.1 v' L' ∈
@@ -870,29 +875,22 @@ theorem hintFinalTake_subset (nid n : ℕ) (fresh : List ConsensusVal) :
 
 variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
-theorem hintCandsFilteredRk_subset (nid rk : ℕ) (proposal : Option ConsensusVal)
-    (votes l : List ConsensusVal) : hintCandsFilteredRk nid rk proposal votes l ⊆ l :=
-  fun _ hx => hintCands_subset _ _ (List.mem_filter.1 hx).1
-
-variable [ConsensusValSerial] in
-omit [ConsensusParticipant] [ConsensusCommittee] in
 theorem hintCandsFiltered_subset (nid : ℕ) (proposal : Option ConsensusVal)
     (votes l : List ConsensusVal) : hintCandsFiltered nid proposal votes l ⊆ l :=
-  hintCandsFilteredRk_subset nid (hintRankCap nid) proposal votes l
+  fun _ hx => hintCands_subset _ _ (List.mem_filter.1 hx).1
 
 variable [ConsensusValSerial] in
 /-- A step of the early broadcast: nothing, or new candidate values among the valid votes, sent by a node
 that has not voted and has not yet emitted its final chunk. -/
-theorem Fast.hintStep_spec (nid : ℕ) (proposal : Option ConsensusVal) (votes : List ConsensusVal)
-    (isFb : Bool) (F : Fast) :
-    ((F.hintStep nid proposal votes isFb).1 = (F.hintOut, F.hintSeen, F.hintCount, F.hintFinalSent) ∧
-      (F.hintStep nid proposal votes isFb).2 = []) ∨
+theorem Fast.hintStep_spec (nid : ℕ) (proposal : Option ConsensusVal) (votes : List ConsensusVal) (F : Fast) :
+    ((F.hintStep nid proposal votes).1 = (F.hintOut, F.hintSeen, F.hintCount, F.hintFinalSent) ∧
+      (F.hintStep nid proposal votes).2 = []) ∨
       ∃ isFinal emit, F.vote = none ∧ F.hintFinalSent = false ∧ emit ⊆ votes ∧
         (F.hintOut = [] → emit ≠ []) ∧
-        (F.hintStep nid proposal votes isFb).1.1 = F.hintOut ++ emit ∧
-        (F.hintStep nid proposal votes isFb).1.2.2.1 = F.hintCount + 1 ∧
-        (F.hintStep nid proposal votes isFb).1.2.2.2 = isFinal ∧
-        (F.hintStep nid proposal votes isFb).2 = [encodeHint isFinal F.hintCount emit] := by
+        (F.hintStep nid proposal votes).1.1 = F.hintOut ++ emit ∧
+        (F.hintStep nid proposal votes).1.2.2.1 = F.hintCount + 1 ∧
+        (F.hintStep nid proposal votes).1.2.2.2 = isFinal ∧
+        (F.hintStep nid proposal votes).2 = [encodeHint isFinal F.hintCount emit] := by
   unfold Fast.hintStep
   dsimp only
   split_ifs with h1 h2 h3 h4 h5
@@ -904,10 +902,10 @@ theorem Fast.hintStep_spec (nid : ℕ) (proposal : Option ConsensusVal) (votes :
       exact h1.2
     refine .inr ⟨true, _, hv, hnf, ?_, ?_, rfl, rfl, rfl, rfl⟩
     · exact fun x hx =>
-        List.take_subset _ _ (hintCandsFilteredRk_subset _ _ _ _ _ (mem_sortByHead16_hints (List.take_subset _ _ hx)))
+        List.take_subset _ _ (hintCandsFiltered_subset _ _ _ _ (mem_sortByHead16_hints (hintFinalTake_subset _ _ _ hx)))
     · intro hne
-      simp only [hne, List.isEmpty_nil, Bool.not_true, Bool.false_or, Bool.not_eq_true',
-        List.isEmpty_eq_false_iff] at h3
+      simp only [hne, List.isEmpty_nil, Bool.not_true, Bool.false_and, Bool.false_or,
+        Bool.not_eq_true', List.isEmpty_eq_false_iff] at h3
       exact h3
   · exact .inl ⟨rfl, rfl⟩
   · have hv : F.vote = none := by
@@ -917,7 +915,7 @@ theorem Fast.hintStep_spec (nid : ℕ) (proposal : Option ConsensusVal) (votes :
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at h1
       exact h1.2
     refine .inr ⟨false, _, hv, hnf, ?_, ?_, rfl, rfl, rfl, rfl⟩
-    · exact fun x hx => List.take_subset _ _ (hintCandsFilteredRk_subset _ _ _ _ _ (mem_sortByHead16_hints hx))
+    · exact fun x hx => List.take_subset _ _ (hintCandsFiltered_subset _ _ _ _ (mem_sortByHead16_hints hx))
     · intro hne
       simp only [hne, List.isEmpty_nil, Bool.not_true, Bool.and_false] at h4
       cases h4
@@ -928,7 +926,7 @@ theorem Fast.hintStep_spec (nid : ℕ) (proposal : Option ConsensusVal) (votes :
       simp only [Bool.and_eq_true, Bool.not_eq_true'] at h1
       exact h1.2
     refine .inr ⟨false, _, hv, hnf, ?_, ?_, rfl, rfl, rfl, rfl⟩
-    · exact fun x hx => List.take_subset _ _ (hintCandsFilteredRk_subset _ _ _ _ _ (mem_sortByHead16_hints hx))
+    · exact fun x hx => List.take_subset _ _ (hintCandsFiltered_subset _ _ _ _ (mem_sortByHead16_hints hx))
     · intro _
       simp only [Bool.not_eq_true', List.isEmpty_eq_false_iff] at h5
       exact h5
@@ -937,15 +935,15 @@ theorem Fast.hintStep_spec (nid : ℕ) (proposal : Option ConsensusVal) (votes :
 
 variable [ConsensusValSerial] in
 /-- A payload of the early broadcast carries new candidate values, of a node that has not voted. -/
-theorem Fast.mem_hintStep {nid : ℕ} {proposal : Option ConsensusVal} {votes : List ConsensusVal}
-    {isFb : Bool} {F : Fast} {p : ByteString} (h : p ∈ (F.hintStep nid proposal votes isFb).2) :
+theorem Fast.mem_hintStep {nid : ℕ} {proposal : Option ConsensusVal} {votes : List ConsensusVal} {F : Fast}
+    {p : ByteString} (h : p ∈ (F.hintStep nid proposal votes).2) :
     ∃ isFinal emit, F.vote = none ∧ F.hintFinalSent = false ∧ emit ⊆ votes ∧
       (F.hintOut = [] → emit ≠ []) ∧
-      (F.hintStep nid proposal votes isFb).1.1 = F.hintOut ++ emit ∧
-      (F.hintStep nid proposal votes isFb).1.2.2.1 = F.hintCount + 1 ∧
-      (F.hintStep nid proposal votes isFb).1.2.2.2 = isFinal ∧
+      (F.hintStep nid proposal votes).1.1 = F.hintOut ++ emit ∧
+      (F.hintStep nid proposal votes).1.2.2.1 = F.hintCount + 1 ∧
+      (F.hintStep nid proposal votes).1.2.2.2 = isFinal ∧
       p = encodeHint isFinal F.hintCount emit := by
-  rcases Fast.hintStep_spec nid proposal votes isFb F with ⟨-, hm⟩ |
+  rcases Fast.hintStep_spec nid proposal votes F with ⟨-, hm⟩ |
     ⟨isFinal, emit, hv, hnf, hsub, hne, ho, hc, hf, hm⟩
   · rw [hm] at h
     cases h
@@ -1098,6 +1096,42 @@ theorem unpackHintRow2Tag_some {b : UInt8} {code : ℕ} (h : unpackHintRow2Tag b
   · simp only [Bool.and_eq_true, decide_eq_true_eq] at h2; exact .inr h2
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
+theorem packHintRow1bTag_spec {code : ℕ} (h : code < 101) :
+    unpackHintRow1bTag (packHintRow1bTag code) = some code ∧
+      ((22 ≤ (packHintRow1bTag code).toNat ∧ (packHintRow1bTag code).toNat < 80) ∨
+        (packHintRow1bTag code).toNat = 125 ∨
+        (190 ≤ (packHintRow1bTag code).toNat ∧ (packHintRow1bTag code).toNat < 232)) := by
+  unfold packHintRow1bTag
+  split_ifs with h1 h2
+  · have hto := toUInt8_toNat_lt (show 22 + code < 256 by omega)
+    have hc1 : 22 ≤ (22 + code).toUInt8.toNat := by omega
+    have hc2 : (22 + code).toUInt8.toNat < 80 := by omega
+    have hsub : (22 + code).toUInt8.toNat - 22 = code := by omega
+    refine ⟨?_, .inl ⟨hc1, hc2⟩⟩
+    simp only [unpackHintRow1bTag, hc1, hc2, decide_true, Bool.and_self, ite_true, hsub]
+  · subst h2
+    refine ⟨by decide, .inr (.inl (by decide))⟩
+  · have hto := toUInt8_toNat_lt (show 131 + code < 256 by omega)
+    have hn1 : ¬ (131 + code).toUInt8.toNat < 80 := by omega
+    have hn2 : (131 + code).toUInt8.toNat ≠ 125 := by omega
+    have hc1 : 190 ≤ (131 + code).toUInt8.toNat := by omega
+    have hc2 : (131 + code).toUInt8.toNat < 232 := by omega
+    have hsub : (131 + code).toUInt8.toNat - 131 = code := by omega
+    refine ⟨?_, .inr (.inr ⟨hc1, hc2⟩)⟩
+    simp only [unpackHintRow1bTag, hn1, hn2, hc1, hc2, decide_false, decide_true,
+      Bool.and_false, Bool.and_self, Bool.false_eq_true, ite_false, ite_true, hsub]
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+theorem unpackHintRow1bTag_some {b : UInt8} {code : ℕ} (h : unpackHintRow1bTag b = some code) :
+    (22 ≤ b.toNat ∧ b.toNat < 80) ∨ b.toNat = 125 ∨ (190 ≤ b.toNat ∧ b.toNat < 232) := by
+  unfold unpackHintRow1bTag at h
+  dsimp only at h
+  split_ifs at h with h1 h2 h3
+  · simp only [Bool.and_eq_true, decide_eq_true_eq] at h1; exact .inl h1
+  · exact .inr (.inl h2)
+  · simp only [Bool.and_eq_true, decide_eq_true_eq] at h3; exact .inr (.inr h3)
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
 private theorem flatMap_id_prefWidth {ps : List ByteString}
     (h : ∀ p ∈ ps, p.length = prefWidth) : (ps.flatMap id).length = ps.length * prefWidth := by
   induction ps with
@@ -1143,7 +1177,11 @@ theorem encodeHintRow_cases (src : ℕ) (S : List ℕ) (c : ℕ) (isFinal : Bool
         253 :: 18 :: (Serialize.encodeNat (maskOfNodes S) ++ (Serialize.encodeNat c ++ encodeRowValues late))) ∨
     (∃ ps, body = .pref ps ∧
       encodeHintRow src S c isFinal body =
-        253 :: 21 :: (Serialize.encodeNat (maskOfNodes S) ++ (Serialize.encodeNat c ++ encodePrefixes ps))) := by
+        253 :: 21 :: (Serialize.encodeNat (maskOfNodes S) ++ (Serialize.encodeNat c ++ encodePrefixes ps))) ∨
+    (∃ k, packQuorumFull7 src S = some k ∧ 1 ≤ c ∧ c ≤ hintRow1bCap src ∧
+      k * hintRow1bCap src + (c - 1) < 101 ∧ isFinal = false ∧ body = .full [] ∧
+      encodeHintRow src S c isFinal body =
+        [packHintRow1bTag (k * hintRow1bCap src + (c - 1))]) := by
   unfold encodeHintRow
   cases body with
   | full late =>
@@ -1275,9 +1313,24 @@ theorem encodeHintRow_cases (src : ℕ) (S : List ℕ) (c : ℕ) (isFinal : Bool
         cases late with
         | nil =>
           dsimp only
-          split_ifs with hc
-          · exact .inr (.inr (.inl ⟨idx, rfl, hlt, hc, rfl, rfl⟩))
-          · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨[], rfl, rfl⟩)))))))))
+          cases hpf : packQuorumFull7 src S with
+          | some k =>
+            dsimp only
+            by_cases hg : (decide (1 ≤ c) && decide (c ≤ hintRow1bCap src) &&
+                decide (k * hintRow1bCap src + (c - 1) < 101)) = true
+            · rw [ite_cond_eq_true _ _ (eq_true hg)]
+              simp only [Bool.and_eq_true, decide_eq_true_eq] at hg
+              exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr
+                ⟨k, rfl, hg.1.1, hg.1.2, hg.2, rfl, rfl, rfl⟩))))))))))
+            · rw [ite_cond_eq_false _ _ (eq_false hg)]
+              split_ifs with hc
+              · exact .inr (.inr (.inl ⟨idx, rfl, hlt, hc, rfl, rfl⟩))
+              · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨[], rfl, rfl⟩)))))))))
+          | none =>
+            dsimp only
+            split_ifs with hc
+            · exact .inr (.inr (.inl ⟨idx, rfl, hlt, hc, rfl, rfl⟩))
+            · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨[], rfl, rfl⟩)))))))))
         | cons v rest =>
           cases rest with
           | nil =>
@@ -1299,7 +1352,7 @@ theorem encodeHintRow_cases (src : ℕ) (S : List ℕ) (c : ℕ) (isFinal : Bool
   | pref ps =>
     dsimp only
     cases hp : packQuorum5 S with
-    | none => exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨ps, rfl, rfl⟩)))))))))
+    | none => exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨ps, rfl, rfl⟩))))))))))
     | some idx =>
       have hlt := (packQuorum5_lt hp).1
       cases isFinal with
@@ -1310,18 +1363,18 @@ theorem encodeHintRow_cases (src : ℕ) (S : List ℕ) (c : ℕ) (isFinal : Bool
           exact .inr (.inl ⟨idx, ps, rfl, hlt, rfl, rfl, h1.2, h1.1, rfl⟩)
         · simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, beq_iff_eq] at h2
           exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨idx, ps, rfl, hlt, h2.1, rfl, h2.2, rfl⟩))))))))
-        · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨ps, rfl, rfl⟩)))))))))
+        · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨ps, rfl, rfl⟩))))))))))
       | false =>
         dsimp only
         split_ifs with hc
         · simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true, beq_iff_eq] at hc
           exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨idx, ps, rfl, hlt, hc.1, rfl, hc.2, rfl⟩))))))))
-        · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨ps, rfl, rfl⟩)))))))))
+        · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl ⟨ps, rfl, rfl⟩))))))))))
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 theorem encodeHintVote_cases (k : ℕ) :
-    (k < 80 ∧ encodeHintVote k = [k.toUInt8]) ∨
-    (80 ≤ k ∧ encodeHintVote k = 253 :: 19 :: Serialize.encodeNat k) := by
+    (k < 22 ∧ encodeHintVote k = [k.toUInt8]) ∨
+    (22 ≤ k ∧ encodeHintVote k = 253 :: 19 :: Serialize.encodeNat k) := by
   unfold encodeHintVote
   split_ifs with h
   · exact .inl ⟨h, rfl⟩
@@ -1711,7 +1764,8 @@ theorem decodeHintRow_some {n src : ℕ} {p : ByteString} {h : List ℕ × Optio
     (hd : decodeHintRow n src p = some h) :
     (∃ q, p = 253 :: 18 :: q) ∨
     (∃ q, p = 253 :: 21 :: q) ∨
-    (∃ b, 83 ≤ b.toNat ∧ b.toNat < 125 ∧ p = [b]) ∨
+    (∃ b, ((83 ≤ b.toNat ∧ b.toNat < 125) ∨ (22 ≤ b.toNat ∧ b.toNat < 80) ∨ b.toNat = 125 ∨
+      (190 ≤ b.toNat ∧ b.toNat < 232)) ∧ b.toNat < 232 ∧ p = [b]) ∨
     (∃ b0 b1, b0.toNat < 42 ∧ p = [b0, b1]) ∨
     (∃ b0 b1 e, b0.toNat < 21 ∧ (e.length = 64 ∨ 65 ≤ e.length) ∧ p = b0 :: b1 :: e) ∨
     (∃ b0 b1 e, 21 ≤ b0.toNat ∧ b0.toNat < 42 ∧ e.length % prefWidth = 0 ∧ p = b0 :: b1 :: e) ∨
@@ -1726,11 +1780,17 @@ theorem decodeHintRow_some {n src : ℕ} {p : ByteString} {h : List ℕ × Optio
   split at hd
   · exact .inl ⟨_, rfl⟩
   · exact .inr (.inl ⟨_, rfl⟩)
-  · split_ifs at hd with h1 h2
+  · dsimp only at hd
+    split_ifs at hd with h1 h2 h3
     · simp only [Bool.and_eq_true, decide_eq_true_eq] at h1
-      exact .inr (.inr (.inl ⟨_, h1.1.1, by omega, rfl⟩))
+      exact .inr (.inr (.inl ⟨_, .inl ⟨h1.1.1, by omega⟩, by omega, rfl⟩))
     · simp only [Bool.and_eq_true, decide_eq_true_eq] at h2
-      exact .inr (.inr (.inl ⟨_, by omega, h2.1.2, rfl⟩))
+      exact .inr (.inr (.inl ⟨_, .inl ⟨by omega, h2.1.2⟩, by omega, rfl⟩))
+    · cases hu : unpackHintRow1bTag _ with
+      | none => rw [hu] at hd; cases hd
+      | some code =>
+        have hbd := unpackHintRow1bTag_some hu
+        exact .inr (.inr (.inl ⟨_, .inr hbd, by rcases hbd with ⟨_, _⟩ | _ | ⟨_, _⟩ <;> omega, rfl⟩))
   · split_ifs at hd with h1 h2
     · simp only [Bool.and_eq_true, decide_eq_true_eq] at h1
       exact .inr (.inr (.inr (.inl ⟨_, _, by omega, rfl⟩)))
@@ -1780,7 +1840,8 @@ theorem decodeHintRow_length {n src : ℕ} {p : ByteString} {h : List ℕ × Opt
     obtain ⟨k, -, hd⟩ := Option.bind_eq_some_iff.1 hd
     obtain ⟨ps, -, rfl⟩ := Option.map_eq_some_iff.1 hd
     exact hm
-  · split_ifs at hd with h1 h2
+  · dsimp only at hd
+    split_ifs at hd with h1 h2 h3
     · simp only [Bool.and_eq_true, decide_eq_true_eq] at h1
       cases hd
       rw [unpackQuorum5_len_lt (show _ - 83 < 21 by omega)]
@@ -1789,6 +1850,16 @@ theorem decodeHintRow_length {n src : ℕ} {p : ByteString} {h : List ℕ × Opt
       cases hd
       rw [unpackQuorum5_len_lt (show _ - 104 < 21 by omega)]
       exact h2.2
+    · simp only [Bool.and_eq_true, decide_eq_true_eq] at h3
+      cases hu : unpackHintRow1bTag _ with
+      | none => rw [hu] at hd; cases hd
+      | some code =>
+        rw [hu] at hd; dsimp only at hd
+        cases hq : unpackQuorumFull7 src (code / hintRow1bCap src) with
+        | none => rw [hq] at hd; cases hd
+        | some S =>
+          rw [hq] at hd; dsimp only at hd; cases hd
+          simpa [unpackQuorumFull7_len hq] using h3.2
   · split_ifs at hd with h1 h2
     · simp only [Bool.and_eq_true, decide_eq_true_eq] at h1
       cases hd
@@ -1865,7 +1936,8 @@ theorem decodeHint_encodeHintRow (src : ℕ) (S : List ℕ) (c : ℕ) (isFinal :
     ⟨idx, rem, v, payload, -, hlt, -, -, -, hrem, hplen, h⟩ |
     ⟨k, rem, v, payload, -, -, -, hcode, -, -, -, -, -, h⟩ |
     ⟨k, rem, late, payload, -, -, -, hcode, -, -, -, -, h⟩ |
-    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
+    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ |
+    ⟨k, -, -, -, hcode, -, -, h⟩ <;> rw [h]
   · exact decodeHint_of_lt (.inr (.inr (.inr ⟨by rw [toUInt8_toNat_lt (by omega)]; omega, by simp⟩)))
   · have hfl := flatMap_id_prefWidth hpw
     exact decodeHint_of_lt (.inr (.inr (.inr ⟨by rw [toUInt8_toNat_lt (by omega)]; omega,
@@ -1883,6 +1955,9 @@ theorem decodeHint_encodeHintRow (src : ℕ) (S : List ℕ) (c : ℕ) (isFinal :
   · exact decodeHint_of_lt (.inl (by rw [toUInt8_toNat_lt (by omega)]; omega))
   · simp [decodeHint]
   · simp [decodeHint]
+  · have hlt232 : (packHintRow1bTag (k * hintRow1bCap src + (c - 1))).toNat < 232 := by
+      rcases (packHintRow1bTag_spec hcode).2 with hb | hb | hb <;> omega
+    exact decodeHint_of_lt (.inr (.inr (.inr ⟨hlt232, by simp⟩)))
 
 variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
@@ -1959,7 +2034,8 @@ theorem decodeActivated_encodeHintRow {src : ℕ} (S : List ℕ) (c : ℕ) (isFi
     ⟨idx, rem, v, payload, -, hlt, -, -, -, hrem, -, h⟩ |
     ⟨k, rem, v, payload, -, -, -, hcode, -, -, -, -, -, h⟩ |
     ⟨k, rem, late, payload, -, -, -, hcode, -, -, -, -, h⟩ |
-    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
+    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ |
+    ⟨k, -, -, -, hcode, -, -, h⟩ <;> rw [h]
   · simp [decodeActivated, toUInt8_ne_253 (show 83 + idx < 253 by omega)]
   · have hne := toUInt8_ne_253 (show 104 + idx < 253 by omega)
     unfold decodeActivated; split <;> simp_all
@@ -1982,6 +2058,11 @@ theorem decodeActivated_encodeHintRow {src : ℕ} (S : List ℕ) (c : ℕ) (isFi
     unfold decodeActivated; split <;> simp_all
   · rfl
   · rfl
+  · have hlt232 : (packHintRow1bTag (k * hintRow1bCap src + (c - 1))).toNat < 232 := by
+      rcases (packHintRow1bTag_spec hcode).2 with hb | hb | hb <;> omega
+    have hne : packHintRow1bTag (k * hintRow1bCap src + (c - 1)) ≠ 253 := fun he => by
+      rw [he] at hlt232; simp at hlt232
+    simp [decodeActivated, hne]
 
 variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
@@ -1999,7 +2080,8 @@ theorem decodeVoteSome_encodeHintRow {src : ℕ} (S : List ℕ) (c : ℕ) (isFin
     ⟨idx, rem, v, payload, -, hlt, -, -, -, hrem, hplen, h⟩ |
     ⟨k, rem, v, payload, -, -, -, hcode, -, -, -, hlo, hhi, h⟩ |
     ⟨k, rem, late, payload, -, -, -, hcode, -, -, -, hplen, h⟩ |
-    ⟨idx, ps, -, hlt, -, -, hpw, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
+    ⟨idx, ps, -, hlt, -, -, hpw, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ |
+    ⟨k, -, -, -, -, -, -, h⟩ <;> rw [h]
   · simp [decodeVoteSome]
   · have hne := toUInt8_ne_253 (show 104 + idx < 253 by omega)
     have hto := toUInt8_toNat_lt (show 104 + idx < 256 by omega)
@@ -2099,6 +2181,7 @@ theorem decodeVoteSome_encodeHintRow {src : ℕ} (S : List ℕ) (c : ℕ) (isFin
           if_neg (by intro h; simp only [Bool.and_eq_true, beq_iff_eq] at h; exact hne63 h.2)]
   · simp [decodeVoteSome]
   · simp [decodeVoteSome]
+  · simp [decodeVoteSome]
 
 variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
@@ -2124,7 +2207,8 @@ theorem decodeRow_encodeHintRow {src : ℕ} (n : ℕ) (S : List ℕ) (c : ℕ) (
     ⟨idx, rem, v, payload, -, hlt, -, -, -, hrem, -, h⟩ |
     ⟨k, rem, v, payload, -, -, -, hcode, -, -, -, hlo, hhi, h⟩ |
     ⟨k, rem, late, payload, -, -, -, hcode, -, -, -, -, h⟩ |
-    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
+    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ |
+    ⟨k, -, -, -, hcode, -, -, h⟩ <;> rw [h]
   · have hto := toUInt8_toNat_lt (show 83 + idx < 256 by omega)
     have hne := toUInt8_ne_253 (show 83 + idx < 253 by omega)
     have hnl : ¬ 127 ≤ (83 + idx).toUInt8.toNat := by omega
@@ -2171,6 +2255,20 @@ theorem decodeRow_encodeHintRow {src : ℕ} (n : ℕ) (S : List ℕ) (c : ℕ) (
     simp only [decodeRow, hne, ite_false, hnl, decide_false, Bool.false_and, Bool.false_eq_true]
   · simp [decodeRow]
   · simp [decodeRow]
+  · rcases (packHintRow1bTag_spec hcode).2 with hb | hb | hb
+    · have hne : packHintRow1bTag (k * hintRow1bCap src + (c - 1)) ≠ 253 := fun he => by
+        rw [he] at hb; simp at hb
+      have hnl : ¬ 127 ≤ (packHintRow1bTag (k * hintRow1bCap src + (c - 1))).toNat := by omega
+      simp only [decodeRow, hne, ite_false, hnl, decide_false, Bool.false_and, Bool.false_eq_true]
+    · have hne : packHintRow1bTag (k * hintRow1bCap src + (c - 1)) ≠ 253 := fun he => by
+        rw [he] at hb; simp at hb
+      have hnl : ¬ 127 ≤ (packHintRow1bTag (k * hintRow1bCap src + (c - 1))).toNat := by omega
+      simp only [decodeRow, hne, ite_false, hnl, decide_false, Bool.false_and, Bool.false_eq_true]
+    · have hne : packHintRow1bTag (k * hintRow1bCap src + (c - 1)) ≠ 253 := fun he => by
+        rw [he] at hb; simp at hb
+      have hnl : ¬ (packHintRow1bTag (k * hintRow1bCap src + (c - 1))).toNat < 190 := by omega
+      simp only [decodeRow, hne, ite_false, hnl, decide_false, Bool.and_false, Bool.false_and,
+        Bool.false_eq_true]
 
 variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
@@ -2206,7 +2304,8 @@ theorem decodeBallot_encodeHintRow {src : ℕ} (n : ℕ) (S : List ℕ) (c : ℕ
     ⟨idx, rem, v, payload, -, hlt, -, -, -, hrem, -, h⟩ |
     ⟨k, rem, v, payload, -, -, -, hcode, -, -, -, -, hhi, h⟩ |
     ⟨k, rem, late, payload, -, -, -, hcode, -, -, -, hplen, h⟩ |
-    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
+    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ |
+    ⟨k, -, -, -, hcode, -, -, h⟩ <;> rw [h]
   · have hto := toUInt8_toNat_lt (show 83 + idx < 256 by omega)
     have hne := toUInt8_ne_253 (show 83 + idx < 253 by omega)
     have hnl : ¬ 211 ≤ (83 + idx).toUInt8.toNat := by omega
@@ -2249,6 +2348,11 @@ theorem decodeBallot_encodeHintRow {src : ℕ} (n : ℕ) (S : List ℕ) (c : ℕ
     simp only [decodeBallot, hne, ite_false, hnl, decide_false, Bool.false_and, Bool.false_eq_true]
   · simp [decodeBallot]
   · simp [decodeBallot]
+  · have hlt232 : (packHintRow1bTag (k * hintRow1bCap src + (c - 1))).toNat < 232 := by
+      rcases (packHintRow1bTag_spec hcode).2 with hb | hb | hb <;> omega
+    have hne : packHintRow1bTag (k * hintRow1bCap src + (c - 1)) ≠ 253 := fun he => by
+      rw [he] at hlt232; simp at hlt232
+    simp [decodeBallot, hne]
 
 variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
@@ -2269,7 +2373,8 @@ theorem decodeAck_encodeHintRow {src : ℕ} (n : ℕ) (S : List ℕ) (c : ℕ) (
     ⟨idx, rem, v, payload, -, hlt, -, -, -, hrem, hplen, h⟩ |
     ⟨k, rem, v, payload, -, -, -, hcode, -, -, -, hplen, -, h⟩ |
     ⟨k, rem, late, payload, -, -, -, hcode, -, -, -, hplen, h⟩ |
-    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
+    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ |
+    ⟨k, -, -, -, hcode, -, -, h⟩ <;> rw [h]
   · have hto := toUInt8_toNat_lt (show 83 + idx < 256 by omega)
     have hne := toUInt8_ne_253 (show 83 + idx < 253 by omega)
     have hnl : ¬ 232 ≤ (83 + idx).toUInt8.toNat := by omega
@@ -2303,6 +2408,13 @@ theorem decodeAck_encodeHintRow {src : ℕ} (n : ℕ) (S : List ℕ) (c : ℕ) (
     simp only [decodeAck, hne, ite_false, List.isEmpty_cons, Bool.false_and, Bool.false_eq_true]
   · simp [decodeAck]
   · simp [decodeAck]
+  · have hlt232 : (packHintRow1bTag (k * hintRow1bCap src + (c - 1))).toNat < 232 := by
+      rcases (packHintRow1bTag_spec hcode).2 with hb | hb | hb <;> omega
+    have hne : packHintRow1bTag (k * hintRow1bCap src + (c - 1)) ≠ 253 := fun he => by
+      rw [he] at hlt232; simp at hlt232
+    have hnl : ¬ 232 ≤ (packHintRow1bTag (k * hintRow1bCap src + (c - 1))).toNat := by omega
+    simp only [decodeAck, hne, ite_false, hnl, List.isEmpty_nil, decide_false, Bool.true_and,
+      Bool.false_and, Bool.false_eq_true]
 
 variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
@@ -2346,7 +2458,7 @@ theorem Fast.resend_mem {F : Fast} {b : Row} (hb : F.grp.row = some b) (hv : F.v
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 theorem decodeHintVote_some {p : ByteString} {k : ℕ} (hd : decodeHintVote p = some k) :
-    (∃ b, b.toNat < 80 ∧ p = [b]) ∨ (∃ q, p = 253 :: 19 :: q) := by
+    (∃ b, b.toNat < 22 ∧ p = [b]) ∨ (∃ q, p = 253 :: 19 :: q) := by
   unfold decodeHintVote at hd
   split at hd
   · split_ifs at hd with h
@@ -2382,7 +2494,8 @@ theorem decodeHintVote_encodeHintRow {src : ℕ} (S : List ℕ) (c : ℕ) (isFin
     ⟨idx, rem, v, payload, -, hlt, -, -, -, hrem, hplen, h⟩ |
     ⟨k, rem, v, payload, -, -, -, hcode, -, -, -, hplen, -, h⟩ |
     ⟨k, rem, late, payload, -, -, -, hcode, -, -, -, hplen, h⟩ |
-    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
+    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ |
+    ⟨k, -, -, -, hcode, -, -, h⟩ <;> rw [h]
   · simp [decodeHintVote]; omega
   · have hne := toUInt8_ne_253 (show 104 + idx < 253 by omega)
     cases ps.flatMap id with
@@ -2416,6 +2529,9 @@ theorem decodeHintVote_encodeHintRow {src : ℕ} (S : List ℕ) (c : ℕ) (isFin
     unfold decodeHintVote; split <;> simp_all
   · simp [decodeHintVote]
   · simp [decodeHintVote]
+  · have hge22 : 22 ≤ (packHintRow1bTag (k * hintRow1bCap src + (c - 1))).toNat := by
+      rcases (packHintRow1bTag_spec hcode).2 with hb | hb | hb <;> omega
+    simp [decodeHintVote]; omega
 
 variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
@@ -2431,7 +2547,13 @@ theorem decodeHintRow_encodeHintVote (n src k : ℕ) : decodeHintRow n src (enco
   · have hto := toUInt8_toNat_lt (show k < 256 by omega)
     have h1 : ¬ 83 ≤ k.toUInt8.toNat := by omega
     have h2 : ¬ 104 ≤ k.toUInt8.toNat := by omega
-    simp only [decodeHintRow, h1, h2, decide_false, Bool.false_and, Bool.false_eq_true, ite_false]
+    have hu : unpackHintRow1bTag k.toUInt8 = none := by
+      unfold unpackHintRow1bTag
+      simp only [show ¬ 22 ≤ k.toUInt8.toNat by omega, show k.toUInt8.toNat ≠ 125 by omega,
+        show ¬ 190 ≤ k.toUInt8.toNat by omega, decide_false, Bool.false_and, Bool.false_eq_true,
+        ite_false]
+    simp only [decodeHintRow, h1, h2, hu, decide_false, Bool.false_and, Bool.false_eq_true,
+      ite_false, ite_self]
   · cases Serialize.encodeNat k <;> simp [decodeHintRow, unpackHintRow1Tag, unpackHintRow2Tag]
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
@@ -2492,7 +2614,8 @@ theorem encodeHintRow_ne_253 {src : ℕ} {S : List ℕ} {c : ℕ} {isFinal : Boo
     ⟨idx, rem, v, payload, -, hlt, -, -, -, hrem, -, h⟩ |
     ⟨k, rem, v, payload, -, -, -, hcode, -, -, -, -, -, h⟩ |
     ⟨k, rem, late, payload, -, -, -, hcode, -, -, -, -, h⟩ |
-    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
+    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ |
+    ⟨k, -, -, -, -, -, -, h⟩ <;> rw [h]
   · intro heq; exact toUInt8_ne_253 (show 83 + idx < 253 by omega) (List.cons.inj heq).1
   · intro heq; exact toUInt8_ne_253 (show 104 + idx < 253 by omega) (List.cons.inj heq).1
   · intro heq; exact toUInt8_ne_253 (show idx < 253 by omega) (List.cons.inj heq).1
@@ -2510,6 +2633,7 @@ theorem encodeHintRow_ne_253 {src : ℕ} {S : List ℕ} {c : ℕ} {isFinal : Boo
   · intro heq; exact toUInt8_ne_253 (show 21 + idx < 253 by omega) (List.cons.inj heq).1
   · intro heq; exact h18 (List.cons.inj (List.cons.inj heq).2).1.symm
   · intro heq; exact h21 (List.cons.inj (List.cons.inj heq).2).1.symm
+  · simp
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 theorem encodeHintVote_ne_253 {k : ℕ} {sub : UInt8} {q : ByteString} (h19 : sub ≠ 19 := by decide) :
@@ -2528,7 +2652,8 @@ theorem encodeHintRow_ne_voteOwn {src : ℕ} (S : List ℕ) (c : ℕ) (isFinal :
     ⟨idx, rem, v, payload, -, -, -, -, -, -, hplen, h⟩ |
     ⟨k, rem, v, payload, -, -, -, -, -, -, -, hplen, -, h⟩ |
     ⟨k, rem, late, payload, -, -, -, -, -, -, -, hplen, h⟩ |
-    ⟨idx, ps, -, -, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
+    ⟨idx, ps, -, -, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ |
+    ⟨k, -, -, -, hcode, -, -, h⟩ <;> rw [h]
   · intro heq
     have := congrArg UInt8.toNat (List.cons.inj heq).1
     rw [toUInt8_toNat_lt (by omega)] at this; simp [encodeVoteOwn] at this; omega
@@ -2544,6 +2669,12 @@ theorem encodeHintRow_ne_voteOwn {src : ℕ} (S : List ℕ) (c : ℕ) (isFinal :
   · simp [encodeVoteOwn]
   · simp [encodeVoteOwn]
   · simp [encodeVoteOwn]
+  · intro heq
+    have hne126 : (packHintRow1bTag (k * hintRow1bCap src + (c - 1))).toNat ≠ 126 := by
+      rcases (packHintRow1bTag_spec hcode).2 with hb | hb | hb <;> omega
+    have := congrArg UInt8.toNat (List.cons.inj heq).1
+    simp [encodeVoteOwn] at this
+    exact hne126 this
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 theorem encodeHintVote_ne_voteOwn (k : ℕ) : encodeHintVote k ≠ encodeVoteOwn := by
@@ -2563,7 +2694,8 @@ theorem encodeHintRow_ne_rowAck {src : ℕ} (S : List ℕ) (c : ℕ) (isFinal : 
     ⟨idx, rem, v, payload, -, -, -, -, -, -, -, h⟩ |
     ⟨k, rem, v, payload, -, -, -, -, -, -, -, -, -, h⟩ |
     ⟨k, rem, late, payload, -, -, -, -, -, -, -, -, h⟩ |
-    ⟨idx, ps, -, -, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ <;>
+    ⟨idx, ps, -, -, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ |
+    ⟨k, -, -, -, -, -, -, h⟩ <;>
     rw [h] <;> simp [encodeRowAck]
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
@@ -2580,7 +2712,8 @@ theorem encodeHintRow_ne_80 {src : ℕ} (S : List ℕ) (c : ℕ) (isFinal : Bool
     ⟨idx, rem, v, payload, -, -, -, -, -, -, hplen, h⟩ |
     ⟨k, rem, v, payload, -, -, -, -, -, -, -, hplen, -, h⟩ |
     ⟨k, rem, late, payload, -, -, -, -, -, -, -, hplen, h⟩ |
-    ⟨idx, ps, -, -, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
+    ⟨idx, ps, -, -, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ |
+    ⟨k, -, -, -, hcode, -, -, h⟩ <;> rw [h]
   · intro heq
     have := congrArg UInt8.toNat (List.cons.inj heq).1
     rw [toUInt8_toNat_lt (by omega)] at this; simp at this; omega
@@ -2596,6 +2729,12 @@ theorem encodeHintRow_ne_80 {src : ℕ} (S : List ℕ) (c : ℕ) (isFinal : Bool
   · simp
   · simp
   · simp
+  · intro heq
+    have hne80 : (packHintRow1bTag (k * hintRow1bCap src + (c - 1))).toNat ≠ 80 := by
+      rcases (packHintRow1bTag_spec hcode).2 with hb | hb | hb <;> omega
+    have := congrArg UInt8.toNat (List.cons.inj heq).1
+    simp at this
+    exact hne80 this
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 theorem encodeHintVote_ne_80 (k : ℕ) : encodeHintVote k ≠ [80] := by
@@ -2684,7 +2823,8 @@ theorem decodeInputMsg_encodeHintRow {src : ℕ} (S : List ℕ) (c : ℕ) (isFin
     ⟨idx, rem, v, payload, -, hlt, -, -, -, hrem, -, h⟩ |
     ⟨k, rem, v, payload, -, -, -, hcode, -, -, -, -, -, h⟩ |
     ⟨k, rem, late, payload, -, -, -, hcode, -, -, -, -, h⟩ |
-    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
+    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ |
+    ⟨k, -, -, -, hcode, -, -, h⟩ <;> rw [h]
   · exact decodeInputMsg_of_lt (by rw [toUInt8_toNat_lt (by omega)]; omega)
   · exact decodeInputMsg_of_lt (by rw [toUInt8_toNat_lt (by omega)]; omega)
   · exact decodeInputMsg_of_lt (by rw [toUInt8_toNat_lt (by omega)]; omega)
@@ -2696,6 +2836,7 @@ theorem decodeInputMsg_encodeHintRow {src : ℕ} (S : List ℕ) (c : ℕ) (isFin
   · exact decodeInputMsg_of_lt (by rw [toUInt8_toNat_lt (by omega)]; omega)
   · rfl
   · rfl
+  · exact decodeInputMsg_of_lt (by rcases (packHintRow1bTag_spec hcode).2 with hb | hb | hb <;> omega)
 
 variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
@@ -2729,7 +2870,8 @@ theorem decodePreNomVal_encodeHintRow {src : ℕ} (S : List ℕ) (c : ℕ) (isFi
     ⟨idx, rem, v, payload, -, hlt, -, -, -, hrem, -, h⟩ |
     ⟨k, rem, v, payload, -, -, -, hcode, -, -, -, -, -, h⟩ |
     ⟨k, rem, late, payload, -, -, -, hcode, -, -, -, -, h⟩ |
-    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
+    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ |
+    ⟨k, -, -, -, hcode, -, -, h⟩ <;> rw [h]
   · exact decodePreNomVal_of_lt (by rw [toUInt8_toNat_lt (by omega)]; omega)
   · exact decodePreNomVal_of_lt (by rw [toUInt8_toNat_lt (by omega)]; omega)
   · exact decodePreNomVal_of_lt (by rw [toUInt8_toNat_lt (by omega)]; omega)
@@ -2741,6 +2883,7 @@ theorem decodePreNomVal_encodeHintRow {src : ℕ} (S : List ℕ) (c : ℕ) (isFi
   · exact decodePreNomVal_of_lt (by rw [toUInt8_toNat_lt (by omega)]; omega)
   · simp [decodePreNomVal]
   · simp [decodePreNomVal]
+  · exact decodePreNomVal_of_lt (by rcases (packHintRow1bTag_spec hcode).2 with hb | hb | hb <;> omega)
 
 variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
@@ -2752,7 +2895,8 @@ theorem decodePreNomHint_encodeHintRow {src : ℕ} (S : List ℕ) (c : ℕ) (isF
     ⟨idx, rem, v, payload, -, hlt, -, -, -, hrem, -, h⟩ |
     ⟨k, rem, v, payload, -, -, -, hcode, -, -, -, hplen, -, h⟩ |
     ⟨k, rem, late, payload, -, -, -, hcode, -, -, -, hplen, h⟩ |
-    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ <;> rw [h]
+    ⟨idx, ps, -, hlt, -, -, -, h⟩ | ⟨late, -, h⟩ | ⟨ps, -, h⟩ |
+    ⟨k, -, -, -, hcode, -, -, h⟩ <;> rw [h]
   · exact decodePreNomHint_of_lt (by rw [toUInt8_toNat_lt (by omega)]; omega)
   · exact decodePreNomHint_of_lt (by rw [toUInt8_toNat_lt (by omega)]; omega)
   · exact decodePreNomHint_of_lt (by rw [toUInt8_toNat_lt (by omega)]; omega)
@@ -2776,6 +2920,11 @@ theorem decodePreNomHint_encodeHintRow {src : ℕ} (S : List ℕ) (c : ℕ) (isF
   · exact decodePreNomHint_of_lt (by rw [toUInt8_toNat_lt (by omega)]; omega)
   · simp [decodePreNomHint]
   · simp [decodePreNomHint]
+  · rcases (packHintRow1bTag_spec hcode).2 with hb | hb | hb
+    · exact decodePreNomHint_of_lt (by omega)
+    · exact decodePreNomHint_of_lt (by omega)
+    · have hnl : ¬ (packHintRow1bTag (k * hintRow1bCap src + (c - 1))).toNat < 190 := by omega
+      simp [decodePreNomHint, hnl]
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 theorem decodePreNomVal_encodeHintVote [ConsensusValSerial] (k : ℕ) :
@@ -2842,34 +2991,14 @@ theorem Fast.revote_mem {F : Fast} {v : ConsensusVal} (hv : F.vote = some (some 
   exact List.mem_singleton_self _
 
 variable [ConsensusValSerial] in
-/-- Spec of `Fast.preNomStep`: either no change and no message, or an `isZeroPreNom` participant
-sets `preNomOut` from `none` to `some u` and emits `encodePreNomVal u` or `encodePreNomHint k`
-with `hintOut[k]? = some u`. -/
+omit [ConsensusCommittee] in
+/-- Spec of `Fast.preNomStep`: either no change and no message, or participant `1` sets `preNomOut`
+from `none` to `some u` and emits `encodePreNomVal u` or `encodePreNomHint k` with `hintOut[k]? = some u`. -/
 theorem Fast.preNomStep_spec (nid : ℕ) (votes : List ConsensusVal) (F : Fast) :
     ((F.preNomStep nid votes).1 = F.preNomOut ∧ (F.preNomStep nid votes).2 = []) ∨
-      ∃ u, isZeroPreNom nid = true ∧ F.vote = none ∧ F.preNomOut = none ∧
-        (F.preNomStep nid votes).1 = some u ∧
+      ∃ u, nid = 1 ∧ F.vote = none ∧ F.preNomOut = none ∧ (F.preNomStep nid votes).1 = some u ∧
         ((F.preNomStep nid votes).2 = [encodePreNomVal u] ∨
-          ∃ k, F.hintOut[k]? = some u ∧ (F.preNomStep nid votes).2 = [encodePreNomHint k]) := by
-  unfold Fast.preNomStep
-  dsimp only
-  split_ifs with h1 h2 h3 h4
-  · cases hlast : (((F.inMsgs.filter fun m => m.1 != nid).map fun m =>
-        (m.1, valHead16Of (ConsensusValSerial.encode m.2))).map
-        fun sx => arrKey2D sx.1 sx.2 (kHon sx.1 nid) 0).getLast? with
-    | none => exact .inl ⟨rfl, rfl⟩
-    | some lastK =>
-      cases hmin : minVal ((F.validInputs votes).map Prod.snd) with
-      | none => exact .inl ⟨rfl, rfl⟩
-      | some u =>
-        dsimp only
-        split_ifs with h5
-        · simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h1
-          rcases h1 with ⟨⟨⟨⟨⟨⟨⟨hpn, hv⟩, hpo⟩, -⟩, -⟩, -⟩, -⟩, -⟩
-          cases hi : hintIndex u F.hintOut with
-          | none => exact .inr ⟨u, hpn, hv, hpo, rfl, .inl rfl⟩
-          | some k => exact .inr ⟨u, hpn, hv, hpo, rfl, .inr ⟨k, hintIndex_spec hi, rfl⟩⟩
-        · exact .inl ⟨rfl, rfl⟩
-  all_goals exact .inl ⟨rfl, rfl⟩
+          ∃ k, F.hintOut[k]? = some u ∧ (F.preNomStep nid votes).2 = [encodePreNomHint k]) :=
+  .inl ⟨rfl, rfl⟩
 
 end Das
