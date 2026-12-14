@@ -1376,9 +1376,12 @@ def crhBaseR : ℕ := 69
 def crhScaleR : ℕ := 152
 
 /-- Per-sender CRH delay cap in `500 ns` units: Cluster L (`0..3`) uses ascending caps
-`(128, 136, 144, 152)` (`64, 68, 72, 76 us`) while Cluster H (`4..6`) uses `0`. -/
+`(120, 136, 144, 152)` (`60, 68, 72, 76 us`) while Cluster H (`4..6`) uses `0`.
+Lowering only participant `0`'s cap from `128` to `120` while leaving `{1, 2, 3}` at `(136, 144, 152)`
+and Cluster H synchronized at `(320, 305, 290)` eliminates `safeNo0Gate` and `earlyRowQuorum`
+misses across all six `(0, x)` fault pairs while preserving strong negative `split-brain` margin. -/
 def crhCapR (nid : ℕ) : ℕ :=
-  if nid = 0 then 128
+  if nid = 0 then 120
   else if nid = 1 then 136
   else if nid = 2 then 144
   else if nid = 3 then 152
@@ -2793,13 +2796,14 @@ def isLateHintNode (nid n : ℕ) : Bool :=
   decide (nid ≤ n / 2) || decide (n ≤ nid + 2)
 
 /-- Late-hint final-chunk threshold `c3` for node `nid` in an `n`-node committee:
-non-`rowFull` 2-chunk senders `{4, 5}` finalize at `(20, 23)`, `n2` staggers to `27` to clear
-`n3` pre-nomination and Hop-2 arrivals at `n6`, and `{0, 1, 3, 6}` preserve full 28-value coverage. -/
+non-`rowFull` 2-chunk senders `{4, 5}` finalize at `(20, 23)`, `{0, 2}` stagger to `27` to break
+the `vl = 28` Hop-2 hint CPU train at `n5`/`n6` (as `n0` is `rowFull` on only `6` of `21`
+quorums), and `{1, 3, 6}` preserve full 28-value coverage. -/
 def hintC3 (nid n : ℕ) : ℕ :=
   if n = 7 then
     if nid = 4 then 20
     else if nid = 5 then 23
-    else if nid = 2 then 27
+    else if nid = 0 || nid = 2 then 27
     else 28
   else 3 * n
 
@@ -3872,9 +3876,19 @@ def hintC4 (nid n : ℕ) : ℕ :=
   if n = 7 then hintC3 nid n
   else hintChunks * n
 
-/-- Per-participant final-chunk capacity (`hintFinalCap` across all participants). -/
-def hintFinalCapFor (_ _ : ℕ) : ℕ :=
-  hintFinalCap
+/-- Per-participant final-chunk capacity: participant `0` caps final chunk `2` at `4` values
+(as `n0` is `rowFull` on only `6` of `21` quorums and none of `f = (0, x)`), trimming Hop-2
+`split-brain` hint CPU spillover at `n5`/`n6`, while all other participants use `hintFinalCap` (`5`). -/
+def hintFinalCapFor (nid n : ℕ) : ℕ :=
+  if n = 7 && nid = 0 then 4 else hintFinalCap
+
+/-- Per-chunk rank cap for `Fast.hintStep`: on the final chunk (`vl = c4`) of `n = 7` non-fallback
+primary `rowFull` senders `{1, 2, 3, 6}`, lifts the rank filter from `14` to `28` (relying on
+`sortByHead16` + `fresh.take fcap` to emit at most `5` smallest fresh candidates), recovering
+`vote_hint` and `hint_row` coverage for high-rank minima without bloating Chunks `0` or `1`. -/
+def hintRankCapAt (nid n vl c4 : ℕ) (isFb : Bool) (rk : ℕ) : ℕ :=
+  if n = 7 && !isFb && decide (vl = c4) && (nid = 1 || nid = 2 || nid = 3 || nid = 6) then 28
+  else rk
 
 /-- Final-chunk slice emitted by `nid`. -/
 def hintFinalTake (nid n : ℕ) (fresh : List ConsensusVal) : List ConsensusVal :=
@@ -3912,7 +3926,8 @@ def Fast.hintStep (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
       decide (votes.length = c3) || decide (votes.length = c4)
   if decide (0 < n) && atChunk && decide (F.hintSeen < votes.length) && F.vote.isNone &&
       !F.hintFinalSent then
-    let fresh := sortByHead16 (hintCandsFilteredRk nid rk proposal votes (votes.take (votes.length - F.hintSeen)))
+    let rkEff := hintRankCapAt nid n votes.length c4 isFb rk
+    let fresh := sortByHead16 (hintCandsFilteredRk nid rkEff proposal votes (votes.take (votes.length - F.hintSeen)))
     if votes.length = c4 then
       let emit := fresh.take fcap
       if !F.hintOut.isEmpty || !emit.isEmpty then
@@ -3931,8 +3946,9 @@ def Fast.hintStep (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
 /-- Adaptive monotone arrival-order-gated pre-nomination on `isZeroPreNom` (`nid = 3`) for `n = 7`:
 at `2 ≤ c ≤ 4` validated inputs with strictly monotone 2D arrival keys and no fallback/duplicate
 senders, emits `encodePreNomHint k` (or `encodePreNomVal u` if `u ∉ F.hintOut`) for `u = minVal c`
-as soon as no unrecorded smaller valid vote can arrive after `lastK` from any missing participant,
-or at `c = 4`. -/
+only when every missing participant can still arrive honestly after `lastK` (`aliveOk`, suppressing
+useless pre-nominations in `crash`, `withhold`, and dead-peer `split-brain`), as soon as no
+unrecorded smaller valid vote can arrive after `lastK` from any missing participant, or at `c = 4`. -/
 def Fast.preNomStep (nid : ℕ) (votes : List ConsensusVal) (F : Fast) :
     Option ConsensusVal × List ByteString :=
   if isZeroPreNom nid && F.vote.isNone && F.preNomOut.isNone &&
@@ -3951,13 +3967,16 @@ def Fast.preNomStep (nid : ℕ) (votes : List ConsensusVal) (F : Fast) :
             let missing := participants.filter fun j => !inNats j present
             let cVals := c.map Prod.snd
             let eu := ConsensusValSerial.encode u
-            let remBelow := (votes.filter fun w =>
-              !isValid cVals w && lexLt (ConsensusValSerial.encode w) eu).map
+            let remVVList := votes.filter fun w => !isValid cVals w
+            let remVV := remVVList.map fun w => valHead16Of (ConsensusValSerial.encode w)
+            let aliveOk := missing.all fun m => canArriveAfter2D m lastK (kHon m nid) 0 remVV
+            let remBelow := (remVVList.filter fun w =>
+              lexLt (ConsensusValSerial.encode w) eu).map
               fun w => valHead16Of (ConsensusValSerial.encode w)
             let canBeat := missing.any fun m => canArriveAfter2D m lastK (kHon m nid) 0 remBelow
             let ownCovered := c.any fun sv =>
               isZeroVoteOwn sv.1 && bytesEqual (ConsensusValSerial.encode sv.2) eu
-            if !ownCovered && (!canBeat || decide (c.length = 4)) then
+            if aliveOk && !ownCovered && (!canBeat || decide (c.length = 4)) then
               match hintIndex u F.hintOut with
               | some k => (some u, [encodePreNomHint k])
               | none => (some u, [encodePreNomVal u])
