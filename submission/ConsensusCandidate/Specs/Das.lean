@@ -3837,9 +3837,9 @@ def hintCands (proposal : Option ConsensusVal) (l : List ConsensusVal) : List Co
     l.filter fun w => !lexLt e (ConsensusValSerial.encode w)
 
 /-- Maximum rank among currently validated votes for early-candidate hint inclusion:
-`10` for non-`rowFull` 2-chunk senders `{4, 5}` and `14` for 3-chunk senders `{0, 1, 2, 3, 6}`. -/
+`8` for non-`rowFull` 2-chunk senders `{4, 5}` and `14` for 3-chunk senders `{0, 1, 2, 3, 6}`. -/
 def hintRankCap (nid : ℕ) : ℕ :=
-  if nid = 4 || nid = 5 then 10 else 14
+  if nid = 4 || nid = 5 then 8 else 14
 
 /-- Rank-filtered early candidates from `l` that are `≤ proposal` and among the `rk` smallest
 values in `votes`. -/
@@ -3872,9 +3872,16 @@ def hintC4 (nid n : ℕ) : ℕ :=
   if n = 7 then hintC3 nid n
   else hintChunks * n
 
-/-- Per-participant final-chunk capacity (`hintFinalCap` across all participants). -/
-def hintFinalCapFor (_ _ : ℕ) : ℕ :=
-  hintFinalCap
+/-- Per-participant final-chunk capacity: for `n = 7`, preserves `5` on `preNom` sender `3` and
+broadcast-last `rowFull` node `6`, trims `0, 1, 2` and prefix sender `5` to `4`, and trims stub
+sender `4` to `3` to eliminate Hop-2 downlink collisions with early `split-brain` and `honest`
+votes. -/
+def hintFinalCapFor (nid n : ℕ) : ℕ :=
+  if n = 7 then
+    if nid = 4 then 3
+    else if nid = 3 || nid = 6 then 5
+    else 4
+  else hintFinalCap
 
 /-- Final-chunk slice emitted by `nid`. -/
 def hintFinalTake (nid n : ℕ) (fresh : List ConsensusVal) : List ConsensusVal :=
@@ -3883,7 +3890,7 @@ def hintFinalTake (nid n : ℕ) (fresh : List ConsensusVal) : List ConsensusVal 
 /-- Helper selecting fallback-sender 2-chunk hint parameters `(c1, c2, c3, c4, rk, fcap)` for
 `n = 7` when `isFb = true`, or the normal per-node schedule otherwise. -/
 def hintSchedule (nid n : ℕ) (isFb : Bool) : ℕ × ℕ × ℕ × ℕ × ℕ × ℕ :=
-  if n = 7 && isFb then (14, 24, 24, 24, 10, 6)
+  if n = 7 && isFb then (13, 24, 24, 24, 8, 4)
   else (hintC1 nid n, hintC2 nid n, hintC3 nid n, hintC4 nid n, hintRankCap nid, hintFinalCapFor nid n)
 
 /-- Whether node `s`'s proposal is currently unvalidated (fallback shadow sender). -/
