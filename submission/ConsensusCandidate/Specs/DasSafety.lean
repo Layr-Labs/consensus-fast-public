@@ -1693,21 +1693,11 @@ theorem _root_.Das.Fast.sendPing_ready {votes : List ConsensusVal} {F : Fast}
     · exact .inl hv
 
 variable [ConsensusValSerial] in
-/-- Any quorum `S` returned by `Fast.earlyRowQuorum` is a sublist of `participants` (hence
-`S.length ≤ participants.length` and `S ⊆ participants`) and guarantees `participants.length = 7`. -/
 theorem _root_.Das.Fast.earlyRowQuorum_spec {nid : ℕ} {c : List (ℕ × ConsensusVal)}
     {votes : List ConsensusVal} {F : Fast} {S : List ℕ}
     (h : F.earlyRowQuorum nid c votes = some S) :
     S.length ≤ participants.length ∧ S ⊆ participants ∧ participants.length = 7 := by
-  unfold Fast.earlyRowQuorum at h
-  split at h
-  · next h7 =>
-    dsimp only at h
-    split at h
-    · cases h
-      exact ⟨List.length_filter_le _ _, fun _ hx => (List.mem_filter.1 hx).1, h7⟩
-    · cases h
-  · cases h
+  simp [Fast.earlyRowQuorum] at h
 
 variable [ConsensusValSerial] in
 /-- Any quorum `S` returned by `Fast.rowTarget` satisfies `S.length ≤ participants.length`,
@@ -1874,6 +1864,12 @@ theorem _root_.Das.Fast.castVote_row_mono {nid : ℕ} {proposal : Option Consens
   · exact h
   · next h0 => exact absurd h0 (hv b h)
 
+/-- Scheduling can only discard candidates. -/
+theorem _root_.Das.Fast.slotChoices_sub (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) :
+    F.slotChoices nid c ⊆ c := by
+  unfold Fast.slotChoices
+  split_ifs <;> first | exact List.filter_subset_self _ | exact List.nil_subset _ | exact List.Subset.refl _
+
 variable [ConsensusValSerial] in
 /-- A new vote is blank, or for a valid vote that is the recorded input of a participant; in the
 second case the node does not have the TRO output of round `0`. -/
@@ -1897,7 +1893,7 @@ theorem _root_.Das.Fast.castVote_vote {nid : ℕ} {proposal : Option ConsensusVa
           obtain ⟨⟨j, u⟩, he, hu⟩ := List.mem_map.1 (minVal_mem hw)
           dsimp only at hu
           subst hu
-          obtain ⟨h4, h5, h6⟩ := Fast.mem_validInputs he
+          obtain ⟨h4, h5, h6⟩ := Fast.mem_validInputs (Fast.slotChoices_sub _ _ _ he)
           exact ⟨h6, j, h4, h5⟩
       · cases h
     · split at h
@@ -7247,11 +7243,10 @@ theorem mem_fastSend {nid : ℕ} {s : Node} {p : ByteString} (h : p ∈ (s.fastS
           | some pv =>
             rw [hp] at h; dsimp only at h
             split_ifs at h
-            · exact .inl (.inl ⟨(2 * nid + 1, v), rfl, List.mem_singleton.1 h⟩)
             · simp at h
-            · exact .inl (.inl ⟨(2 * nid, v), rfl, List.mem_singleton.1 h⟩)
+            all_goals exact .inl (.inl ⟨(2 * nid, v), rfl, List.mem_singleton.1 h⟩)
         · simp only [h73, ite_false] at h
-          exact .inl (.inl ⟨(2 * nid, v), rfl, List.mem_singleton.1 h⟩)
+          exact .inl (.inl ⟨(2 * nid + 1, v), rfl, List.mem_singleton.1 h⟩)
     · simp only [h1, ite_true] at h
       split_ifs at h <;> simp at h
 
