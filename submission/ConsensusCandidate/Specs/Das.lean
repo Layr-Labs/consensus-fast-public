@@ -1531,12 +1531,14 @@ def curveW10k (x : ℕ) : ℕ :=
 /-- Leave room for expedited traffic before paced traffic. -/
 def crhBaseR : ℕ := 69
 
-/-- The first three senders stagger their release caps by 12 requests.
+/-- A saturated short frame takes 14.4 microseconds. The first three
+senders span 30 requests (15 microseconds) at saturation, enough
+to retain ordering across the outer limits after one omitted copy.
 A shared ramp adds up to 20 requests across the first 13312 ranks.
 The long-frame senders use a shorter second ramp. -/
 def crhDelayR16 (nid x : ℕ) : ℕ :=
   let shared := paceSlice 0 13312 20 x
-  shared + if nid < 3 then min (152 * curveD10k x / 10000) (112 + 12 * nid)
+  shared + if nid < 3 then min (152 * curveD10k x / 10000) (106 + 15 * nid)
     else paceSlice 0 12288 20 x
 
 def crhDelayR (nid : ℕ) (v : ConsensusVal) : ℕ :=
@@ -3273,6 +3275,84 @@ theorem paceProgress_spec (nid : ℕ) (ps : List InputPace) (u : ℕ) :
   rw [paceProgress, progress_list]
   simp [finishesBy, List.mem_range, Nat.lt_succ_iff]
 
+/-- For a fixed number of omitted recipients, record exactly which
+kind of shortened senders we have seen. A sender below this receiver
+uses one of the earlier positions and cannot itself be skipped by its
+partner. The nominal copy count encodes the side of the receiver. -/
+structure GroupBounds where
+  normal : Option ℕ
+  below : Option ℕ
+  above : Option ℕ
+  pair : Option ℕ
+
+def groupStart : GroupBounds := ⟨some 0, none, none, none⟩
+
+def useSlot (ok : Bool) (t : Option ℕ) : Option ℕ :=
+  if ok then t else none
+
+def groupStep (nid gap : ℕ) (b : GroupBounds) (p : InputPace) : GroupBounds :=
+  let low := p.copies == nid
+  let single := p.extend gap b.normal
+  let fromBelow := useSlot (decide (gap + 1 + (if low then 1 else 0) ≤ nid)) b.below
+  ⟨p.extend 0 b.normal,
+   earlierTime (p.extend 0 b.below) (useSlot low single),
+   earlierTime (p.extend 0 b.above) (useSlot (!low) single),
+   earlierTime (p.extend 0 b.pair) (p.extend gap (earlierTime fromBelow b.above))⟩
+
+/-- Feasibility of each exact case before a cutoff, checking the
+observations backwards. Cases 0, 1, 2 and 3 denote no shortening,
+one lower sender, one higher sender, and a completed pair. -/
+def fitsGroup (nid gap : ℕ) : List InputPace → ℕ → ℕ → Prop
+  | [], k, _ => k = 0
+  | p :: prev, k, u =>
+    (0 < p.copies ∧ p.finish 0 ≤ u ∧ fitsGroup nid gap prev k (p.finish 0)) ∨
+    match k with
+    | 1 => (p.copies == nid) = true ∧ gap < p.copies ∧ p.finish gap ≤ u ∧
+          fitsGroup nid gap prev 0 (p.finish gap)
+    | 2 => (!(p.copies == nid)) = true ∧ gap < p.copies ∧ p.finish gap ≤ u ∧
+          fitsGroup nid gap prev 0 (p.finish gap)
+    | 3 => gap < p.copies ∧ p.finish gap ≤ u ∧
+          ((gap + 1 + (if p.copies == nid then 1 else 0) ≤ nid ∧
+            fitsGroup nid gap prev 1 (p.finish gap)) ∨
+           fitsGroup nid gap prev 2 (p.finish gap))
+    | _ => False
+
+private theorem useSlot_by (ok : Bool) (t : Option ℕ) (u : ℕ) :
+    finishesBy (useSlot ok t) u ↔ ok = true ∧ finishesBy t u := by
+  cases ok <;> simp [useSlot, finishesBy]
+
+/-- Retaining the earliest feasible completion in each case is exact
+for the fixed-gap prefix model, before asking about missing senders. -/
+theorem groupBounds_spec (nid gap : ℕ) (rev : List InputPace) :
+    let b := rev.reverse.foldl (groupStep nid gap) groupStart
+    (∀ u, finishesBy b.normal u ↔ fitsGroup nid gap rev 0 u) ∧
+    (∀ u, finishesBy b.below u ↔ fitsGroup nid gap rev 1 u) ∧
+    (∀ u, finishesBy b.above u ↔ fitsGroup nid gap rev 2 u) ∧
+    (∀ u, finishesBy b.pair u ↔ fitsGroup nid gap rev 3 u) := by
+  induction rev with
+  | nil => simp [groupStart, finishesBy, fitsGroup]
+  | cons p prev ih =>
+    obtain ⟨h0, h1, h2, h3⟩ := ih
+    simp only [List.reverse_cons, List.foldl_append, List.foldl_cons, List.foldl_nil,
+      groupStep, earlierTime_by, useSlot_by, extend_by, h0, h1, h2, h3,
+      decide_eq_true_eq, fitsGroup, or_false]
+    simp
+
+/-- At a completed quorum, retain a partial pair only if a missing
+participant could still transmit to the same group. Empty continuation
+lists disable this extra test for votes and early roster predictions. -/
+def groupProgress (nid : ℕ) (ps pending : List InputPace) : Option ℕ :=
+  (List.range (nid + 1)).foldl (fun best gap =>
+    let b := ps.foldl (groupStep nid gap) groupStart
+    let viable := fun (first : ℕ) (o : Option ℕ) =>
+      if gap == 0 || pending.isEmpty then o
+      else useSlot (pending.any fun p =>
+        decide (gap + first + (if p.copies == nid then 1 else 0) ≤ nid) &&
+          (p.extend gap o).isSome) o
+    earlierTime best (earlierTime (earlierTime b.normal b.pair)
+      (earlierTime (viable 1 b.below) (viable 0 b.above)))) none
+
+
 end
 
 /-- Expedited advertisements have no value-dependent delay. They contribute a
@@ -3335,7 +3415,7 @@ def Fast.earlyVote (nid : ℕ) (c : List (ℕ × ConsensusVal)) (votes : List Co
     if decide (c.length + 1 < participants.length) && !expedited && regular.isSome then false
     else
       let t := if expedited then regular.map (fun t => F.repeatProgress nid t)
-        else paceProgress nid ps
+        else groupProgress nid ps []
       let vals := c.map Prod.snd
       match t, minVal vals with
       | some bound, some u =>
@@ -3361,12 +3441,13 @@ def Fast.lateSenders (nid : ℕ) (c : List (ℕ × ConsensusVal)) (votes : List 
       !F.wt2Senders.isEmpty || !F.dupInSenders.isEmpty then []
   else
     let ps := F.inputPaces nid
-    match regularProgress ps, paceProgress nid ps with
+    let vals := c.map Prod.snd
+    let remaining := votes.filter fun w => !isValid vals w
+    let x := latestRank remaining
+    let missing := unseenSenders c
+    let pending := if c.length == 5 then missing.map (fun j => inputPace j nid x) else []
+    match regularProgress ps, groupProgress nid ps pending with
     | some regular, some bound =>
-      let vals := c.map Prod.snd
-      let remaining := votes.filter fun w => !isValid vals w
-      let x := latestRank remaining
-      let missing := unseenSenders c
       if !remaining.isEmpty && missing.any (pastDeadline nid x bound) then
         missing.filter (pastDeadline nid x regular)
       else []
@@ -3933,13 +4014,24 @@ def hintCands (proposal : Option ConsensusVal) (l : List ConsensusVal) : List Co
 def hintRankCap (nid : ℕ) : ℕ :=
   if nid = 4 || nid = 5 then 10 else 14
 
-/-- Rank-filtered early candidates from `l` that are `≤ proposal` and among the `rk` smallest
-values in `votes`. -/
-def hintCandsFilteredRk (_nid rk : ℕ) (proposal : Option ConsensusVal) (votes : List ConsensusVal)
+/-- The own advertisement already permits an own-vote reference.
+For the preferred stub sender, omit that repeated value if the batch contains
+another, lower candidate. Keep a singleton batch intact so that
+self-delivery still signals progress. Rows encode any missing value. -/
+def hintCandsFilteredRk (nid rk : ℕ) (proposal : Option ConsensusVal) (votes : List ConsensusVal)
     (l : List ConsensusVal) : List ConsensusVal :=
-  (hintCands proposal l).filter fun w =>
+  let batch := hintCands proposal l
+  let omitOwn := nid == 4 &&
+    match proposal with
+    | some v => batch.any fun w =>
+      rankLt (ConsensusValSerial.encode w) (ConsensusValSerial.encode v)
+    | none => false
+  batch.filter fun w =>
     let ew := ConsensusValSerial.encode w
-    decide ((votes.filter fun x => rankLt (ConsensusValSerial.encode x) ew).length < rk)
+    decide ((votes.filter fun x => rankLt (ConsensusValSerial.encode x) ew).length < rk) &&
+      (!omitOwn || match proposal with
+        | some v => !bytesEqual ew (ConsensusValSerial.encode v)
+        | none => true)
 
 /-- Rank-filtered early candidates using the default per-node `hintRankCap nid`. -/
 def hintCandsFiltered (nid : ℕ) (proposal : Option ConsensusVal) (votes : List ConsensusVal)
