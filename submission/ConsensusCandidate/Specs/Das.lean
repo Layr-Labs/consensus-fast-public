@@ -1368,14 +1368,26 @@ def foldWords16 : ℕ → ByteString → ℕ
   | h, a :: b :: rest =>
     foldWords16 ((spreadWord h + (a.toNat * 256 + b.toNat)) % 65536) rest
 
-/-- Move the first word relative to the tail and spread nearby ranks.
-Changing just the first or just the last word by one moves the resulting
-rank by a fixed odd stride, with opposite signs at the two ends. -/
-def rankWord (head tail : ℕ) : ℕ :=
-  spreadWord (head + 65536 - tail)
+/-- Work in two separate bytes so a carry between them cannot erase
+information about simultaneous changes of the head and tail. -/
+def laneWord (hi lo : ℕ) : ℕ := hi % 256 * 256 + lo % 256
+
+/-- Mix the two bytes (u,v) of the folded suffix as (v,u+v) before
+adding the header. Both this map and its difference with the identity
+are invertible on byte pairs. The final odd multiply spreads the rank. -/
+def mixWord (head tail : ℕ) : ℕ :=
+  laneWord (head / 256 + tail % 256) (head % 256 + tail / 256 + tail % 256)
+
+def rankWord (head tail : ℕ) : ℕ := spreadWord (mixWord head tail)
 
 def unrankWord (rank tail : ℕ) : ℕ :=
-  ((30599 * rank) % 65536 + tail) % 65536
+  let z := (30599 * rank) % 65536
+  laneWord (z / 256 + 256 - tail % 256) (z % 256 + 512 - (tail / 256 + tail % 256))
+
+/-- A second projection for the prefix role. Taken with the rank it
+separates all pairs of leading word and folded suffix. -/
+def filterWord (head tail : ℕ) : ℕ :=
+  laneWord (head / 256 + tail / 256) (head % 256 + tail % 256)
 
 /-- Primary order key. It is also the leading word of each compact vote. -/
 def valHead16Of : ByteString → ℕ
@@ -1422,10 +1434,49 @@ theorem foldWords16_lt (h : ℕ) (xs : ByteString) : foldWords16 h xs < 65536 :=
 theorem rankWord_lt (x y : ℕ) : rankWord x y < 65536 :=
   Nat.mod_lt _ (by decide : 0 < 65536)
 
+private theorem laneWord_lt (a b : ℕ) : laneWord a b < 65536 := by
+  unfold laneWord
+  omega
+
+private theorem laneWord_eq {a b c d : ℕ} (h : laneWord a b = laneWord c d) :
+    a % 256 = c % 256 ∧ b % 256 = d % 256 := by
+  unfold laneWord at h
+  omega
+
+private theorem mixWord_eq {x y u v : ℕ} (h : rankWord x u = rankWord y v) :
+    mixWord x u = mixWord y v := by
+  have eq := congrArg (fun k => (30599 * k) % 65536) h
+  unfold rankWord mixWord at eq
+  rw [spreadWord_cancel, spreadWord_cancel, Nat.mod_eq_of_lt (laneWord_lt _ _),
+    Nat.mod_eq_of_lt (laneWord_lt _ _)] at eq
+  exact eq
+
 theorem unrankWord_rankWord {x y : ℕ} (hx : x < 65536) (hy : y < 65536) :
     unrankWord (rankWord x y) y = x := by
-  unfold unrankWord rankWord
-  rw [spreadWord_cancel]
+  unfold unrankWord rankWord mixWord
+  rw [spreadWord_cancel, Nat.mod_eq_of_lt (laneWord_lt _ _)]
+  change laneWord _ _ = x
+  have parts : ∀ a b, laneWord a b / 256 = a % 256 ∧ laneWord a b % 256 = b % 256 := by
+    intro a b
+    unfold laneWord
+    omega
+  rw [(parts _ _).1, (parts _ _).2]
+  unfold laneWord
+  omega
+
+/-- Equal rank and filter imply equal header and suffix accumulator,
+even though different suffixes can have the same accumulator. -/
+theorem rank_filter_injective {x y u v : ℕ}
+    (hx : x < 65536) (hy : y < 65536) (hu : u < 65536) (hv : v < 65536)
+    (hr : rankWord x u = rankWord y v) (hf : filterWord x u = filterWord y v) :
+    x = y ∧ u = v := by
+  obtain ⟨r₁, r₂⟩ := laneWord_eq (mixWord_eq hr)
+  obtain ⟨f₁, f₂⟩ := laneWord_eq hf
+  rw [Nat.add_right_comm, Nat.add_right_comm (y % 256), ← Nat.mod_add_mod,
+    f₂, Nat.mod_add_mod] at r₂
+  have hh : u / 256 = v / 256 := by omega
+  have hh' : x / 256 = y / 256 := by omega
+  have hl : u % 256 = v % 256 := by omega
   omega
 
 /-- With fixed trailing bytes every leading word has a distinct rank. -/
@@ -1466,9 +1517,8 @@ theorem rankWord_slot_injective (a h : ℕ) (rest : ByteString) {x y : ℕ}
   have cancel : ∀ {u v : ℕ}, u < 65536 → v < 65536 →
       rankWord a u = rankWord a v → u = v := by
     intro u v hu hv same
-    have eq := congrArg (fun k => (30599 * k) % 65536) same
-    dsimp only [rankWord] at eq
-    rw [spreadWord_cancel, spreadWord_cancel] at eq
+    obtain ⟨h₁, h₂⟩ := laneWord_eq (mixWord_eq same)
+    have hl : u % 256 = v % 256 := by omega
     omega
   have same := cancel (foldWords16_lt _ rest) (foldWords16_lt _ rest) he
   have eq := foldWords16_injective rest (Nat.mod_lt _ (by decide : 0 < 65536))
@@ -2040,12 +2090,11 @@ def decodeRowValues (budget : ℕ) (bytes : ByteString) : Option (List Consensus
 def prefWidth : ℕ := 2
 
 /-- A two-byte row filter includes the original leading word as well as
-the tail. The sum distinguishes changes at either end. The rank uses a
-difference. Matching this filter is only useful alongside full reports. -/
+the tail. The two bytes are added independently. Matching this filter is only useful alongside full reports. -/
 def valPrefixOf (e : ByteString) : ByteString :=
   match e with
   | a :: b :: tail =>
-    let h := (a.toNat * 256 + b.toNat + foldWords16 0 tail) % 65536
+    let h := filterWord (a.toNat * 256 + b.toNat) (foldWords16 0 tail)
     putWord16 h []
   | _ => e.take prefWidth
 
@@ -4066,9 +4115,11 @@ def hintFinalTake (nid n : ℕ) (fresh : List ConsensusVal) : List ConsensusVal 
   fresh.take (hintFinalCapFor nid n)
 
 /-- Helper selecting fallback-sender 2-chunk hint parameters `(c1, c2, c3, c4, rk, fcap)` for
-`n = 7` when `isFb = true`, or the normal per-node schedule otherwise. -/
+`n = 7` when `isFb = true`, or the normal per-node schedule otherwise. At most six full values
+in the second batch leave roughly one broadcast of that size between
+the final hint and a vote after five more validations and one input. -/
 def hintSchedule (nid n : ℕ) (isFb : Bool) : ℕ × ℕ × ℕ × ℕ × ℕ × ℕ :=
-  if n = 7 && isFb then (14, 24, 24, 24, 10, 6)
+  if n = 7 && isFb then (14, 27, 27, 27, 10, 6)
   else (hintC1 nid n, hintC2 nid n, hintC3 nid n, hintC4 nid n, hintRankCap nid, hintFinalCapFor nid n)
 
 /-- Whether node `s`'s proposal is currently unvalidated (fallback shadow sender). -/
