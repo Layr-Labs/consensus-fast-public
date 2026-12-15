@@ -1588,9 +1588,10 @@ theorem inputPadFor16_mono {x y : ℕ} (h : x ≤ y) (nid : ℕ) :
 
 end
 
-/-- All senders advertise without padding. The local queue supplies
-the spacing between this advertisement and the opening operation. -/
-def inputPadFor (_ : ℕ) (_ : ConsensusVal) : ℕ := 0
+/-- Wide opening frames space successive copies of a priority advertisement
+on a bandwidth-limited uplink. The trailing vote or ping is narrow. -/
+def inputPadFor (nid : ℕ) (_ : ConsensusVal) : ℕ :=
+  if nid == 0 then 304 else if nid == 1 then 60 else 0
 
 /-- The payload carrying the sender's input, with sender-specific zero padding. Even `code = 2 * nid`
 selects paced encoding (`248 :: replicate p 0 ++ e`); odd `code = 2 * nid + 1` selects unpadded
@@ -2984,9 +2985,16 @@ def hintC3 (nid n : ℕ) : ℕ :=
     else 28
   else 3 * n
 
-/-- Prefer later recipients for compact rows. -/
+/-- Role-selection priority for `minHintNode` (decoupled from `hintC3`): `n4` (`0`) takes the
+1-byte stub role whenever present, `n5` (`1`) takes the compact prefix role (or stub when `n4` is
+absent), and `n6` joins the 3-chunk `rowFull` set so bottleneck receiver `n6` downloads only four
+peer third chunks and two peer full rows over the network. -/
 def prefPrio (nid n : ℕ) : ℕ :=
-  if n = 7 then n - nid else hintC3 nid n
+  if n = 7 then
+    if nid = 4 then 0
+    else if nid = 5 then 1
+    else 2
+  else hintC3 nid n
 
 /-- Select the member of a non-empty list with minimum `prefPrio j n`, breaking ties by highest ID
 (`tieHi = true`) or lowest ID (`tieHi = false`) on ascending lists. -/
@@ -2998,21 +3006,16 @@ def minHintNode (n : ℕ) (tieHi : Bool) : List ℕ → ℕ
       let cb := prefPrio best n
       if cj < cb || (tieHi && cj == cb) then j else best) x
 
-/-- The designated short reporter sends one immutable row. Its named
-group identifies the possible alternative groups. -/
-def flexibleSender : ℕ := 6
+/-- EKR 0-byte stub rows disabled so every stub row identifies its quorum explicitly (`72 B` wire),
+enabling `cert5` across all 21 quorums and freeing all 7 participants for 0-byte `row_ack`. -/
+def isEkrStub (_ : ℕ) (_ : List ℕ) : Bool := false
 
-/-- Enumerate five-member rosters containing the reporter. Compatibility
-with the authenticated source row is checked separately. -/
-def ekrCands (j : ℕ) : List (List ℕ) :=
-  let peers := participants.filter fun k => participants.length == 7 && k != j
-  let pairs := peers.flatMap fun a =>
-    (peers.filter fun b => decide (a < b)).map fun b => (a, b)
-  pairs.map fun p => participants.filter fun k => k != p.1 && k != p.2
+/-- Canonical candidate quorums belonging to `nid`'s EKR 0-byte stub family (empty when disabled). -/
+def ekrCands (_ : ℕ) : List (List ℕ) := []
 
 /-- Non-stub members of `S` (`f + 2` members in `StandardConfig f`, guaranteeing at least two
 honest non-stub row senders whenever `1 ≤ f`). For `(f + 3)`-member quorums drops the member with
-minimum `prefPrio` (tie-breaking by highest ID). -/
+minimum `prefPrio` (tie-breaking by highest ID: `n4` if present, else `n5`, else `c.last`). -/
 def rowKeep (S : List ℕ) : List ℕ :=
   let c := canonNodes S
   if c.length = fullRowSize + 1 && 2 < c.length then
@@ -3020,48 +3023,9 @@ def rowKeep (S : List ℕ) : List ℕ :=
   else
     c.drop (c.length - fullRowSize)
 
-/-- Only the designated reporter can offer another roster. Its
-report cannot replace a value or a prefix required by the candidate. -/
-def isEkrStub (j : ℕ) (S : List ℕ) : Bool :=
-  decide (j = flexibleSender) && decide (j ∉ rowKeep S) &&
-    decide (S ∈ ekrCands j) && decide (j ∈ S)
-
-/-- A roster omitting the primary and the backup offers other groups
-without the primary. A roster omitting the primary and reserve offers
-groups retaining every member beyond the three leading roles. Otherwise
-the second omitted member is kept out of every alternative. -/
-def rosterFamily (j : ℕ) (U : List ℕ) : List (List ℕ) :=
-  let omitted := (participants.filter fun k => k != 0 && !inNats k U).head?
-  match omitted with
-  | none => []
-  | some x =>
-    (ekrCands j).filter fun S =>
-      if x == 1 then !inNats 0 S
-      else if x == 2 then (participants.filter fun k => decide (2 < k)).all fun k => inNats k S
-      else !inNats x S
-
-/-- Both the original and candidate roster must belong to the family
-selected by the authenticated row. Check the intersection of every
-pair after removing the short reporter. -/
-def supportsRoster (j : ℕ) (U S : List ℕ) : Bool :=
-  let family := rosterFamily j U
-  decide (U ∈ family) && decide (S ∈ family) &&
-    family.all fun X => family.all fun Y =>
-      isWeakQuorumB (((canonNodes X).filter fun k => inNats k (canonNodes Y)).erase j)
-
-/-- Collect potential senders before looking for a commit. -/
-def Group.flexibleStubs (G : Group) : List ℕ :=
-  (G.rowMsgs.filter fun m => isEkrStub m.1 m.2.1).map Prod.fst
-
-/-- Count a flexible row for S only when the sender's explicitly
-named roster admits S in the same checked family. -/
-def Group.supportingStubs (G : Group) (S : List ℕ) : List ℕ :=
-  (G.rowMsgs.filter fun m =>
-    isEkrStub m.1 m.2.1 && supportsRoster m.1 m.2.1 S).map Prod.fst
-
 /-- Full-value members of `rowKeep S` (`f + 1` members in `StandardConfig f`, guaranteeing at least
 one honest full sender). When `rowKeep S` has `fullStateSize + 1` members, assigns the compact
-prefix role (`rowKeep \ rowFull`) to the member with lowest `prefPrio` (tie-breaking
+prefix role (`rowKeep \ rowFull`) to the member with earliest final hint threshold (tie-breaking
 by lowest ID so higher-ID bottleneck receivers keep zero-wire self-loopback on full rows). -/
 def rowFull (S : List ℕ) : List ℕ :=
   let k := rowKeep S
@@ -3085,9 +3049,7 @@ def prefValues (v : ConsensusVal) (votes : List ConsensusVal) : List ByteString 
 /-- Row body emitted by `nid` for group `S` and threshold `v` (outside the `OwnRow` fast path). -/
 def rowBody (nid : ℕ) (S : List ℕ) (v : ConsensusVal) (votes : List ConsensusVal) : RowBody :=
   if inNats nid (rowFull S) then .full (rowValues v votes)
-  else if inNats nid (rowKeep S) then
-    -- Before learning the eventual candidate, filter against every locally valid value.
-    .pref (if participants.length == 7 then votes.map ConsensusValSerial.encode else prefValues v votes)
+  else if inNats nid (rowKeep S) then .pref (prefValues v votes)
   else .full []
 
 /-- Cast the row `r`, sent as `dflt`. Members of `rowFull` and `rowKeep \ rowFull` that have
@@ -3494,38 +3456,8 @@ def Fast.lateSenders (nid : ℕ) (c : List (ℕ × ConsensusVal)) (votes : List 
 def Fast.rowDeadlinePassed (_nid : ℕ) (_c : List (ℕ × ConsensusVal)) (_votes : List ConsensusVal)
     (_F : Fast) : Bool := false
 
-/-- Preserve reception order among the remote senders whose first
-advertisement is locally usable. The input list itself is in committee
-order, since it uses the authenticated identity for each lookup. -/
-def Fast.remoteOrder (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : List ℕ :=
-  let ids := c.map Prod.fst
-  (F.inMsgs.map Prod.fst).filter fun j => j != nid && inNats j ids
-
-/-- An ascending pair of nearby alternatives on the same side of
-the receiver is a reason to try the first available backup early. -/
-def Fast.normalPair (nid a b : ℕ) : Bool :=
-  let leaders := (participants.filter fun j => j != 0 && j != nid).take fullStateSize
-  decide (a < b ∧ (b < nid ∨ nid < a)) && inNats a leaders && inNats b leaders
-
-/-- The designated compact reporter may offer a roster outside the
-two leading contenders immediately. Other reporters wait for the
-unresolved pair in reception order. -/
-def Fast.rowExclusions (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : List ℕ :=
-  let order := F.remoteOrder nid c
-  match order with
-  | [x] => if nid == flexibleSender && x != 0 then [0, x] else order
-  | _ => order
-
-/-- Ordinary evidence checks still apply to each candidate group. -/
-def Fast.earlyRowQuorum (nid : ℕ) (c : List (ℕ × ConsensusVal)) (_votes : List ConsensusVal)
-    (F : Fast) : Option (List ℕ) :=
-  if participants.length = 7 then
-    let pair := F.rowExclusions nid c
-    let S := participants.filter fun j => !inNats j pair
-    if fullStateSize == 3 && pair.length == 2 && inNats nid S && !inNats nid (rowFull S) then
-      some S
-    else none
-  else none
+def Fast.earlyRowQuorum (_nid : ℕ) (_c : List (ℕ × ConsensusVal)) (_votes : List ConsensusVal)
+    (_F : Fast) : Option (List ℕ) := none
 
 /-- Target row quorum `S` for `Fast.castVote`, using `Fast.earlyRowQuorum` when available and
 otherwise falling back to the standard ready + gated quorum `c.map Prod.fst`. -/
@@ -3541,31 +3473,51 @@ def Fast.rowTarget (nid : ℕ) (c : List (ℕ × ConsensusVal)) (votes : List Co
         F.inMsgs.any fun m => !isValid votes m.2
     if F.ready votes && rowGate then some (c.map Prod.fst) else none
 
-/-- Choose by the order in which usable remote advertisements were
-recorded. The primary normally leads. If another proposal and the primary
-form an isolated leading pair, try a reserve outside that pair. Once a
-larger set has arrived, use the highest priority member present.
-A short ascending prefix, or a self-delivery at the reserve, can let
-this rule apply earlier. These cues do not certify any value.
-Every case is a preference among locally validated inputs only. -/
+/-- A backup advertisement can act as a checkpoint for the preceding
+broadcast. A trailer arriving before the checkpoint lowers that sender's
+priority. Repeat frames and expedited alternatives make the order less
+informative, so in these cases prefer the primary. -/
 def Fast.slotPick (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : Option ℕ :=
   let ids := c.map Prod.fst
-  let order := F.remoteOrder nid c
-  if nid == 0 then some 0
-  else
-    match order with
-    | 0 :: _ => some 0
-    | j :: 0 :: _ => some (if j == 1 then 2 else 1)
-    | _ =>
-      let checkpoint := nid == 2 && inNats nid F.hint0Recv
-      let ready :=
-        match order with
-        | _ :: _ :: _ :: _ => true
-        | [a, b] => Fast.normalPair nid a b
-        | [a] => (nid == 1 && a == 2) || (checkpoint && a == 1)
-        | [] => checkpoint
-      if ready then [0, 1, 2].find? fun j => inNats j ids
+  let primary := inNats 0 ids
+  let secondary := inNats 1 ids
+  let reserve := inNats 4 ids
+  let early := inNats 0 (F.voteMsgs.map Prod.fst)
+  let ping := inNats 1 F.pingMsgs
+  let mark := inNats nid F.hint0Recv
+  let later := inNats nid F.hint1Recv
+  if nid == 0 || inNats 0 F.dupInSenders || inNats 1 F.wt2Senders || inNats 0 F.wt2Senders then some 0
+  else if nid == 4 then
+    if primary && secondary && !early then some 0
+    else if primary && secondary && ping then some 4
+    else if !primary && secondary then some 1
+    else if !mark then none
+    else if primary && !secondary then some 0
+    else if secondary && !ping then some 1
+    else some 4
+  else if nid == 2 || nid == 3 then
+    if primary && secondary && !early then some 0
+    else if !primary && !secondary && reserve then some 4
+    else if !primary && secondary && ping && !reserve then some 1
+    else if secondary && reserve && ping then some 4
+    else if secondary && reserve && !ping then some 1
+    else if !mark then
+      if primary && !secondary && reserve then some 0
       else none
+    else if primary && !secondary then some 0
+    else if secondary && !reserve then some 1
+    else if secondary && !ping then some 1
+    else if reserve then some 4
+    else none
+  else if nid == 1 && early then some 1
+  else if !mark then none
+  else if primary && !early then some 0
+  else if nid == 1 then some 1
+  else if !early && secondary && !ping then some 1
+  else if !early && reserve then some 4
+  else if later || (reserve && secondary) then
+    if secondary && !ping then some 1 else some 4
+  else none
 
 def Fast.slotChoices (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : List (ℕ × ConsensusVal) :=
   if participants.length == 7 && fullStateSize == 3 then
@@ -3666,10 +3618,10 @@ def matchesPrefix (ps : List ByteString) (v : ConsensusVal) : Bool :=
 def commonPref (l : List ConsensusVal) (ps : List ByteString) : List ConsensusVal :=
   l.filter fun v => matchesPrefix ps v
 
-/-- The members of `S` from which a row (or an authenticated flexible row) for `S` has been received. -/
+/-- The members of `S` from which a row (or 0-byte EKR stub row) for `S` has been received. -/
 def Fast.rowSenders (S : List ℕ) (F : Fast) : List ℕ :=
   (F.grp.rowMsgs.filter fun m => inNats m.1 S && decide (m.2.1 = S)).map Prod.fst ++
-    ((F.grp.supportingStubs S).filter fun j => inNats j S && isEkrStub j S)
+    (F.grp.ekrStubMsgs.filter fun j => inNats j S && isEkrStub j S)
 
 /-- The full candidate lists of rows for `S` received from `rowFull S` members. -/
 def Fast.lists (S : List ℕ) (F : Fast) : List (ℕ × List ConsensusVal) :=
@@ -3779,7 +3731,7 @@ def Fast.commit (nid : ℕ) (F : Fast) : Option Ballot :=
         isQuorumB (F.voters (isVoteFor v)) with
   | some v => some (F.voters (isVoteFor v), v)
   | none =>
-    ((F.grp.rowMsgs.map fun m => m.2.1) ++ F.grp.flexibleStubs.flatMap ekrCands).findSome? fun S =>
+    ((F.grp.rowMsgs.map fun m => m.2.1) ++ F.grp.ekrStubMsgs.flatMap ekrCands).findSome? fun S =>
       if isQuorumB S then
         (((F.targets S).toList ++ F.voteMsgs.filterMap Prod.snd).find?
           fun v => F.certifiesFor nid S v).map fun v => (S, v)
@@ -3790,16 +3742,18 @@ def hasVotedFor (v : ConsensusVal) : Option (Option ConsensusVal) → Bool
   | some (some w) => bytesEqual (ConsensusValSerial.encode w) (ConsensusValSerial.encode v)
   | _ => false
 
-/-- The acknowledgement also creates a local delivery. On a unanimous
-prefix, allow time for more votes after a duplicate or expedited input.
-The primary can also wait for a sixth vote after all seven advertisements.
-A conflicting vote, a row or the recovery step bypasses this preference. -/
+/-- On an all-positive prefix an acknowledgment to self competes with
+the remaining votes. After an expedited or duplicate advertisement,
+give the votes priority. When a complete paced stream was out of order,
+allow just one more positive vote before sending the acknowledgment.
+A row, disagreement or a fallback step bypasses the delay. -/
 def Fast.deferVoteCommit (nid : ℕ) (b : Ballot) (F : Fast) : Bool :=
   F.grp.rowMsgs.isEmpty && F.grp.ekrStubMsgs.isEmpty &&
     decide (F.voteMsgs.length < participants.length) &&
     (!F.wt2Senders.isEmpty || !F.dupInSenders.isEmpty ||
-      (nid == 0 && participants.length == 7 && F.inMsgs.length == participants.length &&
-        decide (F.voteMsgs.length + 1 < participants.length))) &&
+      (participants.length == 7 && F.inMsgs.length == participants.length &&
+        decide (F.voteMsgs.length + 1 < participants.length) &&
+        (regularProgress (F.inputPaces nid)).isNone)) &&
     F.voteMsgs.all (fun m => isVoteFor b.2 m.2)
 
 /-- Fix the state of the node: its commit, if it can make one (sending a 0-byte ack on the fast path
@@ -3970,17 +3924,18 @@ def Lock.send (o : Option ConsensusVal) (tro : Bool) (L : Lock) : Lock × List B
 def Fast.decided (F : Fast) : Option ConsensusVal :=
   F.unanimous <|> (F.grpDecided.map Prod.snd <|> (F.lock.unanimous <|> F.lock.decided))
 
-/-- Use the alternative tag when the local proposal has yet to validate. -/
+/-- An alternative value at the secondary uses a short advertisement. -/
 def slotCode (nid : ℕ) (votes : List ConsensusVal) (pv : ConsensusVal) : ℕ :=
-  if isValid votes pv then 2 * nid else 2 * nid + 1
+  if (nid == 0 || nid == 1) && !isValid votes pv then 2 * nid + 1 else 2 * nid
 
-/-- The primary can advertise an alternative immediately. Stage each
-other advertisement for the next send. -/
-
+/-- Release a validated alternative immediately in the secondary position.
+Otherwise stage the advertisement for the next send. The second paced
+advertiser closes its train with a ping, and an unvalidated primary
+alternative appends trailing pings to preserve split-brain ordering. -/
 def Fast.sendInput (nid : ℕ) (proposal : Option ConsensusVal) (votes : List ConsensusVal)
     (adv : Option ConsensusVal) (F : Fast) : Fast × List ByteString :=
   if F.inSent then
-    if F.crhPhase == 2 then ({ F with crhPhase := 3 }, [])
+    if F.crhPhase == 2 || F.crhPhase == 4 || F.crhPhase == 5 then ({ F with crhPhase := 3 }, [])
     else (F, [])
   else
     match adv with
@@ -3990,9 +3945,11 @@ def Fast.sendInput (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Co
         match proposal with
         | none => (F, [])
         | some pv =>
-          if F.crhPhase == 0 && (decide (nid ≠ 0) || isValid votes pv) then ({ F with crhPhase := 1 }, [])
-          else ({ F with inSent := true, crhPhase := 2 },
-            [encodeInput (slotCode nid votes pv) v])
+          if F.crhPhase == 0 && (nid != 1 || isValid votes pv) then ({ F with crhPhase := 1 }, [])
+          else
+            let ph := if nid == 1 && isValid votes pv then 4 else if nid == 0 && !isValid votes pv then 5 else 2
+            ({ F with inSent := true, crhPhase := ph },
+              [encodeInput (slotCode nid votes pv) v])
       else
         ({ F with inSent := true, crhPhase := 3 }, [encodeInput (2 * nid + 1) v])
 
@@ -4073,9 +4030,13 @@ theorem Node.advertisement_of_ownReference {s : Node} {v : ConsensusVal}
   obtain ⟨hp, ho⟩ := Node.ownReference_spec.1 h
   simp [Node.advertisement, hp, List.mem_of_getLast? ho]
 
-/-- When a party has yet to vote, it can use a ping as a local progress signal. -/
+/-- The second paced advertiser uses its ping as a trailer. Others ping once
+ready if they have neither voted nor sent two hint chunks. -/
 def Fast.sendPing (votes : List ConsensusVal) (F : Fast) : Fast × List ByteString :=
-  if !F.pingSent && (F.vote.isNone && decide (F.hintCount < 2) && F.ready votes) then
+  if !F.pingSent && F.crhPhase == 5 then
+    ({ F with pingSent := true }, List.replicate 32 encodePing)
+  else if !F.pingSent && (F.crhPhase == 4 ||
+      (F.vote.isNone && decide (F.hintCount < 2) && F.ready votes)) then
     ({ F with pingSent := true }, [encodePing])
   else (F, [])
 
@@ -4104,7 +4065,7 @@ def hintRankCap (nid : ℕ) : ℕ :=
 /-- Announce a bounded slice of the fresh batch for later reference. -/
 def hintCandsFilteredRk (_nid _rk : ℕ) (_proposal : Option ConsensusVal) (_votes : List ConsensusVal)
     (l : List ConsensusVal) : List ConsensusVal :=
-  let cap := if _votes.length ≤ 12 then _rk else 8
+  let cap := if _votes.length ≤ 10 then _votes.length - 1 else 10
   l.take cap
 
 /-- Rank-filtered early candidates using the default per-node `hintRankCap nid`. -/
@@ -4139,15 +4100,21 @@ def hintFinalCapFor (_ _ : ℕ) : ℕ :=
 def hintFinalTake (nid n : ℕ) (fresh : List ConsensusVal) : List ConsensusVal :=
   fresh.take (hintFinalCapFor nid n)
 
-/-- Leave room for sharing messages before opening the hint stream. -/
+/-- Offset the first checkpoints for receivers using another advertiser's
+frame as a timing reference. Leave larger hint budgets for late voters. -/
 def hintSchedule (nid n : ℕ) (isFb : Bool) : ℕ × ℕ × ℕ × ℕ × ℕ × ℕ :=
   if n = 7 then
-    let first := if nid == 2 then 8 else if nid ≤ 1 then 9 else if nid ≤ 5 then 10 else 11
-    let middle := if nid == 3 then 14 else if nid == 2 then 15 else if nid == 4 then 17 else 16
-    let last := middle + 7
-    let budget := if isFb then 3 else if nid == 1 then 5 else if nid == 2 then 7 else 8
-    let tail := if isFb then 3 else if nid == 3 then 5 else if nid == 5 then 6 else 7
-    (first, middle, last, last, budget, tail)
+    if isFb then
+      if nid == 4 then (9, 14, 20, 20, 1, 10)
+      else if nid == 5 || nid == 6 then (10, 14, 20, 20, 1, 10)
+      else (8, 14, 19, 19, 1, 10)
+    else
+      if nid == 2 then (10, 16, 23, 23, 10, 10)
+      else if nid == 3 then (10, 18, 25, 25, 10, 10)
+      else if nid == 4 then (10, 19, 25, 25, 10, 10)
+      else if nid == 5 then (9, 18, 25, 25, 10, 10)
+      else if nid == 6 then (9, 16, 22, 26, 10, 10)
+      else (8, 15, 22, 22, 10, 10)
   else (hintC1 nid n, hintC2 nid n, hintC3 nid n, hintC4 nid n, hintRankCap nid, hintFinalCapFor nid n)
 
 /-- Whether node `s`'s proposal is currently unvalidated (fallback shadow sender). -/
@@ -4282,29 +4249,16 @@ def Node.rounds (s : Node) : List ℕ :=
     List.range (s.actRound + 1)
   else []
 
-/-- Use the initial traffic of a single sharing to space deliveries
-of the following advertisement on a serialized uplink. The sharing is
-never reconstructed. Its packets and callbacks are charged as usual.
-The main protocol has a separate namespace from the TRO instances. -/
-def Node.openShare (nid : ℕ) (s : Node) : Bool :=
-  participants.length == 7 && fullStateSize == 3 && nid != 0 &&
-    s.fast.crhPhase == 1 && !s.fast.inSent
-
-/-- Keep the first two sends of each proposal apart on a serialized
-uplink. The primary sends its vote separately to give the other
-advertisements room. The local pacing work is bounded at every call. -/
+/-- Three priority senders use a callback to open successive slots.
+A locally unvalidated proposal adds no pacing work. Other senders can
+advertise on the next ordinary step. -/
 def Node.crhCalls (nid : ℕ) (s : Node) : List ByteString :=
   if participants.length == 7 && fullStateSize == 3 then
-    if s.fast.crhPhase == 1 && !s.fast.inSent then
-      let copies := 1 + 2 * min nid 4
-      List.replicate copies [1]
-    else if s.fast.crhPhase == 2 && s.fast.inSent then
-      if nid == 0 && s.isFbHint then []
-      else
-        let copies := if nid == 0 then 314 else if nid ≤ 3 then 192 - 4 * nid else 80
-        List.replicate copies [2]
-    else if nid == 0 && s.fast.vote.isSome && s.fast.voteTicks == 0 then
-      List.replicate 1000 [3]
+    if s.fast.crhPhase == 1 && !s.fast.inSent && (nid == 0 || nid == 1 || nid == 4) && (nid == 0 || !s.isFbHint) then [[1]]
+    else if !s.isFbHint && (s.fast.crhPhase == 4 || (s.fast.crhPhase == 2 && nid == 4)) && s.fast.inSent then
+      match s.advertisement with
+      | some v => List.replicate (if nid == 1 then 332 else 450) (2 :: ConsensusValSerial.encode v)
+      | none => []
     else []
   else []
 
@@ -4320,8 +4274,8 @@ def impl (f : ℕ) [Byzantine.ConsensusNodeAssump] [Byzantine.StandardConfig f] 
   localStep_valid _ _ := dist_prob_valid_single _
   send nid s :=
     ((s.activate.1.fastSend nid).1, s.activate.2.map encodeActivated ++ (s.activate.1.fastSend nid).2)
-  asksActivate nid s := (s, if s.openShare nid then [(nid, [])] else [])
-  asksDeal nid s := (s, if s.openShare nid then [[]] else [])
+  asksActivate _ s := (s, [])
+  asksDeal _ s := (s, [])
   asksReconstruct _ s := (s, [])
   asksCallEval _ s := (s, [])
   crhCallEval nid s := (s, s.crhCalls nid)
