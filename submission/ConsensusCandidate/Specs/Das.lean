@@ -3399,7 +3399,24 @@ def validatedMinimumAdvertised (c : List (ℕ × ConsensusVal)) (votes : List Co
     | some v => isValid (c.map Prod.snd) v
     | none => false
 
-/-- Wait for all but one input in a regular stream. An expedited peer or an
+/-- The pre-nominator alone may lead the vote at five advertisements
+on an ordered stream. Only use a previously announced value on the first pacing ramp,
+and keep the row option if a sender is already past its latest slot.
+The ordinary test for a smaller value is still required. -/
+def Fast.leadVote (nid : ℕ) (c : List (ℕ × ConsensusVal)) (votes : List ConsensusVal)
+    (regular : Option ℕ) (F : Fast) : Bool :=
+  if !isZeroPreNom nid || c.length != 5 then false
+  else
+    let vals := c.map Prod.snd
+    match F.preNomOut, minVal vals, regular with
+    | some u, some v, some t =>
+      let e := ConsensusValSerial.encode v
+      let remaining := votes.filter fun w => !isValid vals w
+      bytesEqual (ConsensusValSerial.encode u) e && decide (valHead16Of e < 12288) &&
+        !remaining.isEmpty && !(unseenSenders c).any (pastDeadline nid (latestRank remaining) t)
+    | _, _, _ => false
+
+/-- Normally wait for all but one input in a regular stream. An expedited peer or an
 inversion in the regular order permits an earlier attempt. After an expedited
 notice, use the ordered paced stream as the reference. Otherwise allow shortened
 broadcasts in the progress estimate. Only vote if every unseen sender is past
@@ -3412,7 +3429,8 @@ def Fast.earlyVote (nid : ℕ) (c : List (ℕ × ConsensusVal)) (votes : List Co
     let ps := F.inputPaces nid
     let regular := regularProgress ps
     let expedited := F.wt2Senders.any (fun j => j != nid) || F.dupInSenders.any (fun j => j != nid)
-    if decide (c.length + 1 < participants.length) && !expedited && regular.isSome then false
+    if decide (c.length + 1 < participants.length) && !expedited && regular.isSome &&
+        !F.leadVote nid c votes regular then false
     else
       let t := if expedited then regular.map (fun t => F.repeatProgress nid t)
         else groupProgress nid ps []
