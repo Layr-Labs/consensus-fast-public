@@ -6524,9 +6524,7 @@ theorem handleMsg_voteOwn_rec (src : ℕ) (s : Node) :
     unfold encodeVoteOwnFor
     cases hzv : isZeroVoteOwn src with
     | true =>
-      have hpn : isZeroPreNom src = false := by
-        simp only [isZeroVoteOwn, decide_eq_true_eq] at hzv
-        simp [isZeroPreNom, hzv]
+      have hpn : isZeroPreNom src = false := rfl
       simp [Node.handleMsg, decodeActivated, Fast.recv, hpn, hzv]
     | false =>
       have h1 : decodeActivated [126] = none := rfl
@@ -8940,8 +8938,7 @@ theorem _root_.Das.decodePreNomHint_encodeRowAckFor (nid : ℕ) :
 omit [ConsensusParticipant] [ConsensusCommittee] in
 theorem _root_.Das.isZeroVoteOwn_of_isZeroStubRow {nid : ℕ} (h : isZeroStubRow nid = true) :
     isZeroVoteOwn nid = false ∧ isZeroPreNom nid = false := by
-  simp only [isZeroStubRow, decide_eq_true_eq] at h
-  simp [isZeroVoteOwn, isZeroPreNom, h]
+  exact ⟨rfl, rfl⟩
 
 theorem _root_.Das.PreNomMsg.ne_253 {nid : ℕ} {p : ByteString} {F : Fast}
     (h : PreNomMsg nid p F) {sub : UInt8} {q : ByteString} (h23 : sub ≠ 23) :
@@ -8962,9 +8959,7 @@ theorem _root_.Das.PreNomMsg.not_isVoteOwn {nid : ℕ} {p : ByteString} {F : Fas
     · have hne : b ≠ 126 := fun heq => by rw [heq] at hge; simp at hge
       simp [isVoteOwn, encodeVoteOwn, hne]
     · simp [isVoteOwn, encodeVoteOwn]
-  · have hzv : isZeroVoteOwn nid = false := by
-      simp only [isZeroPreNom, decide_eq_true_eq] at hpn
-      simp [isZeroVoteOwn, hpn]
+  · have hzv : isZeroVoteOwn nid = false := rfl
     simp [encodeVotePreNom, isVoteOwn, encodeVoteOwn, hzv]
   · have hzv := (isZeroVoteOwn_of_isZeroStubRow hzs).1
     simp [isVoteOwn, encodeVoteOwn, hzv]
@@ -10328,12 +10323,8 @@ theorem das_preNomInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) 
           rw [hwv]
           exact step_preNomOut_mono hstep h1
     -- 4. voteSent
-    · have hzv : isZeroVoteOwn msg.1 = false := by
-        simp only [isZeroPreNom, decide_eq_true_eq] at h0
-        simp [isZeroVoteOwn, h0]
-      have hzs : isZeroStubRow msg.1 = false := by
-        simp only [isZeroPreNom, decide_eq_true_eq] at h0
-        simp [isZeroStubRow, h0]
+    · have hzv : isZeroVoteOwn msg.1 = false := rfl
+      have hzs : isZeroStubRow msg.1 = false := rfl
       rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨w, -, he⟩ | he |
           ⟨o, -, he⟩ | ⟨w, -, -, he⟩ | ⟨w, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩ |
           ⟨S, w, L, -, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩ |
