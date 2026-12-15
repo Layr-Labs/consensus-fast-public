@@ -75,8 +75,10 @@ theorem das_refine_mva_init [ConsensusAssump] : DasRefineMva f (Das.impl f).init
     simp [TroState.init, TroState.inst, TroInst.init]
   value r nid v _ := by
     change Node.init.Final r v → MvaState.init.value = some v
-    rintro (h | h | ⟨b, -, h⟩ | h | h)
+    rintro (h | ht | h | ⟨b, -, h⟩ | h | h)
     · simp [Node.init, Node.decision] at h
+    · have ha := ht.2.1
+      simp [Node.init] at ha
     · obtain ⟨n, hn, -⟩ := quorum_exists_honest honest_set_quorum
       exact absurd (h n ((honest_set_correct n).1 hn).1) (by simp [Node.init])
     · obtain ⟨n, hn, -⟩ := quorum_exists_honest h.1
@@ -446,6 +448,14 @@ theorem das_sure_mono {st st' : (Das.impl f).State} (hval : (Das.impl f).sem.Val
   induction hreach with
   | refl => exact h
   | tail hr hs ih =>
+    rcases ih with ht | ih
+    · obtain ⟨hp, ha, hv, hc, he⟩ := ht
+      refine .inl ⟨hp, signal_inMsgs_mono hs nid ha, step_voteMsgs_mono hs nid hv,
+        signal_claim_mono hs nid hc, ?_⟩
+      intro i hi hi0 hi1
+      obtain ⟨hm, hw⟩ := he i hi hi0 hi1
+      exact ⟨signal_marked_mono hs nid hm, step_voteMsgs_mono hs nid hw⟩
+    right
     have M := step_grp_mono hs nid fun b hb => by
       rw [((das_groupInv (valid_reach_valid hval hr)).row nid b hb).1]
       simp
@@ -487,8 +497,12 @@ theorem das_final_mono {st st' : (Das.impl f).State} (hval : (Das.impl f).sem.Va
 theorem das_final_proposed {st : (Das.impl f).State} (hval : (Das.impl f).sem.ValidState st)
     (r nid : ℕ) (v : ConsensusVal) (h : ((Das.impl f).node st nid).Final r v) :
     das_val_proposed f st v := by
-  rcases h with h | h | ⟨b, rfl, h⟩ | h
+  rcases h with h | ht | h | ⟨b, rfl, h⟩ | h
   · exact das_committed_proposed hval r nid v h
+  · haveI : StandardConfig 2 :=
+      (f_eq_two_of_len7 f ht.1) ▸ (inferInstance : StandardConfig f)
+    obtain ⟨j, _, _, hv⟩ := (das_symShortcut hval ht).origin
+    exact das_fast_proposed ((das_fastInv hval).vote j v hv).2.2
   · obtain ⟨n, hn, hh⟩ := quorum_exists_honest honest_set_quorum
     rw [honest_set_correct] at hn
     have h1 := (das_fastInv hval).voteRecv nid _ (h n hn.1) ((node_is_byz_false n).2 hh)
