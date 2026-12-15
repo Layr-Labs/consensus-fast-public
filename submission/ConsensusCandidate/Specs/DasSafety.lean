@@ -7740,7 +7740,17 @@ theorem votePackets_mem {nid : ℕ} {s : Node} {F : Fast} {original : List ByteS
       · exact .inl h
     · unfold restorePackets at h
       split at h
-      · exact .inr (.inl (Fast.mem_revote h))
+      · cases hv : F.vote with
+        | none => rw [hv] at h; simp at h
+        | some o =>
+          cases o with
+          | none => rw [hv] at h; simp at h
+          | some v =>
+            rw [hv] at h
+            simp only at h
+            split_ifs at h with hm
+            · exact .inr (.inr (.inr (.inl ⟨v, isVoteFor_iff.1 hm, hv, .inl (List.mem_singleton.1 h)⟩)))
+            · simp at h
       · simp at h
   · unfold terminalPackets at h
     split at h

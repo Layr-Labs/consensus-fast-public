@@ -4840,10 +4840,16 @@ def Node.firstPackets (nid : ℕ) (F : Fast) (original : List ByteString) (s : N
     | _ => original
   else original
 
-/-- Restore the explicit value three sends after omitting it. A full
+/-- Restore the explicit value two sends after omitting it, carrying the
+marked header so the wire codec keeps the compact 64-byte form. A full
 resend in recovery remains independent of this extra transmission. -/
 def Node.restorePackets (F : Fast) (s : Node) : List ByteString :=
-  if s.fast.endorsements.symbolic && s.fast.voteTicks == 2 then F.revote else []
+  if s.fast.endorsements.symbolic && s.fast.voteTicks == 2 then
+    match F.vote with
+    | some (some v) =>
+      if isVoteFor v F.endorsements.mark then [markedPacket (encodeVote (some v))] else []
+    | _ => []
+  else []
 
 /-- Transmit the terminal classification on the same transition that
 first makes the full recovery state available. -/
