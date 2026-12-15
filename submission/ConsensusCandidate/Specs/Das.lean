@@ -4098,7 +4098,10 @@ def hintSchedule (nid n : ℕ) (isFb : Bool) : ℕ × ℕ × ℕ × ℕ × ℕ �
     let middle := if nid ≤ 2 then 15 else if nid ≤ 4 then 16 else 17
     let last := if nid ≤ 2 then 22 else if nid ≤ 5 then 23 else 24
     let first := if isFb then 12 else if nid == 2 then 10 else if nid == 3 then 12 else 9
-    (first, middle, last, last, 10, 7)
+    -- An alternative advertisement can share its uplink with a longer
+    -- stream. Leave room for votes behind the last hint in this case.
+    let finalCap := if isFb then 5 else 7
+    (first, middle, last, last, 10, finalCap)
   else (hintC1 nid n, hintC2 nid n, hintC3 nid n, hintC4 nid n, hintRankCap nid, hintFinalCapFor nid n)
 
 /-- Whether node `s`'s proposal is currently unvalidated (fallback shadow sender). -/
