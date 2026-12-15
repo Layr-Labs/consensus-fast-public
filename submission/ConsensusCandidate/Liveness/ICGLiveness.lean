@@ -844,8 +844,8 @@ omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusNodeAssump] [Consen
 
 omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusNodeAssump] [ConsensusCommittee]
   [AsksConfig] in
-@[simp] theorem decI_protoFrame_slimFrame (i : IcgId) (q : ByteString) :
-    decI i (protoFrame (slimFrame q)) = none := by
+@[simp] theorem decI_protoFrame_protoFrame (i : IcgId) (q : ByteString) :
+    decI i (protoFrame (protoFrame q)) = none := by
   simp [decI]
 
 omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusNodeAssump] [ConsensusCommittee]
@@ -900,7 +900,7 @@ theorem inode_doDeliver (nid : ℕ) (msg : Message) (st : J.icgM.State) (n : ℕ
         rcases hi : instPayload q with _ | ⟨j, q'⟩
         · have : decI i msg.2 = none := by simp [decI, hp, hi]
           rw [this]
-          rcases slimPayload q <;> rfl
+          rcases protoPayload q <;> rfl
         · have : decI i msg.2 = if j = i then Msg.decode q' else none := by simp [decI, hp, hi]
           rw [this]
           simp only
@@ -930,7 +930,7 @@ theorem activated_doDeliver (nid : ℕ) (msg : Message) (st : J.icgM.State) (n :
       · rfl
       · simp only [icgHandleMsg]
         rcases instPayload q with _ | ⟨j, q'⟩
-        · rcases slimPayload q <;> rfl
+        · rcases protoPayload q <;> rfl
         · rfl
     · rfl
   · rfl
@@ -993,7 +993,7 @@ theorem doSend_spec (nid : ℕ) (st : J.icgM.State) :
       (J.icgM.node (J.icgM.doSend nid st) nid).1.2 =
         (impl.sendAll nid (impl.voteAll nid reqs ((J.icgM.node st nid).1.2.activateAll acts))).1 ∧
       (J.icgM.doSend nid st).sent =
-        ((ps.map slimFrame ++ (impl.sendAll nid (impl.voteAll nid reqs
+        ((ps.map protoFrame ++ (impl.sendAll nid (impl.voteAll nid reqs
           ((J.icgM.node st nid).1.2.activateAll acts))).2).map protoFrame ++
           rb.map rbcFrame).map (nid, ·) ++ st.sent := by
   have hf : ∀ (l : List (RbcId × ByteString)) (y : (J.withIcg impl).NodeState),

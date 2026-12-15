@@ -476,104 +476,6 @@ def instPayload : ByteString → Option (ℕ × ByteString)
     · have hb : b ≠ 254 := fun h0 => h (.inl h0)
       simp [instPayload, hb]
 
-/-- A hint slot and the sixteen bytes that finish its prefix. -/
-def slimHintKey : ByteString → Bool
-  | [] => false
-  | b :: q => decide (b.toNat < 240) && decide (80 ≤ b.toNat) && decide (q.length = 16)
-
-/-- Trade the short key for its tagged field in both directions. Ordinary
-messages occupying the short shape acquire the tag and still round trip.
-Only the protocol payload passing through the ICG layer uses this swap. -/
-def slimHintSwap (p : ByteString) : ByteString :=
-  if slimHintKey p = true then 253 :: 19 :: p
-  else if p.take 2 = [253, 19] ∧ slimHintKey (p.drop 2) = true then p.drop 2
-  else p
-
-theorem slimHintSwap_short {p : ByteString} (h : slimHintKey p = true) :
-    slimHintSwap p = 253 :: 19 :: p := by
-  rw [slimHintSwap, if_pos h]
-
-theorem slimHintSwap_tagged {p : ByteString} (h : slimHintKey p = true) :
-    slimHintSwap (253 :: 19 :: p) = p := by
-  have hk : slimHintKey (253 :: 19 :: p) = false := rfl
-  have hn : ¬ slimHintKey (253 :: 19 :: p) = true := by simp [hk]
-  have ht : (253 :: 19 :: p).take 2 = [253, 19] ∧
-      slimHintKey ((253 :: 19 :: p).drop 2) = true := ⟨rfl, h⟩
-  rw [slimHintSwap, if_neg hn, if_pos ht] <;> rfl
-
-theorem slimHintSwap_twice (p : ByteString) : slimHintSwap (slimHintSwap p) = p := by
-  by_cases hk : slimHintKey p = true
-  · rw [slimHintSwap_short hk, slimHintSwap_tagged hk]
-  by_cases ht : p.take 2 = [253, 19] ∧ slimHintKey (p.drop 2) = true
-  · have hw : slimHintSwap p = p.drop 2 := by rw [slimHintSwap, if_neg hk, if_pos ht]
-    rw [hw, slimHintSwap_short ht.2]
-    have hp := List.take_append_drop 2 p
-    rw [ht.1] at hp
-    exact hp
-  · have hw : slimHintSwap p = p := by rw [slimHintSwap, if_neg hk, if_neg ht]
-    rw [hw, hw]
-
-/-- An ordinary 64-byte frame in one of the ranges we can exchange
-for a high-rank positive vote. Exclude the single-value hint opcodes.
-A short single-value row in this range will receive the extra tag. -/
-def slimVoteKey (p : ByteString) : Bool :=
-  (match p with
-   | [] => false
-   | b :: _ =>
-     decide (b.toNat = 125 ∨ (127 ≤ b.toNat ∧ b.toNat < 232) ∨
-       (247 ≤ b.toNat ∧ b.toNat < 253))) && decide (p.length = 64)
-
-/-- Exchange these shapes in both directions, including arbitrary
-payloads that do not encode positive votes. -/
-def slimVoteSwap (p : ByteString) : ByteString :=
-  if slimVoteKey p = true then 125 :: p
-  else if p.take 1 = [125] ∧ slimVoteKey (p.drop 1) = true then p.drop 1
-  else p
-
-theorem slimVoteSwap_short {p : ByteString} (h : slimVoteKey p = true) :
-    slimVoteSwap p = 125 :: p := by
-  rw [slimVoteSwap, if_pos h]
-
-theorem slimVoteSwap_tagged {p : ByteString} (h : slimVoteKey p = true) :
-    slimVoteSwap (125 :: p) = p := by
-  have hp : p.length = 64 := by
-    simp only [slimVoteKey, Bool.and_eq_true, decide_eq_true_eq] at h
-    exact h.2
-  have hn : ¬ slimVoteKey (125 :: p) = true := by simp [slimVoteKey, hp]
-  have ht : (125 :: p).take 1 = [125] ∧ slimVoteKey ((125 :: p).drop 1) = true :=
-    ⟨rfl, h⟩
-  rw [slimVoteSwap, if_neg hn, if_pos ht] <;> rfl
-
-theorem slimVoteSwap_twice (p : ByteString) : slimVoteSwap (slimVoteSwap p) = p := by
-  by_cases hk : slimVoteKey p = true
-  · rw [slimVoteSwap_short hk, slimVoteSwap_tagged hk]
-  by_cases ht : p.take 1 = [125] ∧ slimVoteKey (p.drop 1) = true
-  · have hw : slimVoteSwap p = p.drop 1 := by rw [slimVoteSwap, if_neg hk, if_pos ht]
-    rw [hw, slimVoteSwap_short ht.2]
-    have hp := List.take_append_drop 1 p
-    rw [ht.1] at hp
-    exact hp
-  · have hw : slimVoteSwap p = p := by rw [slimVoteSwap, if_neg hk, if_neg ht]
-    rw [hw, hw]
-
-def slimFrame (q : ByteString) : ByteString :=
-  protoFrame (slimVoteSwap (slimHintSwap q))
-
-def slimPayload (p : ByteString) : Option ByteString :=
-  (protoPayload p).map fun q => slimHintSwap (slimVoteSwap q)
-
-@[simp] theorem slimPayload_slimFrame (q : ByteString) :
-    slimPayload (slimFrame q) = some q := by
-  simp [slimPayload, slimFrame, slimVoteSwap_twice, slimHintSwap_twice]
-
-@[simp] theorem slimPayload_instFrame (i : ℕ) (q : ByteString) :
-    slimPayload (instFrame i q) = none := by
-  simp [slimPayload]
-
-@[simp] theorem instPayload_slimFrame (q : ByteString) :
-    instPayload (slimFrame q) = none := by
-  exact instPayload_protoFrame _
-
 /-- The local states of a node in the instances of a functionality implemented by the node (ICG
 instances in `withIcg`, TRO instances in `MvaImplWithRbcTro.withTro`), together with the instances
 it has activated. -/
@@ -659,7 +561,7 @@ def collectOutputs (nid : ℕ) (s : J.IcgNodeState I) : J.IcgNodeState I :=
 the header does not parse), others are passed to `J`. -/
 def icgHandleMsg (nid : ℕ) (msg : Message) (s : J.IcgNodeState I) :
     J.IcgNodeState I :=
-  match instPayload msg.2, slimPayload msg.2 with
+  match instPayload msg.2, protoPayload msg.2 with
   | some (i, q), _ => (s.1, s.2.setInst i (I.handleMsg nid (msg.1, q) (I.instOf nid s.2 i)))
   | none, some q => (J.handleMsg nid (msg.1, q) s.1, s.2)
   | none, none => s
@@ -683,7 +585,7 @@ def icgSend [ConsensusParticipant] (nid : ℕ) (s : J.IcgNodeState I) :
   let w := I.voteAll nid r2.2 (s.2.activateAll r1.2)
   let r3 := I.sendAll nid w
   let r4 := J.send nid r2.1
-  ((r4.1, r3.1), r4.2.map slimFrame ++ r3.2)
+  ((r4.1, r3.1), r4.2.map protoFrame ++ r3.2)
 
 /-- The implementation of MVA with reliable broadcast obtained by implementing the ICG functionality
 with `I`. -/
@@ -806,10 +708,6 @@ theorem protoPayload_eq_none_of_instPayload {p : ByteString} {i : ℕ} {q : Byte
     split_ifs at h with hb
     simp [protoPayload, hb]
 
-theorem slimPayload_eq_none_of_instPayload {p : ByteString} {i : ℕ} {q : ByteString}
-    (h : instPayload p = some (i, q)) : slimPayload p = none := by
-  simp [slimPayload, protoPayload_eq_none_of_instPayload h]
-
 theorem instPayload_eq_none_of_protoPayload {p q : ByteString} (h : protoPayload p = some q) :
     instPayload p = none := by
   match p with
@@ -900,7 +798,7 @@ structure IcgSim {I : IcgImpl} (RI : IcgRefinement I) (st : (J.withIcg I).State)
   asks : st.1.asks = stJ.1.1.asks
   crh : st.1.crh = stJ.1.1.crh
   rbc : st.2 = stJ.1.2
-  proto : ∀ s p q, (s, p) ∈ st.1.sent → slimPayload p = some q → (s, q) ∈ stJ.1.1.sent
+  proto : ∀ s p q, (s, p) ∈ st.1.sent → protoPayload p = some q → (s, q) ∈ stJ.1.1.sent
   act : ∀ n i, i ∈ ((J.withIcg I).node st n).2.activated ↔ (n, i) ∈ stJ.2.activations
   valid : ∀ i, I.sem.ValidState (σ i)
   refine : ∀ i, RI.refine (σ i) (stJ.2.inst i)
@@ -959,7 +857,7 @@ theorem IcgSim.istep {st : (J.withIcg I).State} {stJ : J.State} {σ : IcgId → 
       I.instOf n ((J.withIcg I).node X n).2 j = I.instOf n ((J.withIcg I).node st n).2 j)
     (hσn : ∀ n, I.node σi n = I.instOf n ((J.withIcg I).node X n).2 i)
     (hasks : X.1.asks = st.1.asks) (hcrh : X.1.crh = st.1.crh) (hrbc : X.2 = st.2)
-    (hproto : ∀ s p q, (s, p) ∈ X.1.sent → slimPayload p = some q → (s, q) ∈ stJ.1.1.sent)
+    (hproto : ∀ s p q, (s, p) ∈ X.1.sent → protoPayload p = some q → (s, q) ∈ stJ.1.1.sent)
     (hisent : ∀ j s p q, (s, p) ∈ X.1.sent → instPayload p = some (j, q) →
       (s, q) ∈ (Function.update σ i σi j).sent)
     (hJ1 : stJ'.1 = stJ.1) (hJact : stJ'.2.activations = stJ.2.activations)
@@ -1111,7 +1009,7 @@ theorem sim_sendAll {st : (J.withIcg I).State} {nid : ℕ} (hp : nid ∈ partici
         rcases hp with hp | ⟨q', -, he⟩ | hp
         · exact h.proto s p q (List.mem_append_left _ (List.mem_map.2 hp)) hq
         · cases he
-          rw [slimPayload_instFrame] at hq
+          rw [protoPayload_instFrame] at hq
           cases hq
         · exact h.proto s p q (List.mem_append_right _ hp) hq
       · change (s, p) ∈ (pw.2 ++ r.2.map (instFrame i)).map (nid, ·) ++ sent0 at hp
@@ -1516,7 +1414,7 @@ theorem sim_local {st : (J.withIcg I).State} {stJ : J.State} {σ : IcgId → I.S
           · rw [Function.update_of_ne hj]
             exact h.isent j s p q hp hq
       | none =>
-        cases hq : slimPayload msg.2 with
+        cases hq : protoPayload msg.2 with
         | some q =>
           refine sim_det_base h (X0 := (J.withIcg I).base.doDeliver nid msg st.1)
             (.deliver (msg := (msg.1, q)) h1 h2 (h.proto _ _ _ hmsg hq))
@@ -1550,7 +1448,7 @@ theorem sim_local {st : (J.withIcg I).State} {stJ : J.State} {σ : IcgId → I.S
           (fun j s p q' hp hq' => ?_) hJ1 hJact hJinst hr hvσ⟩, rfl⟩ .nil⟩
         · rcases List.mem_cons.1 hp with he | hp
           · cases he
-            rw [slimPayload_eq_none_of_instPayload hi] at hq'
+            rw [protoPayload_eq_none_of_instPayload hi] at hq'
             cases hq'
           · exact h.proto s p q' hp hq'
         · rcases List.mem_cons.1 hp with he | hp
@@ -1566,7 +1464,7 @@ theorem sim_local {st : (J.withIcg I).State} {stJ : J.State} {σ : IcgId → I.S
             · rw [Function.update_of_ne hj]
               exact h.isent j s p q' hp hq'
       | none =>
-        cases hq : slimPayload payload with
+        cases hq : protoPayload payload with
         | some q =>
           refine ⟨_, reach_step (LocalProbStep.base (MvaImplWithRBC.LocalProbStep.base
             (MvaImpl.LocalProbStep.byzSend (payload := q) h1 h2))), ?_⟩
@@ -1773,7 +1671,7 @@ theorem sim_local {st : (J.withIcg I).State} {stJ : J.State} {σ : IcgId → I.S
         · rfl
         · rw [hS3n n hn]
           exact h.node n
-      · change (s', p) ∈ (r4.2.map slimFrame ++ r3.2).map (nid, ·) ++ st.1.sent at hp
+      · change (s', p) ∈ (r4.2.map protoFrame ++ r3.2).map (nid, ·) ++ st.1.sent at hp
         change (s', q) ∈ (J.base.doSend nid stJ3.1.1).sent
         rw [hsent4]
         rw [List.map_append, List.append_assoc, List.mem_append, List.map_map] at hp
@@ -1781,7 +1679,7 @@ theorem sim_local {st : (J.withIcg I).State} {stJ : J.State} {σ : IcgId → I.S
         · obtain ⟨q', hq', he⟩ := List.mem_map.1 hp
           simp only [Function.comp_apply, Prod.mk.injEq] at he
           obtain ⟨rfl, rfl⟩ := he
-          rw [slimPayload_slimFrame] at hq
+          rw [protoPayload_protoFrame] at hq
           cases hq
           exact List.mem_append_left _ (List.mem_map.2 ⟨_, hq', rfl⟩)
         · exact List.mem_append_right _ (hS3.proto s' p q hp hq)
@@ -1793,13 +1691,13 @@ theorem sim_local {st : (J.withIcg I).State} {stJ : J.State} {σ : IcgId → I.S
         rw [node_vst] at this
         rw [hK4]
         split_ifs at this ⊢ <;> exact this
-      · change (s', p) ∈ (r4.2.map slimFrame ++ r3.2).map (nid, ·) ++ st.1.sent at hp
+      · change (s', p) ∈ (r4.2.map protoFrame ++ r3.2).map (nid, ·) ++ st.1.sent at hp
         rw [List.map_append, List.append_assoc, List.mem_append, List.map_map] at hp
         rcases hp with hp | hp
         · obtain ⟨q', -, he⟩ := List.mem_map.1 hp
           simp only [Function.comp_apply, Prod.mk.injEq] at he
           obtain ⟨rfl, rfl⟩ := he
-          rw [instPayload_slimFrame] at hq
+          rw [instPayload_protoFrame] at hq
           cases hq
         · exact hS3.isent j s' p q hp hq
   | @rbcActivate nid _ h1 h2 =>

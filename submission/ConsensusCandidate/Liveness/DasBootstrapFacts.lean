@@ -38,7 +38,7 @@ theorem Node.mem_rounds {s : Node} {r : ℕ} : r ∈ s.rounds ↔ s.fast.Gate �
 variable [ConsensusValSerial]
 
 /-- The payloads that report the vote of `src`: a vote, a row, an own-input-omitted row, a
-hint-backed row, or a canonical empty row from an `isZeroStubRow` participant. -/
+hint-backed row, or an EKR 0-byte stub row from a `isZeroStubRow` participant. -/
 def VotePayload (src : ℕ) (p : ByteString) : Prop :=
   (∃ o, p = encodeVote o) ∨ (∃ b : Row, b.1.length ≤ participants.length ∧ p = encodeCast b) ∨
     (∃ (S : List ℕ) (v : ConsensusVal) (L : List ConsensusVal),
@@ -48,13 +48,13 @@ def VotePayload (src : ℕ) (p : ByteString) : Prop :=
       p = encodeHintRow src S c isFinal body) ∨
     (isZeroStubRow src = true ∧ 5 ≤ participants.length ∧ p = [])
 
-/-- A row is reported by a payload: the given one, a canonical empty row, or a reference to the
+/-- A row is reported by a payload: the given one, a canonical 0-byte stub row, or a reference to the
 early candidate values. -/
-theorem Fast.castRow_votePayload (nid : ℕ) (votes : List ConsensusVal) (r : Row) (dflt : ByteString) (F : Fast)
+theorem Fast.castRow_votePayload (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast)
     (hlen : r.1.length ≤ participants.length) (hd : VotePayload nid dflt) :
-    ∃ p ∈ (F.castRow nid votes r dflt).2, VotePayload nid p := by
-  rcases (Fast.castRow_spec nid votes r dflt F).2 with
-    ⟨-, hm⟩ | ⟨-, hzs, h5, -, -, hm⟩ | ⟨L, -, -, -, hmk, -, -, -, hm⟩ | ⟨P, -, -, -, -, hmk, -, -, hm⟩
+    ∃ p ∈ (F.castRow nid r dflt).2, VotePayload nid p := by
+  rcases (Fast.castRow_spec nid r dflt F).2 with
+    ⟨-, hm⟩ | ⟨-, hzs, h5, -, -, hm⟩ | ⟨L, -, -, -, hmk, -, -, hm⟩ | ⟨P, -, -, -, -, hmk, -, -, hm⟩
   · exact ⟨dflt, by rw [hm]; exact List.mem_singleton_self _, hd⟩
   · exact ⟨[], by rw [hm]; exact List.mem_singleton_self _,
       .inr (.inr (.inr (.inr ⟨hzs, h5, rfl⟩)))⟩
@@ -103,8 +103,8 @@ theorem Fast.castVote_report {F : Fast} {nid : ℕ} {proposal : Option Consensus
       | some v =>
         dsimp only at hnew ⊢
         split_ifs at hnew ⊢
-        · exact .inl (Fast.castRow_votePayload _ _ _ _ _ hSlen (.inr (.inr (.inl ⟨_, v, _, hSlen, rfl⟩))))
-        · exact .inl (Fast.castRow_votePayload _ _ _ _ _ hSlen (.inr (.inl ⟨_, hSlen, rfl⟩)))
+        · exact .inl (Fast.castRow_votePayload _ _ _ _ hSlen (.inr (.inr (.inl ⟨_, v, _, hSlen, rfl⟩))))
+        · exact .inl (Fast.castRow_votePayload _ _ _ _ hSlen (.inr (.inl ⟨_, hSlen, rfl⟩)))
 
 namespace Node
 
@@ -130,16 +130,7 @@ theorem handleMsg_votePayload (s : Node) (src : ℕ) {p : ByteString} (hp : Vote
   · exact (handleMsg_vote_rec src s).2.1 b hb
   · exact (handleMsg_vote_rec src s).2.2 S v L hS
   · exact handleMsg_hintRow_rec src s S c isFinal body hmk hS
-  · have hzv : isZeroVoteOwn src = false := rfl
-    have hpn : isZeroPreNom src = false := rfl
-    simp only [Node.handleMsg, decodeActivated, Fast.recv, hpn, hzv, hzs, h5,
-      decide_true, Bool.false_eq_true, ite_false, ite_true]
-    change ∃ o, (src, o) ∈ (s.fast.recvVote src none).voteMsgs
-    unfold Fast.recvVote
-    split_ifs with h
-    · obtain ⟨⟨j, o⟩, hm, hj⟩ := List.mem_map.1 ((inNats_iff _ _).1 h)
-      dsimp only at hj; subst j; exact ⟨o, hm⟩
-    · exact ⟨none, List.mem_append_right _ (List.mem_singleton_self _)⟩
+  · cases hzs
 
 /-- The CRH pacing phase after a fast send is that set by `Fast.sendInput`. -/
 theorem fastSend_crhPhase (nid : ℕ) (s : Node) :
@@ -170,11 +161,7 @@ theorem fastSend_inStarted_mono {nid : ℕ} {s : Node}
         by_cases h73 : (participants.length == 7 && fullStateSize == 3) = true
         · simp only [h73, ite_true]
           cases s.proposal with
-          | none =>
-            right
-            dsimp only
-            rw [hfix]
-            split_ifs <;> omega
+          | none => exact .inr (by rw [hfix]; exact hcp)
           | some p =>
             dsimp only
             split_ifs
