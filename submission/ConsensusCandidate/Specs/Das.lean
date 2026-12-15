@@ -4538,11 +4538,21 @@ def Node.crhCalls (nid : ℕ) (s : Node) : List ByteString :=
       List.replicate 1080 [3]
     else if nid == 1 && s.fast.voteTicks == 0 then
       -- Leave an interval before a positive report competes with the
-      -- second compact reporter for space on the incoming link.
+      -- second compact reporter or delayed primary voters on the incoming link.
       match s.fast.vote with
       | some (some _) =>
-        if s.fast.remoteOrder nid (s.fast.validInputs s.validVotes) == [5, 0]
-          then List.replicate 30 [3] else []
+        match s.fast.remoteOrder nid (s.fast.validInputs s.validVotes) with
+        | x :: 0 :: _ => if x != 0 then List.replicate 100 [3] else []
+        | _ => []
+      | _ => []
+    else if nid == 2 && s.fast.voteTicks == 0 then
+      -- Space a reserve positive report triggered ahead of the primary so it
+      -- arrives behind simultaneous compact reports from higher-index peers.
+      match s.fast.vote with
+      | some (some _) =>
+        match s.fast.remoteOrder nid (s.fast.validInputs s.validVotes) with
+        | 1 :: 0 :: _ => List.replicate 30 [3]
+        | _ => []
       | _ => []
     else []
   else []
