@@ -888,7 +888,7 @@ theorem handleMsg_voteMsgs {msg : Message} {s : Node} {e : ℕ × Option Consens
         e.1 ∈ s.fast.voteOwnMsgs ∧ e.2 = some v) ∨
         (∃ b, msg.1 = e.1 ∧ decodeHintRow participants.length msg.1 msg.2 = some b ∧ e.2 = none) ∨
         (∃ k h w, msg.1 = e.1 ∧ decodeHintVote msg.2 = some k ∧ h ∈ s.fast.hintMsgs ∧ h.1 = e.1 ∧
-          h.2[k]? = some w ∧ e.2 = some w) ∨
+          hintVoteAt h.2 k = some w ∧ e.2 = some w) ∨
         (∃ w, msg = (e.1, []) ∧ isZeroPreNom e.1 = true ∧ (e.1, w) ∈ s.fast.preNomMsgs ∧ e.2 = some w) ∨
         (msg = (e.1, []) ∧ isZeroStubRow e.1 = true ∧ e.2 = none) := by
   obtain ⟨src, p⟩ := msg
@@ -1749,7 +1749,7 @@ theorem _root_.Das.Fast.castVote_fields (nid : ℕ) (proposal : Option Consensus
       · rfl
     · split
       · split
-        · split_ifs <;> exact Fast.castRow_fields _ _ _ _
+        · split_ifs <;> exact Fast.castRow_fields _ _ _ _ _
         · rfl
       · rfl
 
@@ -1785,7 +1785,7 @@ variable [ConsensusValSerial] in
 not of all participants. Its full-list values are valid votes, and its body matches the sender's role
 in `rowFull` / `rowKeep`. -/
 theorem _root_.Das.Fast.castVote_row {nid : ℕ} {proposal : Option ConsensusVal}
-    {votes : List ConsensusVal} {tro : Bool} {F : Fast} {b : Row} (hH : F.hintOut ⊆ votes)
+    {votes : List ConsensusVal} {tro : Bool} {F : Fast} {b : Row} (hH : hint48Sender nid ≠ true → F.hintOut ⊆ votes)
     (h : (F.castVote nid proposal votes tro).1.grp.row = some b) :
     F.grp.row = some b ∨ ((F.castVote nid proposal votes tro).1.vote = some none ∧ F.vote = none ∧
       b.1.length ≤ participants.length ∧ b.1 ⊆ participants ∧
@@ -1831,7 +1831,7 @@ theorem _root_.Das.Fast.castVote_row {nid : ℕ} {proposal : Option ConsensusVal
                 subst hw
                 exact (Fast.mem_validInputs he).2.2
               · exact List.filter_subset_self _ (mem_sortByHead16 hx)) h
-            refine .inr ⟨Fast.castRow_vote _ _ _ _, h0, hrow.1 ▸ hSlen, hrow.1 ▸ hSsub, hrow.2.1,
+            refine .inr ⟨Fast.castRow_vote _ _ _ _ _, h0, hrow.1 ▸ hSlen, hrow.1 ▸ hSsub, hrow.2.1,
               fun _ => hrow.2.2.1 ⟨_, rfl⟩,
               fun _ hn => absurd (by rw [hrow.1]; exact hrf) hn, hrfq⟩
           · have hrow := Fast.castRow_row hH (fun L hL => by
@@ -1843,7 +1843,7 @@ theorem _root_.Das.Fast.castVote_row {nid : ℕ} {proposal : Option ConsensusVal
                 exact List.filter_subset_self _ (mem_sortByHead16 hx)
               · cases hL
                 exact List.nil_subset _) h
-            refine .inr ⟨Fast.castRow_vote _ _ _ _, h0, hrow.1 ▸ hSlen, hrow.1 ▸ hSsub, hrow.2.1, ?_, ?_, hrfq⟩
+            refine .inr ⟨Fast.castRow_vote _ _ _ _ _, h0, hrow.1 ▸ hSlen, hrow.1 ▸ hSsub, hrow.2.1, ?_, ?_, hrfq⟩
             · intro hrf
               rw [hrow.1] at hrf
               refine hrow.2.2.1 ?_
@@ -1937,12 +1937,12 @@ theorem _root_.Das.Fast.mem_castVote {nid : ℕ} {proposal : Option ConsensusVal
         (F.castVote nid proposal votes tro).1.vote = some none ∧
         p = encodeHintRow nid S F.hintOut.length isFinal body) ∨
       (∃ v k, (F.castVote nid proposal votes tro).1.vote = some (some v) ∧ F.voteTicks = 0 ∧
-        F.hintOut[k]? = some v ∧ p = encodeHintVote k) ∨
+        hintVoteAt F.hintOut (transmittedKey k) = some v ∧ p = encodeHintVote k) ∨
       (∃ v, isZeroPreNom nid = true ∧ F.preNomOut = some v ∧ (F.castVote nid proposal votes tro).1.vote = some (some v) ∧
         p = encodeVotePreNom) ∨
       ∃ b, (F.castVote nid proposal votes tro).1.grp.row = some b ∧
         (F.castVote nid proposal votes tro).1.vote = some none ∧
-        (isZeroStubRow nid = true ∧ 5 ≤ participants.length ∧ b = (zeroStubQuorum, RowBody.full [])) ∧
+        (isZeroStubRow nid = true ∧ 5 ≤ participants.length ∧ b = zeroRow nid) ∧
         p = [] := by
   unfold Fast.castVote at h ⊢
   split at h
@@ -1980,13 +1980,13 @@ theorem _root_.Das.Fast.mem_castVote {nid : ℕ} {proposal : Option ConsensusVal
               simp only [hp, Bool.and_eq_true, bytesEqual_eq, decide_eq_true_eq, encode_inj_iff] at hown
               rcases hown with ⟨-, -, rfl⟩
               rcases Fast.mem_castRow h with ⟨hr, rfl⟩ | ⟨hr, hzs, h5, hr0, rfl⟩ | ⟨body, isFinal, hmk, -, hfin, hr, rfl⟩
-              · exact .inr (.inr (.inr (.inl ⟨_, pv, _, rfl, hr, Fast.castRow_vote _ _ _ _, rfl⟩)))
-              · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨_, hr, Fast.castRow_vote _ _ _ _, ⟨hzs, h5, hr0⟩, rfl⟩))))))
-              · exact .inr (.inr (.inr (.inr (.inl ⟨_, isFinal, body, hr, hfin, hmk, Fast.castRow_vote _ _ _ _, rfl⟩))))
+              · exact .inr (.inr (.inr (.inl ⟨_, pv, _, rfl, hr, Fast.castRow_vote _ _ _ _ _, rfl⟩)))
+              · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨_, hr, Fast.castRow_vote _ _ _ _ _, ⟨hzs, h5, hr0⟩, rfl⟩))))))
+              · exact .inr (.inr (.inr (.inr (.inl ⟨_, isFinal, body, hr, hfin, hmk, Fast.castRow_vote _ _ _ _ _, rfl⟩))))
           · rcases Fast.mem_castRow h with ⟨hr, rfl⟩ | ⟨hr, hzs, h5, hr0, rfl⟩ | ⟨body, isFinal, hmk, -, hfin, hr, rfl⟩
-            · exact .inr (.inr (.inl ⟨_, hr, Fast.castRow_vote _ _ _ _, rfl⟩))
-            · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨_, hr, Fast.castRow_vote _ _ _ _, ⟨hzs, h5, hr0⟩, rfl⟩))))))
-            · exact .inr (.inr (.inr (.inr (.inl ⟨_, isFinal, body, hr, hfin, hmk, Fast.castRow_vote _ _ _ _, rfl⟩))))
+            · exact .inr (.inr (.inl ⟨_, hr, Fast.castRow_vote _ _ _ _ _, rfl⟩))
+            · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr ⟨_, hr, Fast.castRow_vote _ _ _ _ _, ⟨hzs, h5, hr0⟩, rfl⟩))))))
+            · exact .inr (.inr (.inr (.inr (.inl ⟨_, isFinal, body, hr, hfin, hmk, Fast.castRow_vote _ _ _ _ _, rfl⟩))))
         · exact .inl ⟨_, rfl, List.mem_singleton.1 h⟩
       · simp at h
 
@@ -2018,12 +2018,12 @@ theorem _root_.Das.Fast.castVote_new {nid : ℕ} {proposal : Option ConsensusVal
             | some pv =>
               simp only [hp, Bool.and_eq_true, bytesEqual_eq, decide_eq_true_eq, encode_inj_iff] at hown
               rcases hown with ⟨hsent, -, rfl⟩
-              rcases Fast.castRow_new h with ⟨rfl, hm⟩ | ⟨rfl, hrs, -, -⟩ | ⟨L, hrs, -, -, -, -⟩ | ⟨P, hrs, hP, -, -, -⟩
+              rcases Fast.castRow_new h with ⟨rfl, hm⟩ | ⟨rfl, hrs, -, -⟩ | ⟨L, hrs, -, -, -, -, -⟩ | ⟨P, hrs, hP, -, -, -⟩
               · exact .inr (.inr (.inl ⟨pv, _, rfl, hsent, rfl, by rw [hm]; exact List.mem_singleton_self _⟩))
               · exact .inr (.inr (.inr hrs))
               · exact .inr (.inr (.inr hrs))
               · cases hP
-          · rcases Fast.castRow_new h with ⟨rfl, hm⟩ | ⟨rfl, hrs, -, -⟩ | ⟨L, hrs, -, -, -, -⟩ | ⟨P, hrs, -, -, -, -⟩
+          · rcases Fast.castRow_new h with ⟨rfl, hm⟩ | ⟨rfl, hrs, -, -⟩ | ⟨L, hrs, -, -, -, -, -⟩ | ⟨P, hrs, -, -, -, -⟩
             · exact .inr (.inl (by rw [hm]; exact List.mem_singleton_self _))
             · exact .inr (.inr (.inr hrs))
             · exact .inr (.inr (.inr hrs))
@@ -2041,7 +2041,7 @@ theorem _root_.Das.Fast.castVote_vote_new {nid : ℕ} {proposal : Option Consens
         encodeVoteOwnFor nid ∈ (F.castVote nid proposal votes tro).2) ∨
       (o = none ∧ ∃ b, (F.castVote nid proposal votes tro).1.grp.row = some b ∧
         (encodeCast b ∈ (F.castVote nid proposal votes tro).2 ∨
-          (isZeroStubRow nid = true ∧ 5 ≤ participants.length ∧ b = (zeroStubQuorum, .full []) ∧
+          (isZeroStubRow nid = true ∧ 5 ≤ participants.length ∧ b = zeroRow nid ∧
             [] ∈ (F.castVote nid proposal votes tro).2) ∨
           (∃ v L, proposal = some v ∧ b = (b.1, .full (v :: L)) ∧
             encodeCastOwn b.1 v L ∈ (F.castVote nid proposal votes tro).2) ∨
@@ -2088,10 +2088,10 @@ theorem _root_.Das.Fast.castVote_vote_new {nid : ℕ} {proposal : Option Consens
             | some pv =>
               simp only [hp, Bool.and_eq_true, bytesEqual_eq, decide_eq_true_eq, encode_inj_iff] at hown
               rcases hown with ⟨-, -, rfl⟩
-              exact .inr (.inr (.inr (.inl ⟨rfl, Fast.castRow_sent_own _ _ _ _ _ _ rfl⟩)))
+              exact .inr (.inr (.inr (.inl ⟨rfl, Fast.castRow_sent_own _ _ _ _ _ _ _ rfl⟩)))
           · rw [Fast.castRow_vote] at h
             cases h
-            exact .inr (.inr (.inr (.inl ⟨rfl, Fast.castRow_sent_plain _ _ _ _⟩)))
+            exact .inr (.inr (.inr (.inl ⟨rfl, Fast.castRow_sent_plain _ _ _ _ _⟩)))
         · cases h
           exact .inr (.inl (List.mem_singleton_self _))
       · exact .inl h
@@ -5099,8 +5099,8 @@ theorem _root_.Das.minHintNode_mem {n : ℕ} {tieHi : Bool} {l : List ℕ} (hl :
     unfold minHintNode
     have hfold : ∀ (ys : List ℕ) (acc : ℕ), acc ∈ x :: xs → (∀ y ∈ ys, y ∈ x :: xs) →
         ys.foldl (fun best j =>
-          let cj := prefPrio j n
-          let cb := prefPrio best n
+          let cj := reporterPrio j n tieHi
+          let cb := reporterPrio best n tieHi
           if cj < cb || (tieHi && cj == cb) then j else best) acc ∈ x :: xs := by
       intro ys
       induction ys with
@@ -5440,17 +5440,71 @@ theorem _root_.Das.Fast.grpDecided_spec {F : Fast} {b : Ballot} (h : F.grpDecide
       exact .inr (.inl ⟨S, h3⟩)
     · exact .inr (.inr hra)
 
+/-- Local evidence retained for each identity in a cross-roster quorum.
+A row identifies a real received message. Its rank condition concerns
+positive votes even for members outside the combined quorum. -/
+def _root_.Das.Fast.CrossLocal [ConsensusValSerial] (nid : ℕ) (b : Ballot) (F : Fast) : Prop :=
+  b.1.length ≤ participants.length ∧ (nid, some b.2) ∈ F.voteMsgs ∧
+    IsWeakQuorum (F.voters (isVoteFor b.2)) ∧
+    ∀ j ∈ b.1, (j, some b.2) ∈ F.voteMsgs ∨
+      ∃ S body, (j, (S, body)) ∈ F.grp.rowMsgs ∧
+        isEkrStub j S = false ∧ nid ∈ rowKeep S ∧
+        (∀ k ∈ rowKeep S, c5Rank k ≤ c5Rank nid → (k, some b.2) ∈ F.voteMsgs) ∧
+        (∀ t ∈ F.grp.rowMsgs, t.2.1 = S → t.1 = j)
+
+variable [ConsensusValSerial] in
+theorem _root_.Das.Fast.crossCommit_spec {nid : ℕ} {F : Fast} {b : Ballot}
+    (h : F.crossCommit nid = some b) : IsQuorum b.1 ∧ F.CrossLocal nid b := by
+  unfold Fast.crossCommit at h
+  split_ifs at h with hp
+  split at h
+  · next v _ =>
+    dsimp only at h
+    split_ifs at h with hc
+    cases h
+    rw [Bool.and_eq_true, Bool.and_eq_true, inNats_iff, isWeakQuorumB_eq,
+      decide_eq_true_iff, isQuorumB_eq, decide_eq_true_iff] at hc
+    have hvote : ∀ k ∈ F.voters (isVoteFor v), (k, some v) ∈ F.voteMsgs := by
+      intro k hk
+      obtain ⟨-, o, hm, hv⟩ := Fast.mem_voters.1 hk
+      rw [isVoteFor_iff.1 hv] at hm
+      exact hm
+    refine ⟨hc.2, List.length_filter_le _ _, hvote _ hc.1.1, hc.1.2, fun j hj => ?_⟩
+    change j ∈ F.crossSupport nid (F.voters (isVoteFor v)) at hj
+    obtain ⟨-, hj⟩ := List.mem_filter.1 hj
+    rw [Bool.or_eq_true, inNats_iff, List.any_eq_true] at hj
+    rcases hj with hv | ⟨⟨i, S, body⟩, hrow, hOK⟩
+    · exact .inl (hvote j hv)
+    · rw [Bool.and_eq_true, decide_eq_true_iff] at hOK
+      obtain ⟨hij, hOK⟩ := hOK
+      change i = j at hij
+      subst i
+      unfold Fast.crossRow at hOK
+      dsimp only at hOK
+      rw [Bool.and_eq_true, Bool.and_eq_true, Bool.and_eq_true, Bool.not_eq_true',
+        inNats_iff, List.all_eq_true, List.all_eq_true] at hOK
+      refine .inr ⟨S, body, hrow, hOK.1.1.1, hOK.1.1.2, ?_, ?_⟩
+      · intro k hk hr
+        have hh := hOK.1.2 k hk
+        rw [Bool.or_eq_true, decide_eq_true_iff, inNats_iff] at hh
+        exact hvote k (hh.resolve_left (Nat.not_lt.mpr hr))
+      · intro t ht he
+        have hh := hOK.2 t ht
+        rw [Bool.or_eq_true, decide_eq_true_iff, decide_eq_true_iff] at hh
+        exact hh.resolve_left (fun hn => hn he)
+  · cases h
+
 variable [ConsensusValSerial] in
 /-- A commit of `nid` is either a vote-quorum commit (`nid` voted for `b.2` or cast a row, and a
 quorum voted for `b.2`), or a row-quorum commit (a group with a row or EKR stub row received whose
 reports certify `b.2` for `nid`). -/
-theorem _root_.Das.Fast.commit_spec {nid : ℕ} {F : Fast} {b : Ballot} (h : F.commit nid = some b) :
+theorem _root_.Das.Fast.directCommit_spec {nid : ℕ} {F : Fast} {b : Ballot} (h : F.directCommit nid = some b) :
     IsQuorum b.1 ∧
       (((nid ∈ b.1 ∨ ∃ r, F.grp.row = some r) ∧ b.1.length ≤ participants.length ∧
           ∀ j ∈ b.1, (j, some b.2) ∈ F.voteMsgs) ∨
         (((∃ e ∈ F.grp.rowMsgs, e.2.1 = b.1) ∨ (∃ j ∈ F.grp.flexibleStubs, b.1 ∈ ekrCands j)) ∧
           F.certifiesFor nid b.1 b.2 = true)) := by
-  unfold Fast.commit at h
+  unfold Fast.directCommit at h
   cases hf : (F.voteMsgs.filterMap Prod.snd).find? (fun v =>
       (inNats nid (F.voters (isVoteFor v)) || F.grp.row.isSome) &&
         isQuorumB (F.voters (isVoteFor v))) with
@@ -5476,6 +5530,27 @@ theorem _root_.Das.Fast.commit_spec {nid : ℕ} {F : Fast} {b : Ballot} (h : F.c
       exact ⟨hc, .inr ⟨.inl ⟨e, he, rfl⟩, hv'⟩⟩
     · obtain ⟨j, hj, hS'⟩ := List.mem_flatMap.1 hE
       exact ⟨hc, .inr ⟨.inr ⟨j, hj, hS'⟩, hv'⟩⟩
+
+variable [ConsensusValSerial] in
+theorem _root_.Das.Fast.commit_spec {nid : ℕ} {F : Fast} {b : Ballot}
+    (h : F.commit nid = some b) :
+    IsQuorum b.1 ∧
+      (F.CrossLocal nid b ∨
+        ((nid ∈ b.1 ∨ ∃ r, F.grp.row = some r) ∧ b.1.length ≤ participants.length ∧
+          ∀ j ∈ b.1, (j, some b.2) ∈ F.voteMsgs) ∨
+        (((∃ e ∈ F.grp.rowMsgs, e.2.1 = b.1) ∨ (∃ j ∈ F.grp.flexibleStubs, b.1 ∈ ekrCands j)) ∧
+          F.certifiesFor nid b.1 b.2 = true)) := by
+  unfold Fast.commit at h
+  cases hd : F.directCommit nid with
+  | some b' =>
+    rw [hd] at h
+    cases h
+    obtain ⟨hq, hreport⟩ := Fast.directCommit_spec hd
+    exact ⟨hq, .inr hreport⟩
+  | none =>
+    rw [hd] at h
+    obtain ⟨hq, hreport⟩ := Fast.crossCommit_spec h
+    exact ⟨hq, .inl hreport⟩
 
 variable [ConsensusValSerial] in
 theorem _root_.Das.Fast.fix_fields (nid : ℕ) (tro : Bool) (F : Fast) :
@@ -5816,7 +5891,7 @@ theorem handleMsg_grp (msg : Message) (s : Node) :
         Fast.HintRowOf msg.1 (s.handleMsg msg).fast e) ∨
     (isRowAck msg.1 msg.2 = true ∧ (s.handleMsg msg).fast.grp = s.fast.grp.recvRowAck msg.1) ∨
     (isZeroStubRow msg.1 = true ∧ msg.2 = [] ∧ 5 ≤ participants.length ∧
-      (s.handleMsg msg).fast.grp = s.fast.grp.recvRow msg.1 (zeroStubQuorum, RowBody.full [])) := by
+      (s.handleMsg msg).fast.grp = s.fast.grp.recvRow msg.1 (zeroRow msg.1)) := by
   have hV : ∀ (src : ℕ) (o : Option ConsensusVal) (F : Fast),
       (F.recvVote src o).grp = F.grp := fun src o F => by
     unfold Fast.recvVote
@@ -6781,7 +6856,7 @@ theorem fastSend_vote {nid : ℕ} {s : Node} {v : ConsensusVal}
 variable [ConsensusValSerial] in
 /-- A new row is cast together with a blank vote, by a node with the valid inputs of a quorum of nodes, but
 not of all participants. -/
-theorem fastSend_row {nid : ℕ} {s : Node} {b : Row} (hH : s.fast.hintOut ⊆ s.validVotes)
+theorem fastSend_row {nid : ℕ} {s : Node} {b : Row} (hH : hint48Sender nid ≠ true → s.fast.hintOut ⊆ s.validVotes)
     (h : (s.fastSend nid).1.fast.grp.row = some b) :
     s.fast.grp.row = some b ∨ ((s.fastSend nid).1.fast.vote = some none ∧ s.fast.vote = none ∧
       b.1.length ≤ participants.length ∧ b.1 ⊆ participants ∧
@@ -6956,10 +7031,10 @@ theorem fastSend_hint (nid : ℕ) (s : Node) :
     exact (preCast_hint nid s).2.2.2.2.2.2.2.2.2
 
 variable [ConsensusValSerial] in
-/-- A send adds early candidate values, among the valid votes, only if the node has not voted and has
+/-- A send adds early hints only if the node has not voted and has
 not yet emitted its final chunk. -/
 theorem fastSend_hintOut (nid : ℕ) (s : Node) :
-    ∃ fresh, fresh ⊆ s.validVotes ∧ (s.fastSend nid).1.fast.hintOut = s.fast.hintOut ++ fresh ∧
+    ∃ fresh, (hint48Sender nid ≠ true → fresh ⊆ s.validVotes) ∧ (s.fastSend nid).1.fast.hintOut = s.fast.hintOut ++ fresh ∧
       ((s.fastSend nid).1.fast.vote ≠ none → fresh = []) ∧
       (s.fast.hintFinalSent = true → fresh = [] ∧ (s.fastSend nid).1.fast.hintFinalSent = true ∧
         (s.fastSend nid).1.fast.hintCount = s.fast.hintCount) ∧
@@ -6969,7 +7044,7 @@ theorem fastSend_hintOut (nid : ℕ) (s : Node) :
   obtain ⟨h1, h2, h3, -, -, -, -, -, h4, h5, h6, h7, -⟩ := fastSend_hint nid s
   rcases Fast.hintStep_spec nid s.advertisement s.validVotes s.isFbHint (s.preHint nid) with
     ⟨hs, -⟩ | ⟨isFinal, emit, hv, hnf, hsub, -, ho, hc, hf, -⟩
-  · refine ⟨[], List.nil_subset _, by simp only [h1, hs, h4, List.append_nil], fun _ => rfl,
+  · refine ⟨[], fun _ => List.nil_subset _, by simp only [h1, hs, h4, List.append_nil], fun _ => rfl,
       fun h => ⟨rfl, by rw [h3, hs, h6, h], by rw [h2, hs, h5]⟩, by rw [h2, hs, h5],
       .inl ⟨by rw [h2, hs, h5], rfl⟩⟩
   · refine ⟨emit, hsub, by rw [h1, ho, h4], fun hne => absurd (h7.symm.trans hv) hne,
@@ -7062,14 +7137,14 @@ theorem handleMsg_hint_rec (src : ℕ) (isFinal : Bool) (off : ℕ) (vals : List
   exact ⟨hS.2.2.2.2.2.1, hS.2.2.2.2.2.2.1⟩
 
 variable [ConsensusValSerial] in
-/-- Pre-nomination payload emitted by an `isZeroPreNom` participant or 0-byte stub row emitted in a fast send. -/
+/-- Pre-nomination payload emitted by an `isZeroPreNom` participant or a canonical empty row emitted in a fast send. -/
 def _root_.Das.PreNomMsg (nid : ℕ) (p : ByteString) (F : Fast) : Prop :=
   (isZeroPreNom nid = true ∧
     ((∃ u, F.preNomOut = some u ∧ p = encodePreNomVal u) ∨
      (∃ u k, F.preNomOut = some u ∧ F.hintOut[k]? = some u ∧ p = encodePreNomHint k) ∨
      (isZeroPreNom nid = true ∧ ∃ u, F.preNomOut = some u ∧ F.vote = some (some u) ∧ p = encodeVotePreNom))) ∨
   (∃ b, F.grp.row = some b ∧ F.vote = some none ∧
-    (isZeroStubRow nid = true ∧ 5 ≤ participants.length ∧ b = (zeroStubQuorum, RowBody.full [])) ∧ p = [])
+    (isZeroStubRow nid = true ∧ 5 ≤ participants.length ∧ b = zeroRow nid) ∧ p = [])
 
 variable [ConsensusValSerial] in
 theorem fastSend_preNom_fields (nid : ℕ) (s : Node) :
@@ -7120,7 +7195,7 @@ theorem mem_fastSend {nid : ℕ} {s : Node} {p : ByteString} (h : p ∈ (s.fastS
           (ip.1 = true → (s.fastSend nid).1.fast.hintFinalSent = true)) ∧
         p = encodeHint ip.1 ip.2 fresh) ∨
       (∃ v k, (s.fastSend nid).1.fast.vote = some (some v) ∧
-        (s.fastSend nid).1.fast.hintOut[k]? = some v ∧ p = encodeHintVote k) ∨
+        hintVoteAt (s.fastSend nid).1.fast.hintOut (transmittedKey k) = some v ∧ p = encodeHintVote k) ∨
       PreNomMsg nid p (s.fastSend nid).1.fast := by
   rcases List.mem_append.1 h with h | h
   swap
@@ -7303,7 +7378,7 @@ theorem fastSend_vote_new {nid : ℕ} {s : Node} {o : Option ConsensusVal}
         encodeVoteOwnFor nid ∈ (s.fastSend nid).2) ∨
       (o = none ∧ ∃ b, (s.fastSend nid).1.fast.grp.row = some b ∧
         (encodeCast b ∈ (s.fastSend nid).2 ∨
-          (isZeroStubRow nid = true ∧ 5 ≤ participants.length ∧ b = (zeroStubQuorum, .full []) ∧
+          (isZeroStubRow nid = true ∧ 5 ≤ participants.length ∧ b = zeroRow nid ∧
             [] ∈ (s.fastSend nid).2) ∨
           (∃ v L, s.proposal = some v ∧ b = (b.1, .full (v :: L)) ∧
             encodeCastOwn b.1 v L ∈ (s.fastSend nid).2) ∨
@@ -9139,7 +9214,7 @@ theorem step_sent {st st' : (impl f).State} (h : (impl f).sem.step st st') :
           (ip.1 = true → ((impl f).node st' msg.1).fast.hintFinalSent = true)) ∧
         msg.2 = encodeHint ip.1 ip.2 fresh) ∨
       (∃ v k, ((impl f).node st' msg.1).fast.vote = some (some v) ∧
-        ((impl f).node st' msg.1).fast.hintOut[k]? = some v ∧ msg.2 = encodeHintVote k) ∨
+        hintVoteAt ((impl f).node st' msg.1).fast.hintOut (transmittedKey k) = some v ∧ msg.2 = encodeHintVote k) ∨
       PreNomMsg msg.1 msg.2 ((impl f).node st' msg.1).fast := by
   intro msg hm
   cases h with
@@ -9461,10 +9536,10 @@ theorem step_hintRecv_mono {st st' : (impl f).State} (hstep : (impl f).sem.step 
     exact ⟨(Node.handleMsg_hints msg _).2.2.2.2.2.2.2.2.1,
       (Node.handleMsg_hints msg _).2.2.2.2.2.2.2.2.2.1⟩
 
-/-- A step adds early candidate values of a node, among its valid votes, only if it has not voted
+/-- A step can extend the hint stream only if the sender has not voted
 and has not emitted its final chunk. -/
 theorem step_hintOut {st st' : (impl f).State} (hstep : (impl f).sem.step st st') (n : ℕ) :
-    ∃ fresh, fresh ⊆ ((impl f).node st' n).validVotes ∧
+    ∃ fresh, (hint48Sender n ≠ true → fresh ⊆ ((impl f).node st' n).validVotes) ∧
       ((impl f).node st' n).fast.hintOut = ((impl f).node st n).fast.hintOut ++ fresh ∧
       (((impl f).node st n).fast.vote ≠ none → fresh = []) ∧
       (((impl f).node st n).fast.hintFinalSent = true →
@@ -9474,17 +9549,17 @@ theorem step_hintOut {st st' : (impl f).State} (hstep : (impl f).sem.step st st'
       (((impl f).node st' n).fast.hintCount = ((impl f).node st n).fast.hintCount ∧ fresh = [] ∨
         ((impl f).node st' n).fast.hintCount = ((impl f).node st n).fast.hintCount + 1) := by
   rcases step_fast hstep n with e1 | ⟨-, e1 | ⟨msg, -, e1⟩⟩
-  · exact ⟨[], List.nil_subset _, by rw [e1, List.append_nil], fun _ => rfl,
+  · exact ⟨[], fun _ => List.nil_subset _, by rw [e1, List.append_nil], fun _ => rfl,
       fun h => ⟨rfl, by rw [e1, h], by rw [e1]⟩, by rw [e1], .inl ⟨by rw [e1], rfl⟩⟩
   · obtain ⟨fresh, hs, ho, hf, hfs, hle, hcnt⟩ := Node.fastSend_hintOut n ((impl f).node st n)
-    refine ⟨fresh, fun x hx => das_valid_vote_mono (.single hstep) n (hs hx), by rw [e1]; exact ho,
+    refine ⟨fresh, fun hn x hx => das_valid_vote_mono (.single hstep) n (hs hn hx), by rw [e1]; exact ho,
       fun hne => hf ?_, fun h => by rw [e1]; exact hfs h, by rw [e1]; exact hle, by rw [e1]; exact hcnt⟩
     obtain ⟨o, ho'⟩ := Option.ne_none_iff_exists'.1 hne
     have h1 := step_vote_mono hstep ho'
     rw [e1] at h1
     rw [h1]
     simp
-  · exact ⟨[], List.nil_subset _, by rw [e1, (Node.handleMsg_hints msg _).1, List.append_nil],
+  · exact ⟨[], fun _ => List.nil_subset _, by rw [e1, (Node.handleMsg_hints msg _).1, List.append_nil],
       fun _ => rfl, fun h => ⟨rfl, by rw [e1, (Node.handleMsg_hints msg _).2.2.1, h],
         by rw [e1, (Node.handleMsg_hints msg _).2.1]⟩,
       by rw [e1, (Node.handleMsg_hints msg _).2.1],
@@ -9863,7 +9938,7 @@ structure HintPre (st : (impl f).State) : Prop where
     ((impl f).node st e.1).fast.hintFinalSent = true ∧ e.2 = ((impl f).node st e.1).fast.hintOut
   voteSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → ∀ k, decodeHintVote msg.2 = some k →
     ∃ v, ((impl f).node st msg.1).fast.vote = some (some v) ∧
-      ((impl f).node st msg.1).fast.hintOut[k]? = some v
+      hintVoteAt ((impl f).node st msg.1).fast.hintOut k = some v
 
 theorem das_hintPre {st : (impl f).State} (hval : (impl f).sem.ValidState st) : HintPre st := by
   induction hval with
@@ -10091,10 +10166,9 @@ theorem das_hintPre {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
         exact ⟨vK, hvK, hkK⟩
       · obtain ⟨v, h1, h2⟩ := ih.voteSent msg hm hh k hc
         obtain ⟨fresh, -, ho, -⟩ := step_hintOut hstep msg.1
-        obtain ⟨hlt, -⟩ := List.getElem?_eq_some_iff.1 h2
         refine ⟨v, step_vote_mono hstep h1, ?_⟩
-        rw [ho, List.getElem?_append_left hlt]
-        exact h2
+        rw [ho]
+        exact hintVoteAt_append h2 fresh
       · rw [hh] at hb; cases hb
       · rw [he] at hc; simp [encodeActivated, decodeHintVote] at hc
       · rw [he, (encodeInput_disjoint _ _ participants.length).2.2.2.2.2.2.2.1] at hc; cases hc
@@ -10116,8 +10190,8 @@ theorem das_hintPre {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
       · rw [he, decodeHintVote_encodeHint] at hc; cases hc
 
 /-- Pre-nomination invariant: pre-nomination payloads from honest senders match their `preNomOut`,
-recorded pre-nominations match the sender's `preNomOut`, and 0-byte `[]` payloads from honest
-participant `0` match its `preNomOut` and positive `vote`. -/
+recorded pre-nominations match the sender's `preNomOut`, and a pre-nomination vote can only
+come from a sender reserving the empty tag for that purpose. -/
 structure PreNomInv (st : (impl f).State) : Prop where
   valSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → ∀ v, decodePreNomVal msg.2 = some v →
     ((impl f).node st msg.1).fast.preNomOut = some v
@@ -10326,51 +10400,8 @@ theorem das_preNomInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) 
             exact Option.some.inj h2
           rw [hwv]
           exact step_preNomOut_mono hstep h1
-    -- 4. voteSent
-    · have hzv : isZeroVoteOwn msg.1 = false := rfl
-      have hzs : isZeroStubRow msg.1 = false := rfl
-      rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨w, -, he⟩ | he |
-          ⟨o, -, he⟩ | ⟨w, -, -, he⟩ | ⟨w, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩ |
-          ⟨S, w, L, -, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩ |
-          ⟨S, ib, -, -, -, he⟩ | ⟨ip, fresh, -, he⟩ | ⟨vK, kK, -, -, heK⟩ | hpn
-      · obtain ⟨v, hpno, hvt⟩ := ih.voteSent msg hm hh h0 hnil
-        exact ⟨v, step_preNomOut_mono hstep hpno, step_vote_mono hstep hvt⟩
-      · rw [hh] at hb; cases hb
-      · rw [hnil] at he; simp [encodeActivated] at he
-      · rw [hnil] at he
-        exact absurd he.symm (encodeInput_disjoint _ _ participants.length).2.2.2.2.2.2.2.2.2.2.1
-      · rw [hnil] at he; simp [encodePing] at he
-      · cases o with
-        | none => rw [hnil] at he; simp [encodeVote] at he
-        | some w =>
-          have hdec := decodeVoteSome_encodeVote_some w
-          rw [← he, hnil] at hdec; simp [decodeVoteSome] at hdec
-      · rw [hnil] at he; simp [encodeVoteOwnFor, hzv, encodeVoteOwn] at he
-      · rw [hnil] at he; simp [encodeCand] at he
-      · rw [hnil] at he; cases o <;> simp [encodeMark] at he
-      · have hdec := decodeRow_encodeRow (n := b.1.length) (b := b) (Nat.le_refl _)
-        rw [encodeCast] at he; rw [← he, hnil] at hdec; simp [decodeRow] at hdec
-      · rcases encodeCastOwn_decode (n := S.length) (v := w) (L := L) (Nat.le_refl _) with ⟨hdec, -⟩ | ⟨-, hdec⟩
-        · rw [← he, hnil] at hdec; simp [decodeOwnRow] at hdec
-        · rw [← he, hnil] at hdec; simp [decodeRow] at hdec
-      · cases o with
-        | none => rw [hnil] at he; simp [encodeState] at he
-        | some b =>
-          have hdec := decodeBallot_encodeBallot (n := b.1.length) (b := b) (Nat.le_refl _)
-          rw [encodeState] at he; rw [← he, hnil] at hdec; simp [decodeBallot] at hdec
-      · rcases he with he | ⟨-, he⟩
-        · have hdec := decodeAck_encodeAck (n := b.1.length) (S := b.1) (Nat.le_refl _)
-          rw [← he, hnil] at hdec; simp [decodeAck] at hdec
-        · rw [hnil] at he; simp [encodeRowAckFor, h0] at he
-      · rw [hnil] at he; exact absurd he.symm (encodeHintRow_ne_rowAck _ _ _ _)
-      · rw [hnil] at he; exact absurd he.symm (encodeHint_ne_nil _ _ _)
-      · rw [hnil] at heK; exact absurd heK.symm (encodeHintVote_ne_rowAck kK)
-      · rcases hpn with ⟨-, ⟨u, -, he⟩ | ⟨u, k, -, -, he⟩ | ⟨-, u, hu, hv, -⟩⟩ | ⟨-, -, -, ⟨hzs', -, -⟩, -⟩
-        · rw [hnil] at he; unfold encodePreNomVal at he; split at he <;> simp at he
-        · rw [hnil] at he
-          rcases encodePreNomHint_cases k with ⟨_, _, _, _, hk⟩ | ⟨_, _, hk⟩ <;> rw [hk] at he <;> simp at he
-        · exact ⟨u, hu, hv⟩
-        · rw [hzs] at hzs'; cases hzs'
+    -- Empty payloads never denote pre-nomination votes here.
+    · simp [isZeroPreNom] at h0
 
 /-- Authenticated inputs from honest senders are locally validated advertisements. Votes from honest
 senders match their local votes. One input is recorded for each sender. -/
@@ -10751,8 +10782,7 @@ theorem das_fastInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
           have hwv : w = v := by
             obtain ⟨t, ht⟩ := hp
             rw [← ht] at h2
-            obtain ⟨hlt, -⟩ := List.getElem?_eq_some_iff.1 hw
-            rw [List.getElem?_append_left hlt, hw] at h2
+            rw [hintVoteAt_append hw t] at h2
             exact Option.some.inj h2
           rw [hv, hwv, ← hsrc]
           exact step_vote_mono hstep h1
@@ -10945,9 +10975,26 @@ structure Certified6 (st : (impl f).State) (b : Ballot) : Prop where
       ∀ L P, ((impl f).node st j).fast.grp.row = some (b.1, .full L) →
         ((impl f).node st k).fast.grp.row = some (b.1, .pref P) → minVal (commonPref L P) = some b.2)
 
-/-- A certified ballot at node `n`: standard, 5-of-7 voter-dominant (`cert5`), or 6-of-7 mixed (`cert6`). -/
+/-- A positive voter can use rows from different rosters if it lies in
+every retained set and observes positive votes throughout its initial
+rank segment in each of them. At most one row can name each roster. -/
+structure CertifiedCross (st : (impl f).State) (n : ℕ) (b : Ballot) : Prop where
+  selfVote : nodeIsByz n = false → ((impl f).node st n).fast.vote = some (some b.2)
+  report : ∀ j ∈ b.1, nodeIsByz j = false →
+    ((impl f).node st j).fast.vote = some (some b.2) ∨
+      ∃ S body, ((impl f).node st j).fast.grp.row = some (S, body) ∧
+        isEkrStub j S = false ∧ n ∈ rowKeep S ∧
+        ∀ k ∈ rowKeep S, c5Rank k ≤ c5Rank n → nodeIsByz k = false →
+          ((impl f).node st k).fast.vote = some (some b.2)
+  distinct : ∀ j ∈ b.1, ∀ k ∈ b.1, nodeIsByz j = false → nodeIsByz k = false →
+    ∀ S B D, ((impl f).node st j).fast.grp.row = some (S, B) →
+      ((impl f).node st k).fast.grp.row = some (S, D) → j = k
+  origin : ∃ V, IsWeakQuorum V ∧ ∀ j ∈ V, j ∈ participants ∧
+    (nodeIsByz j = false → ((impl f).node st j).fast.vote = some (some b.2))
+
+/-- A standard, ranked, six-report or cross-roster certificate. -/
 abbrev Certified (st : (impl f).State) (n : ℕ) (b : Ballot) : Prop :=
-  CertifiedStd st b ∨ Certified5 st n b ∨ Certified6 st b
+  CertifiedStd st b ∨ Certified5 st n b ∨ Certified6 st b ∨ CertifiedCross st n b
 
 /-- Invariants of the group decision. Honest nodes send their row and their state, and the recorded
 rows and states of honest nodes are theirs. A row goes with a blank vote; its full-list values are
@@ -10988,7 +11035,7 @@ structure GroupInv (st : (impl f).State) : Prop where
       ((∃ r, ((impl f).node st j).fast.grp.row = some r ∧ r.1 = b.1) ∨
         ((impl f).node st j).fast.vote = some (some b.2))
   ekrStubSent : ∀ msg ∈ st.1.1.sent, nodeIsByz msg.1 = false → isZeroStubRow msg.1 = true →
-    msg.2 = [] → ((impl f).node st msg.1).fast.grp.row = some (zeroStubQuorum, RowBody.full [])
+    msg.2 = [] → ((impl f).node st msg.1).fast.grp.row = some (zeroRow msg.1)
   ekrStubRecv : ∀ n, ∀ j ∈ ((impl f).node st n).fast.grp.ekrStubMsgs, nodeIsByz j = false →
     ∃ S body, isEkrStub j S = true ∧ ((impl f).node st j).fast.grp.row = some (S, body)
   noneStateSent : ∀ n, ((impl f).node st n).fast.grp.state = some none →
@@ -11147,7 +11194,7 @@ theorem step_grp_mono {st st' : (impl f).State} (hstep : (impl f).sem.step st st
       rw [h1, h2, h3, h4, h5, h6, (Group.recv_ekrStubMsgs _ _).2.2.2.2]
       exact ⟨fun _ h => h, fun _ h => h, List.Subset.refl _, List.Subset.refl _, id, h8, List.Subset.refl _, h7, List.Subset.refl _⟩
     · obtain ⟨h1, h2, h3, h4, h5, h6, h7, -, h8, -⟩ :=
-        (Group.recv_fields msg.1 ((impl f).node st n).fast.grp).1 (zeroStubQuorum, RowBody.full [])
+        (Group.recv_fields msg.1 ((impl f).node st n).fast.grp).1 (zeroRow msg.1)
       rw [h1, h2, h3, h4, h5, h6, (Group.recv_ekrStubMsgs _ _).1]
       exact ⟨fun _ h => h, fun _ h => h, h7, List.Subset.refl _, id, h8, List.Subset.refl _, List.Subset.refl _, List.Subset.refl _⟩
 
@@ -11262,13 +11309,45 @@ theorem Certified6.mono {st st' : (impl f).State} {b : Ballot} (h : Certified6 s
      fun j hj hjRF k hk hkRK hkNF hjh hkh L P hL hP =>
        hPP j hj hjRF k hk hkRK hkNF hjh hkh L P (hback j hj hjh _ hL) (hback k hk hkh _ hP)⟩⟩
 
+/-- Every member of the support has already cast a vote or a row. A new
+same-roster collision therefore cannot appear on a subsequent step. -/
+theorem CertifiedCross.mono {st st' : (impl f).State} {n : ℕ} {b : Ballot}
+    (h : CertifiedCross st n b)
+    (hv : ∀ j o, ((impl f).node st j).fast.vote = some o → ((impl f).node st' j).fast.vote = some o)
+    (hr : ∀ j r, ((impl f).node st j).fast.grp.row = some r →
+      ((impl f).node st' j).fast.grp.row = some r)
+    (hb : ∀ j r, ((impl f).node st' j).fast.grp.row = some r →
+      ((impl f).node st' j).fast.vote = some none) : CertifiedCross st' n b := by
+  have back : ∀ j ∈ b.1, nodeIsByz j = false → ∀ r,
+      ((impl f).node st' j).fast.grp.row = some r →
+      ((impl f).node st j).fast.grp.row = some r := by
+    intro j hj hh r hnew
+    rcases h.report j hj hh with hpos | ⟨S, body, hrow, -⟩
+    · have hpos' := hv j _ hpos
+      rw [hb j _ hnew] at hpos'
+      cases hpos'
+    · have hrow' := hr j _ hrow
+      rw [hnew] at hrow'
+      exact hrow.trans hrow'.symm
+  refine ⟨fun hn => hv n _ (h.selfVote hn), ?_, ?_, ?_⟩
+  · intro j hj hh
+    rcases h.report j hj hh with hpos | ⟨S, body, hrow, hne, hn, hprior⟩
+    · exact .inl (hv j _ hpos)
+    · exact .inr ⟨S, body, hr j _ hrow, hne, hn,
+        fun k hk hle hkh => hv k _ (hprior k hk hle hkh)⟩
+  · intro j hj k hk hjb hkb S B D hjr hkr
+    exact h.distinct j hj k hk hjb hkb S B D (back j hj hjb _ hjr) (back k hk hkb _ hkr)
+  · obtain ⟨V, hweak, hpos⟩ := h.origin
+    exact ⟨V, hweak, fun j hj => ⟨(hpos j hj).1, fun hh => hv j _ ((hpos j hj).2 hh)⟩⟩
+
 theorem Certified.mono {st st' : (impl f).State} {n : ℕ} {b : Ballot} (h : Certified st n b)
     (hv : ∀ j o, ((impl f).node st j).fast.vote = some o → ((impl f).node st' j).fast.vote = some o)
     (hr : ∀ j r, ((impl f).node st j).fast.grp.row = some r →
       ((impl f).node st' j).fast.grp.row = some r)
     (hb : ∀ j r, ((impl f).node st' j).fast.grp.row = some r →
       ((impl f).node st' j).fast.vote = some none) : Certified st' n b :=
-  h.imp (fun h1 => h1.mono hv hr hb) (fun h2 => h2.imp (fun h5 => h5.mono hv hr) (fun h6 => h6.mono hv hr))
+  h.imp (fun h1 => h1.mono hv hr hb) (fun h2 => h2.imp (fun h5 => h5.mono hv hr)
+    (fun h3 => h3.imp (fun h6 => h6.mono hv hr) (fun hc => hc.mono hv hr hb)))
 
 /-- The node `j` has cast the row that `h` refers to: its early candidate values, then the late body. -/
 def HintRowAt (st : (impl f).State) (j : ℕ) (h : List ℕ × Option ℕ × RowBody) : Prop :=
@@ -11298,12 +11377,12 @@ theorem step_hintRowAt {st st' : (impl f).State} (hstep : (impl f).sem.step st s
       rw [hc] at hl
       exact (hfs hl).2.1
 
-/-- Invariants of the early candidate values. Those that an honest node has sent are valid votes;
-the values recorded for an honest node are a prefix of them; a final chunk freezes `hintOut`; and
-an honest node that refers to them in a row has cast the row of all of them, followed by the late
-values or prefixes. -/
+/-- Only configured senders may send a hint outside their local validation set.
+A full row checks those entries before using them. Received hints from honest senders
+form prefixes of their streams, with a final chunk freezing `hintOut`. A row referring
+to that stream extends it with the late values or prefixes. -/
 structure HintInv (st : (impl f).State) : Prop where
-  valid : ∀ n, ((impl f).node st n).fast.hintOut ⊆ ((impl f).node st n).validVotes
+  valid : ∀ n, hint48Sender n ≠ true → ((impl f).node st n).fast.hintOut ⊆ ((impl f).node st n).validVotes
   hintRecv : ∀ n, ∀ e ∈ ((impl f).node st n).fast.hintMsgs, nodeIsByz e.1 = false →
     e.2 <+: ((impl f).node st e.1).fast.hintOut
   hintFinalRecv : ∀ n, ∀ e ∈ ((impl f).node st n).fast.hintFinalMsgs, nodeIsByz e.1 = false →
@@ -11330,10 +11409,10 @@ theorem das_hintInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) : 
     -- 1. valid
     · obtain ⟨fresh, hs, ho, -⟩ := step_hintOut hstep n
       rw [ho]
-      intro x hx
+      intro hn x hx
       rcases List.mem_append.1 hx with hx | hx
-      · exact das_valid_vote_mono (.single hstep) n (ih.valid n hx)
-      · exact hs hx
+      · exact das_valid_vote_mono (.single hstep) n (ih.valid n hn hx)
+      · exact hs hn hx
     -- 2. hintRecv
     · exact (das_hintPre (.step hv0 hstep)).hintRecv n e h hh
     -- 3. hintFinalRecv
@@ -12021,7 +12100,9 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
         · rw [(Group.recvRowAck_fields _ _).2.2.2.2.1] at h; exact ih.rowLen n e h
         · rcases ((Group.recv_fields _ _).1 _).2.2.2.2.2.2.2.1 _ h with h | rfl
           · exact ih.rowLen n e h
-          · exact h5
+          · change (zeroRow msg.1).1.length ≤ participants.length
+            unfold zeroRow
+            split <;> exact h5
     -- 13. ownRowLen
     · rcases step_grp hstep n with e1 | ⟨-, e1 | ⟨msg, hm, e1⟩⟩
       · rw [e1] at h; exact ih.ownRowLen n e h
@@ -12063,7 +12144,40 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
         rcases Fast.fix_commit h with h | h
         · exact hold h
         · obtain ⟨h1, hspec⟩ := Fast.commit_spec h
-          rcases hspec with ⟨h2, hlen, hvall⟩ | ⟨hsrc, h4⟩
+          rcases hspec with hcross | ⟨h2, hlen, hvall⟩ | ⟨hsrc, h4⟩
+          · obtain ⟨hlen, hnv, hweak, hreport⟩ := hcross
+            have self : nodeIsByz n = false →
+                ((impl f).node st n).fast.vote = some (some b.2) :=
+              fun hh => F.voteRecv n _ hnv hh
+            refine ⟨hn, hlen, h1, hselfMono (fun hh => .inl (self hh)),
+              hcert (.inr (.inr (.inr ⟨self, ?_, ?_, ?_⟩)))⟩
+            · intro j hj hh
+              rcases hreport j hj with hv | ⟨S, body, hr, hne, hnS, he, -⟩
+              · exact .inl (F.voteRecv n _ hv hh)
+              · refine .inr ⟨S, body, ih.rowRecv n _ hr hh, hne, hnS, ?_⟩
+                intro k hk hrank hh'
+                exact F.voteRecv n _ (he k hk hrank) hh'
+            · intro j hj k hk hjh hkh S B D hjr hkr
+              rcases hreport j hj with hv | ⟨S', B', hr, -, -, -, hone⟩
+              · have hx := F.voteRecv n _ hv hjh
+                rw [(ih.row j _ hjr).1] at hx
+                cases hx
+              · have hx := ih.rowRecv n _ hr hjh
+                rw [hjr] at hx
+                cases hx
+                rcases hreport k hk with hv | ⟨S'', D', hs, -, -, -, -⟩
+                · have hy := F.voteRecv n _ hv hkh
+                  rw [(ih.row k _ hkr).1] at hy
+                  cases hy
+                · have hy := ih.rowRecv n _ hs hkh
+                  rw [hkr] at hy
+                  cases hy
+                  exact (hone _ hs rfl).symm
+            · refine ⟨_, hweak, ?_⟩
+              intro j hj
+              obtain ⟨hjp, o, ho, hov⟩ := Fast.mem_voters.1 hj
+              rw [isVoteFor_iff.1 hov] at ho
+              exact ⟨hjp, fun hh => F.voteRecv n _ ho hh⟩
           · refine ⟨hn, hlen, h1, hselfMono fun hh => ?_, hcert (.inl ?_)⟩
             · rcases h2 with h2 | ⟨r0, hr0⟩
               · exact .inl (F.voteRecv n _ (hvall n h2) hh)
@@ -12171,7 +12285,7 @@ theorem das_groupInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
                 rw [hL] at hrj
                 cases hrj
                 exact hmj
-              refine ⟨hn, hblen, h1, hselfMono (hselfFromAct hsa), hcert (.inr (.inr ?_))⟩
+              refine ⟨hn, hblen, h1, hselfMono (hselfFromAct hsa), hcert (.inr (.inr (.inl ?_)))⟩
               exact ⟨hpar, hfs, hclen, ⟨V, R, hVsub, hRsub, hVRlen,
                 fun j hj hh => F.voteRecv n _ (hVrep j hj) hh,
                 fun j hj =>

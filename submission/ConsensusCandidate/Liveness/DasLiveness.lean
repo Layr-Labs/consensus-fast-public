@@ -106,10 +106,10 @@ abbrev sendMid (n : ℕ) (st : (Net f).State) : Node :=
   (sendRbcX (J := impl f) f n ((Net f).node st n)).1
 
 /-- The payload of the message `<Activated, r>` on the network. -/
-def actPayload (r : ℕ) : ByteString := protoFrame (protoFrame (encodeActivated r))
+def actPayload (r : ℕ) : ByteString := protoFrame (slimFrame (encodeActivated r))
 
 /-- The payload on the network of the message `q` of Das. -/
-def dasPayload (q : ByteString) : ByteString := protoFrame (protoFrame q)
+def dasPayload (q : ByteString) : ByteString := protoFrame (slimFrame q)
 
 theorem sameCore_rbcHandleDeliver (n : ℕ) (i : RbcId) (p : ByteString)
     (y : ((impl f).troX f).NodeState) :
@@ -236,7 +236,7 @@ theorem bracha_send_mem {J' : MvaImplWithRBC} (n : ℕ) (s : J'.withBracha.NodeS
 
 theorem icg_send_mem (n r : ℕ) (y : (((impl f).troX f).withIcg IndexCoverGather.impl).NodeState)
     (h : r ∈ (y.1.1 : Node).activate.2) :
-    protoFrame (encodeActivated r) ∈
+    slimFrame (encodeActivated r) ∈
       ((((impl f).troX f).withIcg IndexCoverGather.impl).send n y).2 :=
   List.mem_append_left _ (List.mem_map.2
     ⟨_, List.mem_append_left _ (List.mem_map.2 ⟨r, h, rfl⟩), rfl⟩)
@@ -528,15 +528,15 @@ theorem dnode_doLocalStep {n : ℕ} {st : (Net f).State} {e : (Net f).NodeState 
 theorem handle_actPayload (n src r : ℕ) (s : (Net f).NodeState) :
     ((Net f).handleMsg n (src, actPayload r) s).1.1.1 = (s.1.1.1 : Node).recvActivated r src := by
   have h1 : rbcPayload (actPayload r) = none := by simp [actPayload]
-  have h2 : protoPayload (actPayload r) = some (protoFrame (encodeActivated r)) := by
+  have h2 : protoPayload (actPayload r) = some (slimFrame (encodeActivated r)) := by
     simp [actPayload]
-  have h3 : instPayload (protoFrame (encodeActivated r)) = none := by
+  have h3 : instPayload (slimFrame (encodeActivated r)) = none := by
     simp
-  have h4 : protoPayload (protoFrame (encodeActivated r)) = some (encodeActivated r) := by
+  have h4 : slimPayload (slimFrame (encodeActivated r)) = some (encodeActivated r) := by
     simp
   change (MvaImplWithRBC.brachaHandleMsg _ n (src, actPayload r) s).1.1.1 = _
   simp only [MvaImplWithRBC.brachaHandleMsg, h1, h2]
-  change (MvaImplWithRbcIcg.icgHandleMsg _ _ n (src, protoFrame (encodeActivated r)) s.1).1.1 = _
+  change (MvaImplWithRbcIcg.icgHandleMsg _ _ n (src, slimFrame (encodeActivated r)) s.1).1.1 = _
   simp only [MvaImplWithRbcIcg.icgHandleMsg, h3, h4]
   change (s.1.1.1 : Node).handleMsg (src, encodeActivated r) = _
   simp [Node.handleMsg, decodeActivated_encodeActivated]
@@ -544,13 +544,13 @@ theorem handle_actPayload (n src r : ℕ) (s : (Net f).NodeState) :
 theorem handle_dasPayload (n src : ℕ) (q : ByteString) (s : (Net f).NodeState) :
     ((Net f).handleMsg n (src, dasPayload q) s).1.1.1 = (s.1.1.1 : Node).handleMsg (src, q) := by
   have h1 : rbcPayload (dasPayload q) = none := by simp [dasPayload]
-  have h2 : protoPayload (dasPayload q) = some (protoFrame q) := by
+  have h2 : protoPayload (dasPayload q) = some (slimFrame q) := by
     simp [dasPayload]
-  have h3 : instPayload (protoFrame q) = none := by simp
-  have h4 : protoPayload (protoFrame q) = some q := by simp
+  have h3 : instPayload (slimFrame q) = none := by simp
+  have h4 : slimPayload (slimFrame q) = some q := by simp
   change (MvaImplWithRBC.brachaHandleMsg _ n (src, dasPayload q) s).1.1.1 = _
   simp only [MvaImplWithRBC.brachaHandleMsg, h1, h2]
-  change (MvaImplWithRbcIcg.icgHandleMsg _ _ n (src, protoFrame q) s.1).1.1 = _
+  change (MvaImplWithRbcIcg.icgHandleMsg _ _ n (src, slimFrame q) s.1).1.1 = _
   simp only [MvaImplWithRbcIcg.icgHandleMsg, h3, h4]
   rfl
 
