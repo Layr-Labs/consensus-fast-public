@@ -35,8 +35,8 @@ namespace Das
 
 attribute [local instance_reducible] Das.impl
 
-/-- The node knows that `v` is final: it has committed `v` in round `r`, or it knows from votes or
-marks that `v` is decided. -/
+/-- The node knows that `v` is final if it has committed `v` in round `r` or its fast path has
+certified `v` through relays, votes or marks. -/
 def Node.Final [ConsensusInputConfig] [ConsensusValSerial] [ConsensusParticipant]
     [ConsensusCommittee] (r : ℕ) (v : ConsensusVal) (s : Node) : Prop :=
   s.decision r = .committed v ∨ s.Sure v
@@ -75,8 +75,10 @@ theorem das_refine_mva_init [ConsensusAssump] : DasRefineMva f (Das.impl f).init
     simp [TroState.init, TroState.inst, TroInst.init]
   value r nid v _ := by
     change Node.init.Final r v → MvaState.init.value = some v
-    rintro (h | ht | h | ⟨b, -, h⟩ | h | h)
+    rintro (h | hrel | ht | h | ⟨b, -, h⟩ | h | h)
     · simp [Node.init, Node.decision] at h
+    · obtain ⟨y, hy, -⟩ := hrel.2.1
+      simp [Node.init] at hy
     · have ha := ht.2.1
       simp [Node.init] at ha
     · obtain ⟨n, hn, -⟩ := quorum_exists_honest honest_set_quorum
@@ -448,6 +450,21 @@ theorem das_sure_mono {st st' : (Das.impl f).State} (hval : (Das.impl f).sem.Val
   induction hreach with
   | refl => exact h
   | tail hr hs ih =>
+    have M := step_grp_mono hs nid fun b hb => by
+      rw [((das_groupInv (valid_reach_valid hval hr)).row nid b hb).1]
+      simp
+    rcases ih with hrel | ih
+    · obtain ⟨h7, ⟨y, hy, hne⟩, ⟨S, hst, hs0, hs1⟩, k, hk, hk0, hk1, he,
+        C, hw, hq0, hq1, ha⟩ := hrel
+      refine .inl ⟨h7, ⟨y, step_vote_mono hs hy, hne⟩, ⟨S, M.2.1 _ hst, hs0, hs1⟩,
+        k, hk, hk0, hk1, ?_, C, hw, hq0, hq1, ?_⟩
+      · intro i hi hi0 hi1 hik
+        obtain ⟨hm, hv⟩ := he i hi hi0 hi1 hik
+        exact ⟨signal_marked_mono hs nid hm, step_voteMsgs_mono hs nid hv⟩
+      · intro i hi
+        obtain ⟨hp, hi0, hi1, hik, hack⟩ := ha i hi
+        exact ⟨hp, hi0, hi1, hik, M.2.2.2.2.2.2.2.1 hack⟩
+    right
     rcases ih with ht | ih
     · obtain ⟨hp, ha, hv, hc, he⟩ := ht
       refine .inl ⟨hp, signal_inMsgs_mono hs nid ha, step_voteMsgs_mono hs nid hv,
@@ -456,9 +473,6 @@ theorem das_sure_mono {st st' : (Das.impl f).State} (hval : (Das.impl f).sem.Val
       obtain ⟨hm, hw⟩ := he i hi hi0 hi1
       exact ⟨signal_marked_mono hs nid hm, step_voteMsgs_mono hs nid hw⟩
     right
-    have M := step_grp_mono hs nid fun b hb => by
-      rw [((das_groupInv (valid_reach_valid hval hr)).row nid b hb).1]
-      simp
     have ME : ∀ {G G' : Group} (S : List ℕ), G.rowMsgs ⊆ G'.rowMsgs →
         G.supportingStubs S ⊆ G'.supportingStubs S := by
       intro G G' S hsub
@@ -501,8 +515,11 @@ theorem das_final_mono {st st' : (Das.impl f).State} (hval : (Das.impl f).sem.Va
 theorem das_final_proposed {st : (Das.impl f).State} (hval : (Das.impl f).sem.ValidState st)
     (r nid : ℕ) (v : ConsensusVal) (h : ((Das.impl f).node st nid).Final r v) :
     das_val_proposed f st v := by
-  rcases h with h | ht | h | ⟨b, rfl, h⟩ | h
+  rcases h with h | hrel | ht | h | ⟨b, rfl, h⟩ | h
   · exact das_committed_proposed hval r nid v h
+  · obtain ⟨S, hst, -, -⟩ := hrel.2.2.1
+    obtain ⟨j, -, -, hj⟩ := das_commit_report hval hst
+    exact das_fast_proposed (das_report_origin hval hj).2.2
   · haveI : StandardConfig 2 :=
       (f_eq_two_of_len7 f ht.1) ▸ (inferInstance : StandardConfig f)
     obtain ⟨j, _, _, hv⟩ := (das_symShortcut hval ht).origin
