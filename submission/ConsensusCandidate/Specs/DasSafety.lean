@@ -8942,6 +8942,8 @@ theorem _root_.Das.decodePreNomHint_encodeRowAckFor (nid : ℕ) :
 omit [ConsensusParticipant] [ConsensusCommittee] in
 theorem _root_.Das.isZeroVoteOwn_of_isZeroStubRow {nid : ℕ} (h : isZeroStubRow nid = true) :
     isZeroVoteOwn nid = false ∧ isZeroPreNom nid = false := by
+  simp only [isZeroStubRow, beq_iff_eq] at h
+  subst h
   exact ⟨rfl, rfl⟩
 
 theorem _root_.Das.PreNomMsg.ne_253 {nid : ℕ} {p : ByteString} {F : Fast}
@@ -8963,8 +8965,7 @@ theorem _root_.Das.PreNomMsg.not_isVoteOwn {nid : ℕ} {p : ByteString} {F : Fas
     · have hne : b ≠ 126 := fun heq => by rw [heq] at hge; simp at hge
       simp [isVoteOwn, encodeVoteOwn, hne]
     · simp [isVoteOwn, encodeVoteOwn]
-  · have hzv : isZeroVoteOwn nid = false := rfl
-    simp [encodeVotePreNom, isVoteOwn, encodeVoteOwn, hzv]
+  · cases hpn
   · have hzv := (isZeroVoteOwn_of_isZeroStubRow hzs).1
     simp [isVoteOwn, encodeVoteOwn, hzv]
 
@@ -10327,8 +10328,8 @@ theorem das_preNomInv {st : (impl f).State} (hval : (impl f).sem.ValidState st) 
           rw [hwv]
           exact step_preNomOut_mono hstep h1
     -- 4. voteSent
-    · have hzv : isZeroVoteOwn msg.1 = false := rfl
-      have hzs : isZeroStubRow msg.1 = false := rfl
+    · have hzv : isZeroVoteOwn msg.1 = false := by cases h0
+      have hzs : isZeroStubRow msg.1 = false := by cases h0
       rcases step_sent hstep msg hm with hm | hb | ⟨r, -, he, -⟩ | ⟨w, -, he⟩ | he |
           ⟨o, -, he⟩ | ⟨w, -, -, he⟩ | ⟨w, -, he⟩ | ⟨o, -, he⟩ | ⟨b, -, -, he⟩ |
           ⟨S, w, L, -, -, -, he⟩ | ⟨o, -, -, he⟩ | ⟨b, -, he⟩ |

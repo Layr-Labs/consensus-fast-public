@@ -2512,7 +2512,7 @@ def isZeroVoteOwn (_nid : ℕ) : Bool := false
 /-- Legacy quorum for the optional zero-byte stub format. -/
 def zeroStubQuorum : List ℕ := [2, 3, 4, 5, 6]
 
-def isZeroStubRow (_nid : ℕ) : Bool := false
+def isZeroStubRow (nid : ℕ) : Bool := nid == 6
 
 /-- The ordinary own-proposal vote uses a one-byte tag. -/
 def encodeVoteOwnFor (nid : ℕ) : ByteString :=
@@ -3557,13 +3557,14 @@ def Fast.slotPick (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : Opti
     | 0 :: _ => some 0
     | j :: 0 :: _ => some (if j == 1 then 2 else 1)
     | _ =>
+      let cp1 := nid == 1 && inNats nid F.hint0Recv
       let checkpoint := nid == 2 && inNats nid F.hint0Recv
       let ready :=
         match order with
         | _ :: _ :: _ :: _ => true
         | [a, b] => Fast.normalPair nid a b
-        | [a] => (nid == 1 && a == 2) || (checkpoint && a == 1)
-        | [] => checkpoint
+        | [a] => (nid == 1 && a == 6) || (checkpoint && a == 1)
+        | [] => cp1 || checkpoint
       if ready then [0, 1, 2].find? fun j => inNats j ids
       else none
 
@@ -4104,7 +4105,7 @@ def hintRankCap (nid : ℕ) : ℕ :=
 /-- Announce a bounded slice of the fresh batch for later reference. -/
 def hintCandsFilteredRk (_nid _rk : ℕ) (_proposal : Option ConsensusVal) (_votes : List ConsensusVal)
     (l : List ConsensusVal) : List ConsensusVal :=
-  let cap := if _votes.length ≤ 12 then _rk else 8
+  let cap := if l.length == _votes.length then _rk else 16
   l.take cap
 
 /-- Rank-filtered early candidates using the default per-node `hintRankCap nid`. -/
@@ -4142,12 +4143,24 @@ def hintFinalTake (nid n : ℕ) (fresh : List ConsensusVal) : List ConsensusVal 
 /-- Leave room for sharing messages before opening the hint stream. -/
 def hintSchedule (nid n : ℕ) (isFb : Bool) : ℕ × ℕ × ℕ × ℕ × ℕ × ℕ :=
   if n = 7 then
-    let first := if nid == 2 then 8 else if nid ≤ 1 then 9 else if nid ≤ 5 then 10 else 11
-    let middle := if nid == 3 then 14 else if nid == 2 then 15 else if nid == 4 then 17 else 16
-    let last := middle + 7
-    let budget := if isFb then 3 else if nid == 1 then 5 else if nid == 2 then 7 else 8
-    let tail := if isFb then 3 else if nid == 3 then 5 else if nid == 5 then 6 else 7
-    (first, middle, last, last, budget, tail)
+    if isFb then
+      match nid with
+      | 1 => (8, 14, 14, 14, 2, 6)
+      | 2 => (9, 13, 13, 13, 2, 4)
+      | 3 => (10, 15, 15, 15, 4, 5)
+      | 4 => (9, 15, 15, 15, 5, 2)
+      | 5 => (10, 15, 15, 15, 5, 5)
+      | 6 => (11, 16, 16, 16, 8, 5)
+      | _ => (9, 13, 13, 13, 3, 3)
+    else
+      match nid with
+      | 1 => (8, 17, 25, 25, 7, 7)
+      | 2 => (9, 14, 21, 21, 8, 7)
+      | 3 => (10, 20, 20, 20, 9, 9)
+      | 4 => (9, 15, 24, 24, 8, 7)
+      | 5 => (10, 15, 24, 24, 9, 4)
+      | 6 => (11, 18, 25, 25, 7, 7)
+      | _ => (9, 16, 23, 23, 7, 7)
   else (hintC1 nid n, hintC2 nid n, hintC3 nid n, hintC4 nid n, hintRankCap nid, hintFinalCapFor nid n)
 
 /-- Whether node `s`'s proposal is currently unvalidated (fallback shadow sender). -/
@@ -4296,12 +4309,12 @@ advertisements room. The local pacing work is bounded at every call. -/
 def Node.crhCalls (nid : ℕ) (s : Node) : List ByteString :=
   if participants.length == 7 && fullStateSize == 3 then
     if s.fast.crhPhase == 1 && !s.fast.inSent then
-      let copies := 1 + 2 * min nid 4
+      let copies := if nid == 0 then 1 else 15 + 2 * min nid 4
       List.replicate copies [1]
     else if s.fast.crhPhase == 2 && s.fast.inSent then
       if nid == 0 && s.isFbHint then []
       else
-        let copies := if nid == 0 then 314 else if nid ≤ 3 then 192 - 4 * nid else 80
+        let copies := if nid == 0 then 328 else if nid ≤ 3 then 192 - 4 * nid else if nid == 6 then 184 else 80
         List.replicate copies [2]
     else if nid == 0 && s.fast.vote.isSome && s.fast.voteTicks == 0 then
       List.replicate 1000 [3]
