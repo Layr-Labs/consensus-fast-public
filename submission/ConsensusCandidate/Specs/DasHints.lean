@@ -877,7 +877,7 @@ variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
 theorem hintCandsFilteredRk_subset (nid rk : ℕ) (proposal : Option ConsensusVal)
     (votes l : List ConsensusVal) : hintCandsFilteredRk nid rk proposal votes l ⊆ l :=
-  fun _ hx => hintCands_subset _ _ (List.mem_filter.1 hx).1
+  List.take_subset _ _
 
 variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
