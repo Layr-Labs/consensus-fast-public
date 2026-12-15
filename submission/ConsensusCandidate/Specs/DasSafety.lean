@@ -1964,7 +1964,7 @@ theorem _root_.Das.Fast.mem_castVote {nid : ℕ} {proposal : Option ConsensusVal
           | none => simp [hp] at hown
           | some pv =>
             simp only [hp, Bool.and_eq_true, bytesEqual_eq, decide_eq_true_eq, encode_inj_iff] at hown
-            rcases hown with ⟨-, -, rfl⟩
+            rcases hown with ⟨-, rfl⟩
             exact .inr (.inl ⟨pv, rfl, rfl, List.mem_singleton.1 h⟩)
         · rcases Fast.voteMsg_spec v F with hm | ⟨k, -, ht, hk, hm⟩
           · exact .inl ⟨_, rfl, (List.mem_singleton.1 h).trans hm⟩
@@ -2069,7 +2069,7 @@ theorem _root_.Das.Fast.castVote_vote_new {nid : ℕ} {proposal : Option Consens
           | none => simp [hp] at hown
           | some pv =>
             simp only [hp, Bool.and_eq_true, bytesEqual_eq, decide_eq_true_eq, encode_inj_iff] at hown
-            rcases hown with ⟨hsent, -, rfl⟩
+            rcases hown with ⟨hsent, rfl⟩
             exact .inr (.inr (.inl ⟨pv, rfl, hsent, rfl, List.mem_singleton_self _⟩))
         · cases h
           rcases Fast.voteMsg_spec v F with hm | ⟨k, -, ht, hk, hm⟩
@@ -4998,7 +4998,7 @@ full state for `b.2`, a compact ack, or a 0-byte ack. -/
 def _root_.Das.Fast.GrpDecided [ConsensusValSerial] (F : Fast) (b : Ballot) : Prop :=
   IsQuorum b.1 ∧
     ((∃ S : List ℕ, IsQuorum S ∧ ∃ R : List (ℕ × Row), R ⊆ F.grp.rowMsgs ∧
-        ∃ E : List ℕ, E ⊆ F.grp.flexibleStubs ∧
+        ∃ E : List ℕ, E ⊆ F.grp.supportingStubs S ∧
         (∃ Q : List ℕ, IsQuorum Q ∧ rowKeep S ⊆ Q ∧
           ∀ j ∈ Q, (j, some b.2) ∈ F.voteMsgs ∨
             ((j ∈ rowKeep S ∨ S ⊆ Q) ∧
@@ -5138,7 +5138,7 @@ theorem _root_.Das.mem_rowFull_mem {S : List ℕ} {j : ℕ} (h : j ∈ rowFull S
 variable [ConsensusValSerial] in
 theorem _root_.Das.Fast.mem_rowSenders {F : Fast} {S : List ℕ} {j : ℕ} :
     j ∈ F.rowSenders S ↔ j ∈ S ∧ ((∃ body, (j, (S, body)) ∈ F.grp.rowMsgs) ∨
-      (j ∈ F.grp.flexibleStubs ∧ isEkrStub j S = true)) := by
+      (j ∈ F.grp.supportingStubs S ∧ isEkrStub j S = true)) := by
   unfold Fast.rowSenders
   rw [List.mem_append, List.mem_map, List.mem_filter]
   constructor
@@ -5212,7 +5212,7 @@ theorem _root_.Das.Fast.certifies_spec {F : Fast} {S : List ℕ} {v : ConsensusV
       ∀ j ∈ Q, (j, some v) ∈ F.voteMsgs ∨
         ((j ∈ rowKeep S ∨ S ⊆ Q) ∧
           ((∃ body, (j, (S, body)) ∈ F.grp.rowMsgs) ∨
-            (j ∈ F.grp.flexibleStubs ∧ isEkrStub j S = true)))) ∧
+            (j ∈ F.grp.supportingStubs S ∧ isEkrStub j S = true)))) ∧
     (∀ j ∈ rowFull S, ∀ L, (j, (S, .full L)) ∈ F.grp.rowMsgs → v ∈ L ∧
       (∀ k ∈ rowFull S, j ≠ k → ∀ K, (k, (S, .full K)) ∈ F.grp.rowMsgs → minVal (common L K) = some v) ∧
       (∀ k ∈ rowKeep S, k ∉ rowFull S → ∀ P, (k, (S, .pref P)) ∈ F.grp.rowMsgs →
@@ -5257,7 +5257,7 @@ def _root_.Das.Fast.SelfAct [ConsensusValSerial] (nid : ℕ) (S : List ℕ) (v :
     (F : Fast) : Prop :=
   (nid, some v) ∈ F.voteMsgs ∨
     (∃ body, (nid, (S, body)) ∈ F.grp.rowMsgs) ∨
-    (nid ∈ F.grp.flexibleStubs ∧ isEkrStub nid S = true) ∨
+    (nid ∈ F.grp.supportingStubs S ∧ isEkrStub nid S = true) ∨
     ∃ r, F.grp.row = some r
 
 variable [ConsensusValSerial] in
@@ -5271,7 +5271,7 @@ theorem _root_.Das.Fast.certifiesFor_spec {nid : ℕ} {F : Fast} {S : List ℕ} 
           ∀ j ∈ Q, (j, some v) ∈ F.voteMsgs ∨
             ((j ∈ rowKeep S ∨ S ⊆ Q) ∧
               ((∃ body, (j, (S, body)) ∈ F.grp.rowMsgs) ∨
-                (j ∈ F.grp.flexibleStubs ∧ isEkrStub j S = true)))) ∨
+                (j ∈ F.grp.supportingStubs S ∧ isEkrStub j S = true)))) ∨
       (participants.length = 7 ∧ fullStateSize = 3 ∧ (canonNodes S).length = 5 ∧
         ∃ V R : List ℕ, V.Sublist participants ∧ R.Sublist participants ∧
           5 ≤ V.length + R.length ∧
@@ -5420,12 +5420,12 @@ theorem _root_.Das.Fast.grpDecided_spec {F : Fast} {b : Ballot} (h : F.grpDecide
     List.all_eq_true] at h1
   refine ⟨h1.1.1, ?_, fun j hj => ?_⟩
   · rcases h1.1.2 with ((hc | hcs) | hsf) | hwq
-    · exact .inl ⟨b.1, h1.1.1, F.grp.rowMsgs, List.Subset.refl _, F.grp.flexibleStubs, List.Subset.refl _,
+    · exact .inl ⟨b.1, h1.1.1, F.grp.rowMsgs, List.Subset.refl _, F.grp.supportingStubs b.1, List.Subset.refl _,
         Fast.certifies_spec h1.1.1 hc⟩
     · rw [List.any_eq_true] at hcs
       obtain ⟨S, -, hSc⟩ := hcs
       rw [Bool.and_eq_true, isQuorumB_eq, decide_eq_true_iff] at hSc
-      exact .inl ⟨S, hSc.1, F.grp.rowMsgs, List.Subset.refl _, F.grp.flexibleStubs, List.Subset.refl _,
+      exact .inl ⟨S, hSc.1, F.grp.rowMsgs, List.Subset.refl _, F.grp.supportingStubs S, List.Subset.refl _,
         Fast.certifies_spec hSc.1 hSc.2⟩
     · exact .inr (.inl fun j hj => hconf j (hsf j hj))
     · exact .inr (.inr ⟨participants.filter fun j => F.confirms b j, hwq,
@@ -10881,7 +10881,8 @@ structure CertifiedStd (st : (impl f).State) (b : Ballot) : Prop where
       ((j ∈ rowKeep b.1 ∨ b.1 ⊆ Q) ∧
         ((∃ body, ((impl f).node st j).fast.grp.row = some (b.1, body)) ∨
           (isEkrStub j b.1 = true ∧
-            ∃ S body, isEkrStub j S = true ∧ ((impl f).node st j).fast.grp.row = some (S, body))))
+            ∃ S body, (isEkrStub j S = true ∧ supportsRoster j S b.1 = true) ∧
+              ((impl f).node st j).fast.grp.row = some (S, body))))
   keep : ∀ j ∈ rowFull b.1, nodeIsByz j = false → ((impl f).node st j).fast.vote = some (some b.2) ∨
     ∃ L, ((impl f).node st j).fast.grp.row = some (b.1, .full L) ∧ b.2 ∈ L
   pairFull : ∀ j ∈ rowFull b.1, ∀ k ∈ rowFull b.1, j ≠ k → nodeIsByz j = false → nodeIsByz k = false →
@@ -11006,16 +11007,19 @@ structure GroupInv (st : (impl f).State) : Prop where
         ∃ r, ((impl f).node st n).fast.grp.row = some r) ∧
       Certified st n b
 
-/-- A flexible receipt comes from the sender's authenticated ordinary row. -/
+/-- Preserve the roster chosen by the authenticated sender, and the
+checked relation between that roster and the candidate in the snapshot. -/
 theorem GroupInv.flexibleStubRecv {st : (impl f).State} (G : GroupInv st)
-    (n j : ℕ) (h : j ∈ ((impl f).node st n).fast.grp.flexibleStubs)
+    (n j : ℕ) {V : List ℕ} (h : j ∈ ((impl f).node st n).fast.grp.supportingStubs V)
     (hh : nodeIsByz j = false) :
-    ∃ S body, isEkrStub j S = true ∧ ((impl f).node st j).fast.grp.row = some (S, body) := by
-  unfold Group.flexibleStubs at h
+    ∃ S body, (isEkrStub j S = true ∧ supportsRoster j S V = true) ∧
+      ((impl f).node st j).fast.grp.row = some (S, body) := by
+  unfold Group.supportingStubs at h
   obtain ⟨⟨u, T, K⟩, hm, hj⟩ := List.mem_map.1 h
   change u = j at hj
   subst j
   obtain ⟨hr, hT⟩ := List.mem_filter.1 hm
+  rw [Bool.and_eq_true] at hT
   exact ⟨T, K, hT, G.rowRecv n _ hr hh⟩
 
 omit [ConsensusValSerial] [ConsensusParticipant] [ConsensusCommittee] [ConsensusNodeAssump]

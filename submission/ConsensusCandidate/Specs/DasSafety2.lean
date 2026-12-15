@@ -1153,21 +1153,28 @@ theorem das_quorum_other_honest (f : ℕ) [StandardConfig f] (hf : 1 ≤ f) {q :
   rw [weak_quorum_len f hw, List.length_singleton] at h2
   omega
 
-/-- Two quorums covered by the same EKR 0-byte stub sender `j` intersect outside `{j}` in a weak
-quorum. -/
-theorem das_ekrStub_overlap (f : ℕ) [StandardConfig f] {j : ℕ} {S S' : List ℕ}
-    (hS : isEkrStub j S = true) (_hS' : isEkrStub j S' = true) :
+/-- A successful compatibility check also covers the original roster. -/
+theorem das_supports_own (f : ℕ) [StandardConfig f] {j : ℕ} {U S : List ℕ}
+    (h : supportsRoster j U S = true) : supportsRoster j U U = true := by
+  simp only [supportsRoster, Bool.and_eq_true] at h ⊢
+  exact ⟨⟨h.1.1, h.1.1⟩, h.2⟩
+
+/-- The same authenticated row U is the link between any two
+interpretations used by honest receivers. The wire-level compatibility
+test checks the required intersection in this particular family. -/
+theorem das_ekrStub_overlap (f : ℕ) [StandardConfig f] {j : ℕ} {U S S' : List ℕ}
+    (hS : supportsRoster j U S = true) (hS' : supportsRoster j U S' = true) :
     IsWeakQuorum (((canonNodes S).filter fun k => inNats k (canonNodes S')).erase j) := by
-  simp only [isEkrStub, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hS _hS'
-  have hw := hS.2 S' _hS'.1.2
+  simp only [supportsRoster, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hS hS'
+  have hw := hS.2 S hS.1.2 S' hS'.1.2
   rw [isWeakQuorumB_eq, decide_eq_true_iff] at hw
   exact hw
 
-/-- If a snapshot `R ⊆ rowMsgs` and `E ⊆ flexibleStubs` together with `voteMsgs` at node `m`
+/-- If a snapshot `R ⊆ rowMsgs` and `E ⊆ supportingStubs b.1` together with `voteMsgs` at node `m`
 certifies `b`, then `b` is certified in the global state. -/
 theorem das_certified_of_snapshot {st : (impl f).State} (hval : (impl f).sem.ValidState st)
     {m : ℕ} {b : Ballot} {R : List (ℕ × Row)} (hR : R ⊆ ((impl f).node st m).fast.grp.rowMsgs)
-    {E : List ℕ} (hE : E ⊆ ((impl f).node st m).fast.grp.flexibleStubs)
+    {E : List ℕ} (hE : E ⊆ ((impl f).node st m).fast.grp.supportingStubs b.1)
     (h5 : ∃ Q : List ℕ, IsQuorum Q ∧ rowKeep b.1 ⊆ Q ∧
       ∀ j ∈ Q, (j, some b.2) ∈ ((impl f).node st m).fast.voteMsgs ∨
         ((j ∈ rowKeep b.1 ∨ b.1 ⊆ Q) ∧
@@ -1221,7 +1228,9 @@ theorem das_certified_uniq_std {st : (impl f).State} (hval : (impl f).sem.ValidS
   have key : ∀ j ∈ Q, j ∈ Q' → nodeIsByz j = false → b.2 = b'.2 ∨
       (∃ L L', ((impl f).node st j).fast.grp.row = some (b.1, L) ∧
         ((impl f).node st j).fast.grp.row = some (b'.1, L')) ∨
-      (isEkrStub j b.1 = true ∧ isEkrStub j b'.1 = true ∧ b.1 ⊆ Q ∧ b'.1 ⊆ Q') := fun j hj hj' hb => by
+      (isEkrStub j b.1 = true ∧ isEkrStub j b'.1 = true ∧ b.1 ⊆ Q ∧ b'.1 ⊆ Q' ∧
+        IsWeakQuorum (((canonNodes b.1).filter fun k => inNats k (canonNodes b'.1)).erase j)) :=
+      fun j hj hj' hb => by
     rcases hrep j hj hb with h1 | ⟨hsub1, ⟨L, h1⟩ | ⟨hekr1, S1, L1, heS1, h1⟩⟩ <;>
       rcases hrep' j hj' hb with h2 | ⟨hsub2, ⟨L', h2⟩ | ⟨hekr2, S2, L2, heS2, h2⟩⟩
     · rw [h1] at h2
@@ -1231,19 +1240,26 @@ theorem das_certified_uniq_std {st : (impl f).State} (hval : (impl f).sem.ValidS
     · rw [(G.row j _ h1).1] at h2; cases h2
     · exact .inr (.inl ⟨L, L', h1, h2⟩)
     · have e0 : (b.1, L) = (S2, L2) := Option.some.inj (h1.symm.trans h2)
-      have hekr1 : isEkrStub j b.1 = true := (Prod.mk.inj e0).1 ▸ heS2
+      have hekr1 : isEkrStub j b.1 = true := (Prod.mk.inj e0).1 ▸ heS2.1
+      have ha : supportsRoster j b.1 b'.1 = true := (Prod.mk.inj e0).1 ▸ heS2.2
       exact .inr (.inr ⟨hekr1, hekr2,
         hsub1.resolve_left (not_mem_rowKeep_of_isEkrStub f hekr1),
-        hsub2.resolve_left (not_mem_rowKeep_of_isEkrStub f hekr2)⟩)
+        hsub2.resolve_left (not_mem_rowKeep_of_isEkrStub f hekr2),
+        das_ekrStub_overlap f (das_supports_own f ha) ha⟩)
     · rw [(G.row j _ h1).1] at h2; cases h2
     · have e0 : (S1, L1) = (b'.1, L') := Option.some.inj (h1.symm.trans h2)
-      have hekr2 : isEkrStub j b'.1 = true := (Prod.mk.inj e0).1 ▸ heS1
+      have hekr2 : isEkrStub j b'.1 = true := (Prod.mk.inj e0).1 ▸ heS1.1
+      have ha : supportsRoster j b'.1 b.1 = true := (Prod.mk.inj e0).1 ▸ heS1.2
       exact .inr (.inr ⟨hekr1, hekr2,
         hsub1.resolve_left (not_mem_rowKeep_of_isEkrStub f hekr1),
-        hsub2.resolve_left (not_mem_rowKeep_of_isEkrStub f hekr2)⟩)
-    · exact .inr (.inr ⟨hekr1, hekr2,
+        hsub2.resolve_left (not_mem_rowKeep_of_isEkrStub f hekr2),
+        das_ekrStub_overlap f ha (das_supports_own f ha)⟩)
+    · have e0 : (S1, L1) = (S2, L2) := Option.some.inj (h1.symm.trans h2)
+      have ha : supportsRoster j S1 b'.1 = true := (Prod.mk.inj e0).1 ▸ heS2.2
+      exact .inr (.inr ⟨hekr1, hekr2,
         hsub1.resolve_left (not_mem_rowKeep_of_isEkrStub f hekr1),
-        hsub2.resolve_left (not_mem_rowKeep_of_isEkrStub f hekr2)⟩)
+        hsub2.resolve_left (not_mem_rowKeep_of_isEkrStub f hekr2),
+        das_ekrStub_overlap f heS1.2 ha⟩)
   have sameGroup : ∀ (hf : 1 ≤ f), b.1 = b'.1 → b.2 = b'.2 := fun hf hS => by
     obtain ⟨a, ha, k, hk, hne, hah, hkh⟩ := das_rowKeep_full_and_other_honest f hf hq
     have hab := (node_is_byz_false a).2 hah
@@ -1267,11 +1283,11 @@ theorem das_certified_uniq_std {st : (impl f).State} (hval : (impl f).sem.ValidS
     · exact absurd haRK (not_mem_rowKeep_of_isEkrStub f hekr)
   obtain ⟨j, hj, hj', hjh⟩ := quorum_overlap_exists_honest hQ hQ'
   have hjb := (node_is_byz_false j).2 hjh
-  rcases key j hj hj' hjb with h1 | ⟨L, L', h1, h2⟩ | ⟨hekr1, hekr2, hbQ, hbQ'⟩
+  rcases key j hj hj' hjb with h1 | ⟨L, L', h1, h2⟩ | ⟨hekr1, _, hbQ, hbQ', hover⟩
   · exact h1
   · have e0 : (b.1, L) = (b'.1, L') := Option.some.inj (h1.symm.trans h2)
     exact sameGroup (G.row j _ h1).2.2.2.2.2.2.2 (Prod.mk.inj e0).1
-  · obtain ⟨j', hj', hj'h⟩ := weak_quorum_exists_honest (das_ekrStub_overlap f hekr1 hekr2)
+  · obtain ⟨j', hj', hj'h⟩ := weak_quorum_exists_honest hover
     have hndC : (canonNodes b.1).Nodup := by
       have hsub : (canonNodes b.1).Sublist (List.range (3 * f + 1)) := by
         rw [← StandardConfig.participants_eq (f := f)]; exact List.filter_sublist
@@ -1386,7 +1402,7 @@ theorem das_certified_uniq_5_std {st : (impl f).State} (hval : (impl f).sem.Vali
       · rw [(G.row j _ hrR).1] at hv; cases hv
       · exact (Prod.mk.inj (Option.some.inj (hrR.symm.trans h2))).1
       · have e0 := Option.some.inj (hrR.symm.trans h2)
-        have : isEkrStub j b.1 = true := (Prod.mk.inj e0).1 ▸ heS'
+        have : isEkrStub j b.1 = true := (Prod.mk.inj e0).1 ▸ heS'.1
         rw [hrNE] at this; cases this
     rcases C.guard with ⟨hnRK, hnv, -⟩ | htake | ⟨r0, hr0RK, -, hall⟩
     · exact voteInQ' n (hRK' (hS ▸ hnRK)) hnb (hnv hnb)
@@ -1833,7 +1849,7 @@ theorem das_certified_uniq_6_std {st : (impl f).State} (hval : (impl f).sem.Vali
       · rw [(G.row r1 _ hB1).1] at hv; cases hv
       · exact (Prod.mk.inj (Option.some.inj (hB1.symm.trans h2))).1
       · have e0 := Option.some.inj (hB1.symm.trans h2)
-        have : isEkrStub r1 b.1 = true := (Prod.mk.inj e0).1 ▸ heS'
+        have : isEkrStub r1 b.1 = true := (Prod.mk.inj e0).1 ▸ heS'.1
         rw [(hRrep r1 hr1R).2.2.1] at this; cases this
     obtain ⟨L1, rfl⟩ := (G.row r1 _ hB1).2.2.2.2.2.1 hr1RF
     by_cases hr2RF : r2 ∈ rowFull b.1
