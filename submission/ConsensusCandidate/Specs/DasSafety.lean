@@ -1700,26 +1700,14 @@ theorem _root_.Das.Fast.earlyRowQuorum_spec {nid : ℕ} {c : List (ℕ × Consen
     (h : F.earlyRowQuorum nid c votes = some S) :
     S.length ≤ participants.length ∧ S ⊆ participants ∧ participants.length = 7 := by
   unfold Fast.earlyRowQuorum at h
-  dsimp only at h
   split at h
-  · cases h
-  · next h0 =>
+  · next h7 =>
+    dsimp only at h
     split at h
     · cases h
-    · split at h
-      · cases h
-      · split at h
-        · cases h
-        · split at h
-          · cases h
-          · split at h
-            · cases h
-            · cases h
-              have hp7 : participants.length = 7 := by
-                simp only [Bool.or_eq_true, Bool.not_eq_true', bne_iff_ne, ne_eq,
-                  decide_eq_false_iff_not, decide_eq_true_eq, not_or, not_not] at h0
-                exact h0.1.1.1.1.1.1
-              exact ⟨List.length_filter_le _ _, fun _ hx => (List.mem_filter.1 hx).1, hp7⟩
+      exact ⟨List.length_filter_le _ _, fun _ hx => (List.mem_filter.1 hx).1, h7⟩
+    · cases h
+  · cases h
 
 variable [ConsensusValSerial] in
 /-- Any quorum `S` returned by `Fast.rowTarget` satisfies `S.length ≤ participants.length`,
@@ -2952,16 +2940,10 @@ private theorem strictlyDec_of_pairwise (ys : List ℕ) (hp : ys.Pairwise (· > 
 
 omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
 private theorem valHead16_lt (bs : ByteString) : valHead16 bs < 65536 := by
-  cases bs with
-  | nil => simp [valHead16]
-  | cons b0 r =>
-    cases r with
-    | nil => simp [valHead16]
-    | cons b1 _ =>
-      have h0 : b0.toNat < 256 := b0.toNat_lt
-      have h1 : b1.toNat < 256 := b1.toNat_lt
-      simp only [valHead16]
-      omega
+  match bs with
+  | [] => exact Nat.zero_lt_succ _
+  | [_] => exact Nat.mod_lt _ (by decide : 0 < 65536)
+  | _ :: _ :: _ => exact rankWord_lt _ _
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
@@ -3032,17 +3014,9 @@ private theorem combYs_pairwise (i : ℕ) (l : List ConsensusVal) (hs : isSorted
 omit [ConsensusInputConfig] [ConsensusParticipant] [ConsensusCommittee] in
 private theorem rebuildVal64_split {bs : ByteString} (h : bs.length = 64) :
     rebuildVal64 (valHead16 bs) (bs.drop 2) = bs := by
-  cases bs with
-  | nil => simp at h
-  | cons b0 r =>
-    cases r with
-    | nil => simp at h
-    | cons b1 tail =>
-      have h0 : b0.toNat < 256 := b0.toNat_lt
-      have h1 : b1.toNat < 256 := b1.toNat_lt
-      have hd : (b0.toNat * 256 + b1.toNat) / 256 = b0.toNat := by omega
-      have hm : (b0.toNat * 256 + b1.toNat) % 256 = b1.toNat := by omega
-      simp [rebuildVal64, valHead16, hd, hm]
+  match bs with
+  | [] | [_] => simp at h
+  | a :: b :: tail => exact rebuildVal64_cons a b tail
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
@@ -3224,14 +3198,14 @@ private theorem decodeComb16ValsM_encodeComb16ValsM {m : ℕ} {l : List Consensu
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
 theorem _root_.Das.encodeVote_some_cases (v : ConsensusVal) :
-    (∃ b q, ConsensusValSerial.encode v = b :: q ∧ q.length = 63 ∧ b.toNat < 125 ∧
+    (∃ b q, rankFrame (ConsensusValSerial.encode v) = b :: q ∧ q.length = 63 ∧ b.toNat < 125 ∧
       encodeVote (some v) = b :: q) ∨
-    (∃ b q, ConsensusValSerial.encode v = b :: q ∧ q.length = 63 ∧ ¬ b.toNat < 125 ∧
+    (∃ b q, rankFrame (ConsensusValSerial.encode v) = b :: q ∧ q.length = 63 ∧ ¬ b.toNat < 125 ∧
       encodeVote (some v) = 125 :: b :: q) ∨
     encodeVote (some v) = 253 :: 20 :: ConsensusValSerial.encode v := by
   unfold encodeVote
   dsimp only
-  cases h : ConsensusValSerial.encode v with
+  cases h : rankFrame (ConsensusValSerial.encode v) with
   | nil => exact .inr (.inr rfl)
   | cons b q =>
     dsimp only
@@ -3247,7 +3221,7 @@ theorem _root_.Das.decodeVoteSome_encodeVote_some (v : ConsensusVal) :
   rcases encodeVote_some_cases v with ⟨b, q, he, h63, hb, h⟩ | ⟨b, q, he, h63, -, h⟩ | h <;> rw [h]
   · have hne253 : b ≠ 253 := fun hc => by rw [hc] at hb; simp at hb
     have hne125 : b ≠ 125 := fun hc => by rw [hc] at hb; simp at hb
-    have hm : decodeVoteSome (b :: q) = ConsensusValSerial.decode (b :: q) := by
+    have hm : decodeVoteSome (b :: q) = ConsensusValSerial.decode (unrankFrame (b :: q)) := by
       unfold decodeVoteSome
       split
       · next heq => cases heq
@@ -3255,11 +3229,11 @@ theorem _root_.Das.decodeVoteSome_encodeVote_some (v : ConsensusVal) :
       · next b' q' _ heq =>
         obtain ⟨rfl, rfl⟩ := List.cons.inj heq
         simp [hne125, hb, h63]
-    rw [hm, ← he, ConsensusValSerial.decode_encode]
+    rw [hm, ← he, unrankFrame_rankFrame, ConsensusValSerial.decode_encode]
   · have h64 : (b :: q).length = 64 := by simp [h63]
-    have hm : decodeVoteSome (125 :: b :: q) = ConsensusValSerial.decode (b :: q) := by
+    have hm : decodeVoteSome (125 :: b :: q) = ConsensusValSerial.decode (unrankFrame (b :: q)) := by
       simp [decodeVoteSome, h64]
-    rw [hm, ← he, ConsensusValSerial.decode_encode]
+    rw [hm, ← he, unrankFrame_rankFrame, ConsensusValSerial.decode_encode]
   · simp [decodeVoteSome, ConsensusValSerial.decode_encode]
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
@@ -5596,7 +5570,7 @@ theorem _root_.Das.Fast.mem_fix {nid : ℕ} {tro : Bool} {F : Fast} {p : ByteStr
       cases hcond : (!tro && !F.grp.stateSent) with
       | true =>
         simp only [hcond, ↓reduceIte] at h ⊢
-        cases hdef : F.deferVoteCommit b with
+        cases hdef : F.deferVoteCommit nid b with
         | true => simp [hdef] at h
         | false =>
           simp only [hdef, Bool.false_eq_true, ↓reduceIte] at h ⊢

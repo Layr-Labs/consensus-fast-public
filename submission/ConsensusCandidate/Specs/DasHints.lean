@@ -2857,24 +2857,16 @@ theorem Fast.preNomStep_spec (nid : ℕ) (votes : List ConsensusVal) (F : Fast) 
         ((F.preNomStep nid votes).2 = [encodePreNomVal u] ∨
           ∃ k, F.hintOut[k]? = some u ∧ (F.preNomStep nid votes).2 = [encodePreNomHint k]) := by
   unfold Fast.preNomStep
-  dsimp only
-  split_ifs with h1 h2 h3 h4
-  · cases hlast : (((F.inMsgs.filter fun m => m.1 != nid).map fun m =>
-        (m.1, valHead16Of (ConsensusValSerial.encode m.2))).map
-        fun sx => arrKey2D sx.1 sx.2 (kHon sx.1 nid) 0).getLast? with
+  split_ifs with h
+  · simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h
+    obtain ⟨⟨hpn, hv⟩, hpo⟩ := h
+    cases hn : F.nomination nid votes with
     | none => exact .inl ⟨rfl, rfl⟩
-    | some lastK =>
-      cases hmin : minVal ((F.validInputs votes).map Prod.snd) with
-      | none => exact .inl ⟨rfl, rfl⟩
-      | some u =>
-        dsimp only
-        split_ifs with h5
-        · simp only [Bool.and_eq_true, Option.isNone_iff_eq_none] at h1
-          rcases h1 with ⟨⟨⟨⟨⟨⟨⟨hpn, hv⟩, hpo⟩, -⟩, -⟩, -⟩, -⟩, -⟩
-          cases hi : hintIndex u F.hintOut with
-          | none => exact .inr ⟨u, hpn, hv, hpo, rfl, .inl rfl⟩
-          | some k => exact .inr ⟨u, hpn, hv, hpo, rfl, .inr ⟨k, hintIndex_spec hi, rfl⟩⟩
-        · exact .inl ⟨rfl, rfl⟩
-  all_goals exact .inl ⟨rfl, rfl⟩
+    | some u =>
+      dsimp only
+      cases hi : hintIndex u F.hintOut with
+      | none => exact .inr ⟨u, hpn, hv, hpo, rfl, .inl rfl⟩
+      | some k => exact .inr ⟨u, hpn, hv, hpo, rfl, .inr ⟨k, hintIndex_spec hi, rfl⟩⟩
+  · exact .inl ⟨rfl, rfl⟩
 
 end Das
