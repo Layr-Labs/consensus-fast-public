@@ -1700,26 +1700,14 @@ theorem _root_.Das.Fast.earlyRowQuorum_spec {nid : ℕ} {c : List (ℕ × Consen
     (h : F.earlyRowQuorum nid c votes = some S) :
     S.length ≤ participants.length ∧ S ⊆ participants ∧ participants.length = 7 := by
   unfold Fast.earlyRowQuorum at h
-  dsimp only at h
   split at h
-  · cases h
-  · next h0 =>
+  · next h7 =>
+    dsimp only at h
     split at h
     · cases h
-    · split at h
-      · cases h
-      · split at h
-        · cases h
-        · split at h
-          · cases h
-          · split at h
-            · cases h
-            · cases h
-              have hp7 : participants.length = 7 := by
-                simp only [Bool.or_eq_true, Bool.not_eq_true', bne_iff_ne, ne_eq,
-                  decide_eq_false_iff_not, decide_eq_true_eq, not_or, not_not] at h0
-                exact h0.1.1.1.1.1.1
-              exact ⟨List.length_filter_le _ _, fun _ hx => (List.mem_filter.1 hx).1, hp7⟩
+      exact ⟨List.length_filter_le _ _, fun _ hx => (List.mem_filter.1 hx).1, h7⟩
+    · cases h
+  · cases h
 
 variable [ConsensusValSerial] in
 /-- Any quorum `S` returned by `Fast.rowTarget` satisfies `S.length ≤ participants.length`,
@@ -5596,7 +5584,7 @@ theorem _root_.Das.Fast.mem_fix {nid : ℕ} {tro : Bool} {F : Fast} {p : ByteStr
       cases hcond : (!tro && !F.grp.stateSent) with
       | true =>
         simp only [hcond, ↓reduceIte] at h ⊢
-        cases hdef : F.deferVoteCommit b with
+        cases hdef : F.deferVoteCommit nid b with
         | true => simp [hdef] at h
         | false =>
           simp only [hdef, Bool.false_eq_true, ↓reduceIte] at h ⊢
