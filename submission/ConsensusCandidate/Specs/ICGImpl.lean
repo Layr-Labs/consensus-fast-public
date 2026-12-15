@@ -556,15 +556,130 @@ theorem slimVoteSwap_twice (p : ByteString) : slimVoteSwap (slimVoteSwap p) = p 
   · have hw : slimVoteSwap p = p := by rw [slimVoteSwap, if_neg hk, if_neg ht]
     rw [hw, hw]
 
-def slimFrame (q : ByteString) : ByteString :=
-  protoFrame (slimVoteSwap (slimHintSwap q))
+/-- Recognize the shapes that are common in a positive vote. This test is
+independent of the application codec. Receipt will still check the data. -/
+def symPositiveShape : ByteString → Bool
+  | [] => false
+  | b :: r =>
+    if b = 253 then
+      match r with
+      | 19 :: _ => true
+      | _ => false
+    else if b = 125 then decide (r.length = 64)
+    else decide (b.toNat < 125) &&
+      ((decide (b.toNat < 80) && r.isEmpty) || decide (r.length = 63))
+
+/-- Trade a marked positive for its unwrapped shape. -/
+def symMarkedSwap (p : ByteString) : ByteString :=
+  if symPositiveShape p = true then 253 :: 23 :: 1 :: p
+  else if p.take 3 = [253, 23, 1] ∧ symPositiveShape (p.drop 3) = true then p.drop 3
+  else p
+
+theorem symMarkedSwap_short {p : ByteString} (h : symPositiveShape p = true) :
+    symMarkedSwap p = 253 :: 23 :: 1 :: p := by
+  rw [symMarkedSwap, if_pos h]
+
+theorem symMarkedSwap_long {p : ByteString} (h : symPositiveShape p = true) :
+    symMarkedSwap (253 :: 23 :: 1 :: p) = p := by
+  have hn : symPositiveShape (253 :: 23 :: 1 :: p) = false := rfl
+  have ht : (253 :: 23 :: 1 :: p).take 3 = [253, 23, 1] ∧
+      symPositiveShape ((253 :: 23 :: 1 :: p).drop 3) = true := ⟨rfl, h⟩
+  rw [symMarkedSwap, if_neg (by simp [hn]), if_pos ht] <;> rfl
+
+theorem symMarkedSwap_twice (p : ByteString) : symMarkedSwap (symMarkedSwap p) = p := by
+  by_cases hk : symPositiveShape p = true
+  · rw [symMarkedSwap_short hk, symMarkedSwap_long hk]
+  by_cases ht : p.take 3 = [253, 23, 1] ∧ symPositiveShape (p.drop 3) = true
+  · have hw : symMarkedSwap p = p.drop 3 := by rw [symMarkedSwap, if_neg hk, if_pos ht]
+    rw [hw, symMarkedSwap_short ht.2]
+    have hp := List.take_append_drop 3 p
+    rw [ht.1] at hp
+    exact hp
+  · have hw : symMarkedSwap p = p := by rw [symMarkedSwap, if_neg hk, if_neg ht]
+    rw [hw, hw]
+
+/-- Give the displaced unmarked positive a single extra wire byte. Preserve
+the one-byte acknowledgment [252] and escape any occupied longer shape. -/
+def symBackupSwap (p : ByteString) : ByteString :=
+  if p.take 3 = [253, 23, 1] ∧ symPositiveShape (p.drop 3) = true then
+    252 :: slimHintSwap (p.drop 3)
+  else if p.take 1 = [252] ∧ symPositiveShape (slimHintSwap (p.drop 1)) = true then
+    253 :: 23 :: 1 :: slimHintSwap (p.drop 1)
+  else p
+
+theorem symBackupSwap_long {p : ByteString} (h : symPositiveShape p = true) :
+    symBackupSwap (253 :: 23 :: 1 :: p) = 252 :: slimHintSwap p := by
+  have ht : (253 :: 23 :: 1 :: p).take 3 = [253, 23, 1] ∧
+      symPositiveShape ((253 :: 23 :: 1 :: p).drop 3) = true := ⟨rfl, h⟩
+  rw [symBackupSwap, if_pos ht] <;> rfl
+
+theorem symBackupSwap_short {p : ByteString} (h : symPositiveShape (slimHintSwap p) = true) :
+    symBackupSwap (252 :: p) = 253 :: 23 :: 1 :: slimHintSwap p := by
+  have hn : ¬ ((252 :: p).take 3 = [253, 23, 1] ∧
+      symPositiveShape ((252 :: p).drop 3) = true) := by
+    intro he
+    have hc : (252 : UInt8) = 253 := (List.cons.inj he.1).1
+    exact (by decide : (252 : UInt8) ≠ 253) hc
+  have ht : (252 :: p).take 1 = [252] ∧
+      symPositiveShape (slimHintSwap ((252 :: p).drop 1)) = true := ⟨rfl, h⟩
+  rw [symBackupSwap, if_neg hn, if_pos ht] <;> rfl
+
+theorem symBackupSwap_twice (p : ByteString) : symBackupSwap (symBackupSwap p) = p := by
+  by_cases ht : p.take 3 = [253, 23, 1] ∧ symPositiveShape (p.drop 3) = true
+  · have hw : symBackupSwap p = 252 :: slimHintSwap (p.drop 3) := by
+      rw [symBackupSwap, if_pos ht]
+    have hk : symPositiveShape (slimHintSwap (slimHintSwap (p.drop 3))) = true := by
+      rw [slimHintSwap_twice]
+      exact ht.2
+    rw [hw, symBackupSwap_short hk, slimHintSwap_twice]
+    have hp := List.take_append_drop 3 p
+    rw [ht.1] at hp
+    exact hp
+  by_cases hs : p.take 1 = [252] ∧ symPositiveShape (slimHintSwap (p.drop 1)) = true
+  · have hw : symBackupSwap p = 253 :: 23 :: 1 :: slimHintSwap (p.drop 1) := by
+      rw [symBackupSwap, if_neg ht, if_pos hs]
+    rw [hw, symBackupSwap_long hs.2, slimHintSwap_twice]
+    have hp := List.take_append_drop 1 p
+    rw [hs.1] at hp
+    exact hp
+  · have hw : symBackupSwap p = p := by rw [symBackupSwap, if_neg ht, if_neg hs]
+    rw [hw, hw]
+
+/-- Reserve the short symbol and preserve the original singleton payload as
+the long symbol. The two-byte pre-nomination remains unchanged. -/
+def symSymbolSwap (p : ByteString) : ByteString :=
+  if p = [253, 23, 0] then [81] else if p = [81] then [253, 23, 0] else p
+
+theorem symSymbolSwap_twice (p : ByteString) : symSymbolSwap (symSymbolSwap p) = p := by
+  by_cases ha : p = [253, 23, 0]
+  · rw [ha] <;> rfl
+  by_cases hb : p = [81]
+  · rw [hb] <;> rfl
+  · have hw : symSymbolSwap p = p := by rw [symSymbolSwap, if_neg ha, if_neg hb]
+    rw [hw, hw]
+
+def symWire (p : ByteString) : ByteString :=
+  slimHintSwap (symSymbolSwap (symBackupSwap (symMarkedSwap p)))
+
+def symUnwire (p : ByteString) : ByteString :=
+  symMarkedSwap (symBackupSwap (symSymbolSwap (slimHintSwap p)))
+
+theorem symUnwire_symWire (p : ByteString) : symUnwire (symWire p) = p := by
+  simp only [symWire, symUnwire, slimHintSwap_twice, symSymbolSwap_twice,
+    symBackupSwap_twice, symMarkedSwap_twice]
+
+theorem symWire_symUnwire (p : ByteString) : symWire (symUnwire p) = p := by
+  simp only [symWire, symUnwire, slimHintSwap_twice, symSymbolSwap_twice,
+    symBackupSwap_twice, symMarkedSwap_twice]
+
+def slimFrame (q : ByteString) : ByteString := protoFrame (slimVoteSwap (symWire q))
 
 def slimPayload (p : ByteString) : Option ByteString :=
-  (protoPayload p).map fun q => slimHintSwap (slimVoteSwap q)
+  (protoPayload p).map fun q => symUnwire (slimVoteSwap q)
 
 @[simp] theorem slimPayload_slimFrame (q : ByteString) :
     slimPayload (slimFrame q) = some q := by
-  simp [slimPayload, slimFrame, slimVoteSwap_twice, slimHintSwap_twice]
+  simp [slimPayload, slimFrame, slimVoteSwap_twice, symUnwire_symWire]
 
 @[simp] theorem slimPayload_instFrame (i : ℕ) (q : ByteString) :
     slimPayload (instFrame i q) = none := by

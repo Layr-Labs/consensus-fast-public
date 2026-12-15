@@ -539,7 +539,9 @@ theorem handle_actPayload (n src r : ℕ) (s : (Net f).NodeState) :
   change (MvaImplWithRbcIcg.icgHandleMsg _ _ n (src, slimFrame (encodeActivated r)) s.1).1.1 = _
   simp only [MvaImplWithRbcIcg.icgHandleMsg, h3, h4]
   change (s.1.1.1 : Node).handleMsg (src, encodeActivated r) = _
-  simp [Node.handleMsg, decodeActivated_encodeActivated]
+  simp only [Node.handleMsg, Node.ordinaryMsg, decodeActivated_encodeActivated]
+  simp [Node.recvActivated, Fast.additional, Fast.readPositive, Endorsements.observe, readMarked,
+    readTerminal, encodeActivated, symbolPacket] <;> rfl
 
 theorem handle_dasPayload (n src : ℕ) (q : ByteString) (s : (Net f).NodeState) :
     ((Net f).handleMsg n (src, dasPayload q) s).1.1.1 = (s.1.1.1 : Node).handleMsg (src, q) := by
@@ -1472,6 +1474,108 @@ theorem dnode_grp_mono (RT : TroRefinement (DasRound.impl f)) {st st' : (Net f).
       simp
     exact ⟨fun o h => g1 o (h1 o h), fun _ h => g2 (h2 h), fun _ h => g3 (h3 h),
       fun h => g4 (h4 h), fun _ h => g5 (h5 h)⟩
+
+
+/-- On the first send after receiving round zero's TRO output, a node
+also broadcasts its explicit classification. The vote may be blank. -/
+theorem dnode_doSend_terminal (n : ℕ) (st : (Net f).State)
+    (hp : participants.length = 7) (hr : (dnode f st n).fast.rowResent = false)
+    (ht : (dnode f st n).troOutputs.lookup 0 ≠ none) :
+    ∃ o, (n, dasPayload (terminalPacket o)) ∈ ((Net f).doSend n st).sent := by
+  let s := (sendMid f n st).activate.1
+  have hsc := sameCore_sendMid f n st
+  have ha := (Node.activate_eq (sendMid f n st)).1
+  have hF : s.fast = (dnode f st n).fast := by
+    unfold s
+    rw [ha]
+    exact hsc.fast.symm
+  have hT : s.troOutputs = (dnode f st n).troOutputs := by
+    unfold s
+    rw [ha]
+    exact hsc.troOutputs.symm
+  have htro : (s.troOutputs.lookup 0).isSome = true := by
+    rw [hT]
+    exact Option.isSome_iff_ne_none.2 ht
+  have hrow : s.fast.rowResent = false := by rw [hF, hr]
+  have hvote : (s.fastSend n).1.fast.vote.isSome = true :=
+    Option.isSome_iff_ne_none.2 (Node.fastSend_vote_tro (nid := n) (s := s) htro).1
+  let o := (s.fastSend n).1.fast.endorsements.mark
+  have hm : terminalPacket o ∈ (s.fastSend n).2 := by
+    refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
+      (List.mem_append_right _ ?_)))
+    change terminalPacket o ∈ s.terminalPackets (s.fastSend n).1.fast
+    rw [Node.terminalPackets, htro, hrow, hvote, hp]
+    exact List.mem_singleton_self _
+  exact ⟨o, MvaImpl.mem_sent_doSend (send_dasPayload f n _ hm)⟩
+
+/-- A terminal record remains available through sends, deliveries and
+the other local actions of the protocol. -/
+theorem dnode_reports_mono (RT : TroRefinement (DasRound.impl f)) {st st' : (Net f).State}
+    (hv : (Net f).sem.ValidState st) (hr : (Net f).sem.Reachable st st') (n : ℕ) :
+    (dnode f st n).fast.endorsements.reports ⊆ (dnode f st' n).fast.endorsements.reports := by
+  obtain ⟨sJ, sJ', _, hrJ, e, e'⟩ := dnode_reach RT hv hr
+  simp only [e, e']
+  clear e e'
+  induction hrJ with
+  | refl => exact List.Subset.refl _
+  | tail _ hs ih =>
+    rcases step_fast hs n with he | ⟨_, he | ⟨msg, _, he⟩⟩
+    · rw [he]
+      exact ih
+    · rw [he, Node.fastSend_reports]
+      exact ih
+    · rw [he]
+      exact fun _ hm => Node.handleMsg_reports msg _ (ih hm)
+
+/-- Sender and delivery facts for the terminal packets. The existence
+of a report suffices because the sender invariant already proves its content. -/
+structure TerminalNet (st : (Net f).State) : Prop where
+  sent : ∀ k, participants.length = 7 → (dnode f st k).fast.rowResent = true →
+    ∃ o, (k, dasPayload (terminalPacket o)) ∈ st.sent
+  recv : ∀ k src o, (k, (src, dasPayload (terminalPacket o))) ∈ st.delivered →
+    (dnode f st k).fast.signal src o
+
+theorem terminalNet_of_valid (RT : TroRefinement (DasRound.impl f)) {st : (Net f).State}
+    (hv : (Net f).sem.ValidState st) : TerminalNet st := by
+  induction hv with
+  | init =>
+    refine ⟨fun k _ h => ?_, fun k src o hd => ?_⟩
+    · have h0 : (dnode f (Net f).sem.init k).fast.rowResent = false := rfl
+      rw [h0] at h
+      cases h
+    · change _ ∈ ([] : List _) at hd
+      cases hd
+  | @step st st' hv0 hstep ih =>
+    have hr1 : (Net f).sem.Reachable st st' := .single hstep
+    have hsent : st.sent ⊆ st'.sent :=
+      (MvaImplWithRbcIcg.reach_grows (J := (impl f).troX f) hv0 hr1).2.2
+    refine ⟨fun k hp h => ?_, fun k src o hd => ?_⟩
+    · by_cases hr : (dnode f st k).fast.rowResent = true
+      · obtain ⟨o, ho⟩ := ih.sent k hp hr
+        exact ⟨o, hsent ho⟩
+      have hf := Bool.eq_false_iff.2 hr
+      rcases step_out f hstep k with he | he
+      · have heq : (dnode f st' k).fast.rowResent = (dnode f st k).fast.rowResent :=
+          congrArg (fun x => x.2.2.2.2.2.2) he
+        exact (hr (heq.symm.trans h)).elim
+      · subst he
+        apply dnode_doSend_terminal k st hp hf
+        intro ht
+        rw [(dnode_doSend_resent k st).1, hf, ht] at h
+        cases h
+    · have hold : (k, (src, dasPayload (terminalPacket o))) ∈ st.delivered →
+          (dnode f st' k).fast.signal src o := fun h =>
+        dnode_reports_mono RT hv0 hr1 k (ih.recv k src o h)
+      rcases MvaImplWithRBC.step_cases hstep with ⟨-, -, hdl⟩ | ⟨nid, msg, rfl⟩ | ⟨nid, -, rfl⟩
+      · rw [hdl] at hd
+        exact hold hd
+      · change (k, (src, dasPayload (terminalPacket o))) ∈ (nid, msg) :: st.delivered at hd
+        rcases List.mem_cons.1 hd with he | hd
+        · obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
+          rw [dnode_doDeliver_das]
+          exact Node.handleMsg_terminal src o _
+        · exact hold hd
+      · exact hold hd
 
 /-- The invariants of the group decision, for the nodes of the network. -/
 theorem dnode_groupInv (RT : TroRefinement (DasRound.impl f)) {st : (Net f).State}
@@ -3360,14 +3464,22 @@ theorem phase_lock (hcore : coreSize = 2 * f + 1)
         rw [hjb] at hEq
         cases hEq
         exact (dnode_mono RT hv1 hr1T n).1 (hvalids j b n hj2 ho hn1 hn2)
+      -- The same delivery round carries explicit reports for the symbolic gate.
+      have hterminal : participants.length = 7 →
+          Symbolic.Complete (dnode f ((Net f).doSend n t) n).fast.signal := by
+        intro hp k hk1 _ hkh
+        have hk2 := (node_is_byz_false k).2 hkh
+        obtain ⟨o, ho⟩ := (terminalNet_of_valid RT hv1).sent k hp (hstates k hk1 hk2).2.2
+        have hrecv := (terminalNet_of_valid RT hvt).recv n k o (hdel _ ho hk1 hk2)
+        exact ⟨o, dnode_reports_mono RT hvt hrT n hrecv⟩
       have key : (dnode f ((Net f).doSend n t) n).candInput ≠ none := by
         obtain ⟨hs, hssent⟩ := (dnode_doSend_grp n t).2.2 hout'
         have hssent' : (dnode f ((Net f).doSend n t) n).fast.grp.stateSent = true :=
           (dnode_grp_mono RT hv1 hr1T n).2.2.2.1 (hstates n hn1 hn2).2.1
         obtain ⟨sX, sJ, σ, hch⟩ := exists_chain f RT hvs
-        simp only [chain_dnode hch] at hss hvs' hrs hvv' hs hssent' hin ⊢
-        refine das_candInput_ne_none hch.2.2.1 hs hssent' hin hss hvv' fun k hk1 hk2 =>
-          ⟨hvs' k hk1 hk2, hrs k hk1 hk2⟩
+        simp only [chain_dnode hch] at hss hvs' hrs hvv' hs hssent' hin hterminal ⊢
+        exact das_candInput_ne_none hch.2.2.1 hs hssent' hin hss hvv'
+          (fun k hk1 hk2 => ⟨hvs' k hk1 hk2, hrs k hk1 hk2⟩) hterminal
       obtain ⟨o, h1, h2, -⟩ := dnode_doSend_lock n t
       rw [← h2] at key
       have h3 := Lock.send_cand_ne_none (tro := ((dnode f t n).troOutputs.lookup 0).isSome)

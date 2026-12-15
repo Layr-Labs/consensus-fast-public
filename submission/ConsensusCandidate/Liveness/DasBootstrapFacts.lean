@@ -132,8 +132,11 @@ theorem handleMsg_votePayload (s : Node) (src : ℕ) {p : ByteString} (hp : Vote
   · exact handleMsg_hintRow_rec src s S c isFinal body hmk hS
   · have hzv : isZeroVoteOwn src = false := rfl
     have hpn : isZeroPreNom src = false := rfl
-    simp only [Node.handleMsg, decodeActivated, Fast.recv, hpn, hzv, hzs, h5,
+    simp only [Node.handleMsg, Node.ordinaryMsg, Fast.additional, Fast.readPositive, readMarked, symbolPacket, decodeActivated, Fast.recv, hpn, hzv, hzs, h5,
       decide_true, Bool.false_eq_true, ite_false, ite_true]
+    have hsym : ([] : ByteString) ≠ [253, 23, 0] := by decide
+    have hmark : ([] : ByteString) ≠ [253, 23, 1] := by decide
+    simp only [hsym, hmark, List.take_nil, and_false, false_and, ite_false]
     change ∃ o, (src, o) ∈ (s.fast.recvVote src none).voteMsgs
     unfold Fast.recvVote
     split_ifs with h
@@ -292,6 +295,9 @@ theorem fastSend_vote_report (nid : ℕ) (s : Node)
         encodeVoteOwnFor nid ∈ (s.fastSend nid).2) ∨
       ∃ v, (s.fastSend nid).1.fast.vote = some (some v) ∧ s.fast.rowResent = false ∧
         s.fast.voteTicks = 0 ∧ (s.troOutputs.lookup 0).isSome = false := by
+  by_cases hr : s.replacing (s.fastSend nid).1.fast = true
+  · obtain ⟨v, hv, -, h⟩ := replacing_spec hr
+    exact .inr (.inr ⟨v, hv, h⟩)
   have hfv := (fastSend_fast nid s).2.2.2.1
   rw [hfv] at hnew
   rcases Fast.castVote_report ((preCast_fields nid s).1.trans hold) hnew with ⟨p, hp, h⟩ | ⟨v, hp, hins, hvo⟩ |
@@ -299,9 +305,9 @@ theorem fastSend_vote_report (nid : ℕ) (s : Node)
   rotate_right
   · exact .inr (.inr ⟨v, hfv.trans hv, (preCast_resent nid s).symm.trans hrs,
       (preCast_voteTicks nid s).symm.trans ht, htro⟩)
-  · exact .inl ⟨p, List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hp)), h⟩
+  · exact .inl ⟨p, original_mem hr hp, h⟩
   · refine .inr (.inl ⟨v, (Node.ownReference_spec.1 hp).1, ?_,
-      List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ hvo))⟩)
+      original_mem hr hvo⟩)
     rw [(fastSend_sent nid s).1]
     exact hins
 
@@ -354,7 +360,7 @@ theorem handleMsg_bootTicks (msg : Message) (s : Node) :
     cases s.fast.preNomMsgs.find? fun e => decide (e.1 = src) with
     | none => rfl
     | some p => exact hv src (some p.2) s.fast
-  unfold Node.handleMsg
+  unfold Node.handleMsg Node.ordinaryMsg
   split
   · rfl
   · simp only [Fast.recv]
@@ -439,7 +445,7 @@ theorem handleMsg_rowResent (msg : Message) (s : Node) :
     cases s.fast.preNomMsgs.find? fun e => decide (e.1 = src) with
     | none => rfl
     | some p => exact hv src (some p.2) s.fast
-  unfold Node.handleMsg
+  unfold Node.handleMsg Node.ordinaryMsg
   split
   · rfl
   · simp only [Fast.recv]
@@ -524,7 +530,7 @@ theorem handleMsg_voteTicks (msg : Message) (s : Node) :
     cases s.fast.preNomMsgs.find? fun e => decide (e.1 = src) with
     | none => rfl
     | some p => exact hv src (some p.2) s.fast
-  unfold Node.handleMsg
+  unfold Node.handleMsg Node.ordinaryMsg
   split
   · rfl
   · simp only [Fast.recv]
@@ -663,7 +669,7 @@ theorem handleMsg_crhPhase (msg : Message) (s : Node) :
     cases s.fast.preNomMsgs.find? fun e => decide (e.1 = src) with
     | none => rfl
     | some p => exact hv src (some p.2) s.fast
-  unfold Node.handleMsg
+  unfold Node.handleMsg Node.ordinaryMsg
   split
   · rfl
   · simp only [Fast.recv]
