@@ -1,6 +1,7 @@
 import Consensus.Model.Serialization
 import Consensus.Model.ConfigByzantineStandard
 import ConsensusCandidate.Specs.MvaImplWithTRO
+import ConsensusCandidate.Specs.Strict
 
 /-!
 # The Das protocol
@@ -1624,9 +1625,9 @@ end
 /-- Separate advertisements on a serialized link. The ordinary decoder
 drops the extra bytes and fallback proposals use the unpadded encoding. -/
 def inputPadFor (nid : ℕ) (_ : ConsensusVal) : ℕ :=
-  if nid == 0 then 9 else if nid == 2 then 19
-  else if nid == 3 then 31 else if nid == 4 then 22
-  else if nid == 5 then 7 else if nid == 6 then 8 else 0
+  if nid == 0 then 9 else if nid == 2 then 21
+  else if nid == 3 then 32 else if nid == 4 then 8
+  else if nid == 5 then 2 else if nid == 6 then 5 else 0
 
 /-- The payload carrying the sender's input, with sender-specific zero padding. Even `code = 2 * nid`
 selects paced encoding (`248 :: replicate p 0 ++ e`); odd `code = 2 * nid + 1` selects unpadded
@@ -2615,8 +2616,8 @@ def checkedHintKey (v : ConsensusVal) (L : List ConsensusVal) : Option ℕ :=
 /-- The 0-byte payload acknowledging a commit for the sender's Hop-2 row quorum or voted value. -/
 def encodeRowAck : ByteString := []
 
-/-- Own votes always use their explicit tag. -/
-def isZeroVoteOwn (_nid : ℕ) : Bool := false
+/-- The two reserves can vote for their own advertisements using the empty payload. -/
+def isZeroVoteOwn (nid : ℕ) : Bool := nid == 1 || nid == 2
 
 /-- A reserved empty packet from the final participant carries the
 fixed roster omitting the two earliest leaders. Keep the two row shapes
@@ -2634,7 +2635,7 @@ def isZeroRow (nid : ℕ) (r : Row) : Bool :=
   | .pref ps => decide (nid = 5) && decide (r.1 = [2, 3, 4, 5, 6]) && ps.isEmpty
   | .full vs => decide (nid ≠ 5) && decide (r.1 = [2, 3, 4, 5, 6]) && vs.isEmpty
 
-/-- The ordinary own-proposal vote uses a one-byte tag. -/
+/-- Use a one-byte tag unless the empty packet is reserved for this own vote. -/
 def encodeVoteOwnFor (nid : ℕ) : ByteString :=
   if isZeroVoteOwn nid then [] else encodeVoteOwn
 
@@ -3215,10 +3216,16 @@ def prefValues (v : ConsensusVal) (votes : List ConsensusVal) : List ByteString 
   let e := ConsensusValSerial.encode v
   (votes.filter fun w => !rankLt e (ConsensusValSerial.encode w)).map ConsensusValSerial.encode
 
-/-- A report for the group omitting 0 and 5 can refer to participant
-1's previously checked hints alone. No additional values are needed. -/
+/-- These reports can refer to previously checked hints alone.
+A report with no values is still subject to the group and origin checks. -/
 def reserveReport (nid : ℕ) (S : List ℕ) : Bool :=
-  participants.length == 7 && nid == 1 && S == [1, 2, 3, 4, 6]
+  participants.length == 7 &&
+    ((nid == 1 && (S == [1, 2, 3, 4, 6] || S == [1, 3, 4, 5, 6] ||
+        S == [1, 2, 4, 5, 6] || S == [1, 2, 3, 5, 6])) ||
+     (nid == 2 && (S == [2, 3, 4, 5, 6] || S == [0, 2, 4, 5, 6] ||
+        S == [0, 2, 3, 5, 6] || S == [0, 2, 3, 4, 6])) ||
+     (nid == 3 && (S == [0, 2, 3, 4, 6] || S == [0, 1, 3, 5, 6] ||
+        S == [0, 2, 3, 5, 6] || S == [0, 1, 2, 3, 6])))
 
 /-- Row body emitted by `nid` for group `S` and threshold `v` (outside the `OwnRow` fast path). -/
 def rowBody (nid : ℕ) (S : List ℕ) (v : ConsensusVal) (votes : List ConsensusVal) : RowBody :=
@@ -3647,29 +3654,34 @@ def Fast.remoteOrder (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : L
   let ids := c.map Prod.fst
   (F.inMsgs.map Prod.fst).filter fun j => j != nid && inNats j ids
 
-/-- A usable first advertisement or a local checkpoint can name a
-candidate roster. The final reporter distinguishes an empty checkpoint
-from a first advertisement by the backup. A leading advertisement
-from 6 lets 2 and 5 name the five participants between 0 and 6.
-Participant 5 can use the canonical prefix roster when the checkpoint and the first
-reserve advertisement have arrived. A pair before the first local
-checkpoint can name a roster. Participant 2 uses this rule when both
-backup leaders and the final participant remain in the roster.
-No timing observation certifies an omitted participant. -/
+/-- Participant 6 can report the group omitting the first two
+leaders on an early self delivery. Participants 2 and 5 can name the
+same group when they hear those leaders in reverse order. If the first
+remote sender heard by 1 is among 2 through 5, it can name a group
+omitting that sender and 0. A receiver checks the evidence separately. -/
 def Fast.rowExclusions (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : List ℕ :=
   let checkpoint := inNats nid F.hint0Recv
   match F.remoteOrder nid c with
   | [] => if nid == 6 && checkpoint then [0, 1] else []
   | [x] =>
     if nid == 6 && x != 0 then (if x == 1 then [1, 2] else [0, x])
-    else if nid == 1 && x == 5 then [0, 5]
+    else if nid == 1 && (x == 2 || x == 3 || x == 4 || x == 5) then [0, x]
     else if (nid == 2 || nid == 5) && x == 6 then [0, 6]
     else if nid == 5 && checkpoint && (x == 2 || x == 4) then [0, 1]
     else []
+  | [1, 0] =>
+    if nid == 2 || nid == 5 then [0, 1] else []
   | [a, b] =>
-    let reserve := nid == 2 && a != 1 && b != 1 && a != 6 && b != 6
-    if !checkpoint && a != 0 && (reserve || nid == 5 || (nid == 4 && (a == 5 || b == 5)))
-      then [a, b] else []
+    -- Retain direct votes when both 1 and 6 may have sent rows.
+    let reserve := nid == 2 && a != 1 && b != 1 && a != 6 && b != 6 && decide (b < a)
+    let second := nid == 2 && a == 1 && (b == 3 || b == 4)
+    let third := nid == 3 && ((a == 1 && (b == 4 || b == 5)) || (a == 5 && b == 4))
+    let fourth := nid == 4 && (a == 5 || b == 5) && a != 2 && b != 2
+    let fifth := nid == 5 && !((a == 3 || a == 4) && b == 2)
+    -- After a checkpoint the reserve can finish a pending pair.
+    let pending := nid == 2 && (b == 6 || (a == 5 && b == 1))
+    let early := reserve || second || third || fourth || fifth
+    if a != 0 && (if checkpoint then pending else early) then [a, b] else []
   | _ => []
 
 /-- Ordinary evidence checks still apply to each candidate group. -/
@@ -3701,8 +3713,8 @@ def Fast.rowTarget (nid : ℕ) (c : List (ℕ × ConsensusVal)) (votes : List Co
 /-- Select a locally validated proposal. The primary has first preference
 when it leads the remote order. Participant 1 can also choose its
 own proposal when 6 leads. A local checkpoint lets the two reserves
-proceed with a short prefix. After a contested leading pair, other roles
-wait for another advertisement before choosing a leader. -/
+proceed with a short prefix. Participants 3 and 4 can back 1 when
+the next advertisement comes from their immediate predecessor. -/
 def Fast.slotPick (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : Option ℕ :=
   let ids := c.map Prod.fst
   let checkpoint := inNats nid F.hint0Recv
@@ -3715,10 +3727,18 @@ def Fast.slotPick (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : Opti
       if nid == 1 && a == 6 then some 1
       else if checkpoint && (nid == 2 || nid == 5) && a == 1 then some a
       else none
+    | [1, 2] => if nid == 3 then some 1 else none
+    | [1, 3] => if nid == 4 then some 1 else none
     | a :: 0 :: rest =>
       if nid == 1 then some 1
       else if nid == 2 && a == 1 then
-        if checkpoint then some 2 else if rest.isEmpty then none else some 0
+        if rest.isEmpty then none else some 0
+      else if nid == 5 && a == 1 then
+        if rest.isEmpty then none else some 0
+      else if nid == 5 && 2 < a then
+        match rest with
+        | [] => none
+        | b :: _ => if b == 1 then some 1 else some 0
       else
         match rest with
         | [] => none
@@ -3983,22 +4003,44 @@ def strictKey (i : ℕ) (u : List ℕ) : ℕ :=
   if i == 6 && !inNats 0 u && !inNats 1 u then 0
   else ((participants.find? fun j => j != 0 && !inNats j u).getD 0)
 
-/-- The original roster can always be used by a nonprimary reporter.
-An alternative interpretation must preserve the reporter's exclusions. -/
-def strictAllowed (i : ℕ) (u q : List ℕ) : Bool :=
+/-- A reporter can always use its original roster. Participant 2 can
+cover multiple rosters omitting 1. Participant 1 can cover rosters
+omitting the first missing member in the order 3, 2, 4. Require an
+explicit vote from that participant when two reports could overlap. -/
+def strictAllowed (i : ℕ) (u q V : List ℕ) : Bool :=
   if i = 0 then false
   else if q = u then true
   else if i = 1 then
-    if u = [1, 2, 3, 4, 6] then
+    if Strict.reserveKey u ≠ 0 then
+      decide (Strict.reserveKey u ∉ q) && Strict.priority (Strict.reserveKey u) q
+    else if u = [1, 2, 3, 4, 6] then
       decide (6 ∉ q) && (decide (0 ∉ q) || decide (5 ∉ q))
     else decide (u = [1, 2, 3, 4, 5]) && decide (6 ∉ u) && decide (6 ∉ q)
+  else if i = 2 then
+    decide (u = [2, 3, 4, 5, 6]) && decide (1 ∉ u) && decide (1 ∉ q)
   else if i = 6 then
-    let k := strictKey i u
-    inNats k participants && decide (k ∉ u) && decide (k ∉ q)
+    if u = [0, 3, 4, 5, 6] then
+      decide (1 ∉ q) && (decide (0 ∉ q) || decide (2 ∉ q) || inNats 2 V)
+    else if Strict.reserveKey u ≠ 0 then
+      decide (Strict.reserveKey u ∉ q) &&
+        (decide (0 ∉ q) || decide (1 ∉ q) ||
+        decide (Strict.priority (Strict.reserveKey u) q ≠ true) || inNats 1 V)
+    else
+      let k := strictKey i u
+      inNats k participants && decide (k ≠ 1) && decide (k ∉ [2, 3, 4]) &&
+        decide (k ∉ u) && decide (k ∉ q)
   else if i = 5 then
-    let k := strictKey i u
-    inNats k participants && decide (k ≠ 0) && decide (k ≠ 6) &&
-      decide (k ∉ u) && decide (0 ∉ u) && decide (k ∉ q) && decide (6 ∉ q)
+    if u = [2, 3, 4, 5, 6] then
+      decide (1 ∉ q) && decide (6 ∉ q) && inNats 2 V
+    else if Strict.reserveKey u ≠ 0 then
+      decide (Strict.reserveKey u ∉ q) && decide (6 ∉ q) &&
+        (decide (0 ∉ q) || decide (1 ∉ q) ||
+        decide (Strict.priority (Strict.reserveKey u) q ≠ true) || inNats 1 V)
+    else
+      let k := strictKey i u
+      inNats k participants && decide (k ≠ 1) && decide (k ∉ [2, 3, 4]) &&
+        decide (k ≠ 0) && decide (k ≠ 6) &&
+        decide (k ∉ u) && decide (0 ∉ u) && decide (k ∉ q) && decide (6 ∉ q)
   else false
 
 /-- Exactly five positions on this path. Check membership of the roster
@@ -4007,31 +4049,55 @@ def strictRoster (q : List ℕ) : Bool :=
   decide (q.length = 5) && decide (q.length ≤ participants.length) &&
     subNats participants q && isQuorumB q
 
+/-- An ordinary interpretation can use the original rules, or one row
+with four explicit votes and a common designated omission. -/
+def strictOrdinary (i : ℕ) (u q V : List ℕ) : Bool :=
+  strictAllowed i u q V ||
+    (let k := Strict.singleKey u
+     decide (i ≠ 0) && decide (i ≠ 1) && decide (i ≠ 6) &&
+       (decide (i ≠ 2) || decide (0 ∉ u)) && strictRoster u &&
+       inNats k participants && decide (k ≠ 0) && decide (k ∉ u) && decide (k ∉ q) &&
+       q.all (fun j => decide (j = i) || inNats j V))
+
+/-- A report with a designated voter requires that voter in every
+ordinary roster. At the designated node, the node's own explicit vote
+allows a direct check instead. -/
+def strictPermit (nid i : ℕ) (u q V : List ℕ) : Bool :=
+  let l := Strict.localVoter i u
+  let active := Strict.designated i u
+  ((decide (active ≠ true) || inNats l q) && strictOrdinary i u q V) ||
+    (active && inNats l V && decide (l = nid))
+
 /-- The primary participates only with its own matching advertisement. -/
 def Fast.strictPrimary (x : ConsensusVal) (F : Fast) : Bool :=
   F.inMsgs.any fun m => decide (m.1 = 0) && isVoteFor x (some m.2)
 
-/-- This row can contribute a third origin only with its sender's own
-authenticated advertisement. Receiving a header alone never suffices. -/
-def Fast.hasTriangle (F : Fast) : Bool :=
-  F.grp.rowMsgs.any fun m => decide (m.1 = 1) && decide (m.2.1 = [1, 2, 3, 4, 6])
+/-- Only the listed reports can help establish origin. In each case
+the sender must also advertise the value being tested. -/
+def Fast.originRow (i : ℕ) (F : Fast) : Bool :=
+  F.grp.rowMsgs.any fun m => decide (m.1 = i) &&
+    ((i == 1 && (decide (m.2.1 = [1, 2, 3, 4, 6]) ||
+        decide (m.2.1 = [1, 3, 4, 5, 6]) ||
+        decide (m.2.1 = [1, 2, 4, 5, 6]) || decide (m.2.1 = [1, 2, 3, 5, 6]))) ||
+      (i == 2 && decide (m.2.1 = [2, 3, 4, 5, 6])))
 
-def Fast.strictAux (x : ConsensusVal) (F : Fast) : Bool :=
-  F.inMsgs.any fun m => decide (m.1 = 1) && isVoteFor x (some m.2)
+def Fast.strictAux (i : ℕ) (x : ConsensusVal) (F : Fast) : Bool :=
+  F.inMsgs.any fun m => decide (m.1 = i) && isVoteFor x (some m.2)
 
 /-- The symbol can fill position 1 only while 0 is outside the roster.
 If the primary is honest, its advertisement binds this claim. Otherwise
 the roster excludes a known fault in the intersection argument. The
 same reasoning preserves an honest positive among three positions. -/
-def Fast.strictSupports (q V : List ℕ) (x : ConsensusVal) (deferred : Bool) (F : Fast) : Bool :=
+def Fast.strictSupports (nid : ℕ) (q V : List ℕ) (x : ConsensusVal) (deferred : Bool) (F : Fast) : Bool :=
   q.all (fun j => inNats j V ||
-    (F.grp.rowMsgs.any fun m => decide (m.1 = j) && strictAllowed j m.2.1 q) ||
+    (F.grp.rowMsgs.any fun m => decide (m.1 = j) && strictPermit nid j m.2.1 q V) ||
     (deferred && decide (j = 1) && decide (0 ∉ q) &&
       F.endorsements.claim && F.strictPrimary x)) &&
   isWeakQuorumB (q.filter fun j => inNats j V ||
     (deferred && decide (j = 1) && decide (0 ∉ q) &&
       F.endorsements.claim && F.strictPrimary x) ||
-    (decide (j = 1) && decide (0 ∉ q) && F.hasTriangle && F.strictAux x))
+    (decide (j = if 1 ∈ q then 1 else 2) && decide (0 ∉ q) &&
+       F.originRow j && F.strictAux j x))
 
 /-- Prefer the direct positive roster. With exactly five reports only their
 union can work. Larger collections may use a row label or another quorum. -/
@@ -4077,12 +4143,12 @@ can only be made by a participant with a frozen unmarked positive. -/
 def Fast.strictFor (nid : ℕ) (x : ConsensusVal) (F : Fast) : Option Ballot :=
   let V := F.voters (isVoteFor x)
   if decide (3 ≤ V.length) ||
-      (decide (2 ≤ V.length) && (F.endorsements.claim || F.hasTriangle)) then
+      (decide (2 ≤ V.length) && (F.endorsements.claim || F.originRow 1 || F.originRow 2)) then
     if inNats nid V || (F.grp.row.isSome && inNats nid (F.grp.rowMsgs.map Prod.fst)) then
       if decide (5 ≤ V.length + F.grp.rowMsgs.length) ||
           (F.endorsements.claim && decide (4 ≤ V.length + F.grp.rowMsgs.length)) then
         ((F.strictChoices nid V).find? fun p =>
-          F.strictSupports p.1 V x p.2 && (decide (0 ∉ p.1) || F.strictPrimary x) &&
+          F.strictSupports nid p.1 V x p.2 && (decide (0 ∉ p.1) || F.strictPrimary x) &&
           strictRoster p.1).map fun p => (p.1, x)
       else none
     else if nid != 0 && F.vote.join.isSome && F.endorsements.mark.isNone &&
@@ -4099,7 +4165,7 @@ def Fast.strictFor (nid : ℕ) (x : ConsensusVal) (F : Fast) : Option Ballot :=
 candidate values or row interpretations while too few packets are present. -/
 def Fast.strictCommit (nid : ℕ) (F : Fast) : Option Ballot :=
   if (decide (3 ≤ F.voteMsgs.length) ||
-      (decide (2 ≤ F.voteMsgs.length) && (F.endorsements.claim || F.hasTriangle))) &&
+      (decide (2 ≤ F.voteMsgs.length) && (F.endorsements.claim || F.originRow 1 || F.originRow 2))) &&
       (decide (5 ≤ F.voteMsgs.length + F.grp.rowMsgs.length) ||
         (F.endorsements.claim && decide (4 ≤ F.voteMsgs.length + F.grp.rowMsgs.length)) ||
         (nid != 0 && F.endorsements.mark.isNone && decide (4 ≤ F.voteMsgs.length))) then
@@ -4522,7 +4588,6 @@ def hintCandsFilteredRk (_nid _rk : ℕ) (_proposal : Option ConsensusVal) (_vot
   let cap := if _votes.length ≤ 12 then _rk
     else if _nid == 1 && _votes.length == 16 then 7
     else if _nid == 3 && _votes.length == 14 then 4
-    else if _nid == 4 && _votes.length == 18 then 7
     else 8
   l.take cap
 
@@ -4570,7 +4635,7 @@ def hintSchedule (nid n : ℕ) (isFb : Bool) : ℕ × ℕ × ℕ × ℕ × ℕ �
       else if nid == 3 then 5 else if nid == 5 then 6 else 7
     -- Keep the original alternate stream. A fourth ordinary batch at
     -- participant 5 carries up to five exact references.
-    if nid == 1 && !isFb then (7, 16, 23, 23, 6, 7)
+    if nid == 1 && !isFb then (7, 15, 22, 22, 6, 7)
     else if nid == 3 && !isFb then (9, 14, 20, 20, 8, 6)
     else if nid == 4 && !isFb then (10, 18, 24, 24, 9, 6)
     else if nid == 5 && !isFb then (8, 16, 22, 27, 7, 5)
@@ -4909,15 +4974,17 @@ def Node.crhCalls (nid : ℕ) (s : Node) : List ByteString :=
   if participants.length == 7 && fullStateSize == 3 then
     if s.fast.crhPhase == 1 && !s.fast.inSent then
       let copies := if s.isFbHint || nid == 0 then 1
-        else if nid == 1 then 18 else if nid == 2 then 9
-        else if nid == 3 || nid == 4 then 2
-        else if nid == 5 then 6 else 1
+        else if nid == 1 then 18 else if nid == 2 then 8
+        else if nid == 4 then 12 else if nid == 5 then 10
+        else if nid == 6 then 7 else 1
       List.replicate copies [1]
     else if s.fast.crhPhase == 2 && s.fast.inSent then
       if nid == 0 && s.isFbHint then []
       else
         let copies := if nid == 0 then 188 else if s.isFbHint then 240
-          else if nid == 5 then 60 else if nid == 6 then 65 else 52
+          else if nid == 2 then 51 else if nid == 3 || nid == 4 then 53
+          else if nid == 5 then 57 else if nid == 6 then 60
+          else if nid == 1 then 72 else 52
         List.replicate copies [2]
     else if nid == 0 && s.fast.vote.isSome && s.fast.voteTicks == 0 then
       List.replicate 1080 [3]

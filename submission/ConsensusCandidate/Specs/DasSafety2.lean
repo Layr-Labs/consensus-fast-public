@@ -1074,9 +1074,9 @@ def das_strictFacts {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
   row i u := ∃ d, ((impl f).node st i).fast.grp.row = some (u, d)
   mark := (das_symFacts hval).mark
   advert := (das_symFacts hval).advert
-  aux x := ((impl f).node st 1).fast.endorsements.advertised = some x ∧
-    x ∈ ((impl f).node st 1).validVotes
-  aux_unique := fun _ _ _ hx hy => Option.some.inj (hx.1.symm.trans hy.1)
+  aux i x := ((impl f).node st i).fast.endorsements.advertised = some x ∧
+    x ∈ ((impl f).node st i).validVotes
+  aux_unique := fun _ _ _ _ hx hy => Option.some.inj (hx.1.symm.trans hy.1)
   key := strictKey
   vote_unique := fun _ _ _ _ hx hy => Option.some.inj (Option.some.inj (hx.symm.trans hy))
   row_unique := by
@@ -1090,6 +1090,20 @@ def das_strictFacts {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
   positive := (das_symFacts hval).positive
   source := (das_symFacts hval).source
   unique := (das_symFacts hval).unique
+
+/-- A local positive or report is recorded only by an honest step. -/
+private theorem strict_receiver_honest {st : (impl f).State}
+    (hval : (impl f).sem.ValidState st) {n : ℕ} {x : ConsensusVal}
+    (h : (n, some x) ∈ ((impl f).node st n).fast.voteMsgs ∨
+      ∃ r, ((impl f).node st n).fast.grp.row = some r) : nodeAssump n = .honest := by
+  apply (node_is_byz_false n).1
+  induction hval with
+  | init => simp [node_init, Node.init] at h
+  | @step st st' _ hs ih =>
+    rcases step_fast_source hs n with e | ⟨_, hn, _⟩
+    · rw [e] at h
+      exact ih h
+    · exact hn
 
 /-- Project an ordinary certificate into the original facts. An honest
 symbolic voter supplied the value if 0 is honest. Otherwise 0 is a
@@ -1116,21 +1130,26 @@ theorem das_strict_regular {st : (impl f).State} (hval : (impl f).sem.ValidState
       rw [e] at hv
       exact .inl hv
     · exact .inr ⟨rfl, absent, h0⟩
-  obtain ⟨_, primary, rows, w, hw, hsub, vote⟩ := h
+  obtain ⟨self, primary, rows, w, hw, hsub, vote⟩ := h
+  have honest := strict_receiver_honest hval self
   refine ⟨hq, fun h0 hh => das_advertised hval n (primary h0) ((node_is_byz_false 0).2 hh),
     fun i hi hh => ?_, w, hw, hsub, fun i hi hh => ?_⟩
   · have hb := (node_is_byz_false i).2 hh
     rcases rows i hi with hv | ⟨u, d, hr, ha⟩ | hs
     · exact .inl (V.voteRecv n _ hv hb)
-    · exact .inr (.inl ⟨u, ⟨d, G.rowRecv n _ hr hb⟩, ha⟩)
+    · exact .inr (.inl ⟨u, ⟨d, G.rowRecv n _ hr hb⟩,
+        ha.map (fun j hv hh' => V.voteRecv n _ hv ((node_is_byz_false j).2 hh'))
+          (fun _ e => e.symm ▸ honest)⟩)
     · exact (resolve i hh hs).imp_right (.inr ·)
-  · rcases vote i hi with hv | hs | ⟨rfl, h0, had, ⟨u, d⟩, hm⟩
+  · rcases vote i hi with hv | hs | ⟨haux, h0, had, ⟨u, d⟩, hm⟩
     · exact .inl (V.voteRecv n _ hv ((node_is_byz_false i).2 hh))
-    · exact (resolve i hh hs).imp_right (fun e => ⟨e.1, e.2.1, .inl e.2.2⟩)
-    · have hb := (node_is_byz_false 1).2 hh
-      have hy := (das_advertInv hval).recv n (1, b.2) had hb
-      have hvalid := V.recv n (1, b.2) had hb
-      exact .inr ⟨rfl, h0, .inr ⟨⟨hy.1, hvalid.1⟩, u, d, G.rowRecv n _ hm hb⟩⟩
+    · refine (resolve i hh hs).imp_right (fun e => ⟨?_, e.2.1, .inl e.2.2⟩)
+      have h1 : 1 ∈ b.1 := e.1 ▸ hsub hi
+      simpa only [Strict.auxAt, if_pos h1] using e.1
+    · have hb := (node_is_byz_false i).2 hh
+      have hy := (das_advertInv hval).recv n (i, b.2) had hb
+      have hvalid := V.recv n (i, b.2) had hb
+      exact .inr ⟨haux, h0, .inr ⟨⟨hy.1, hvalid.1⟩, u, d, G.rowRecv n _ hm hb⟩⟩
 
 /-- For a switch, all peers must have endorsed the primary's value. -/
 theorem das_strict_commit {st : (impl f).State} (hval : (impl f).sem.ValidState st)
@@ -1211,9 +1230,9 @@ theorem das_commit_report {st : (impl f).State} (hval : (impl f).sem.ValidState 
   obtain ⟨-, -, hq, -, hC⟩ := (das_groupInv hval).commit n b h
   rcases hC with ⟨h7, _, hlocal⟩ | ⟨_, hC⟩
   · rcases das_strict_commit hval hq hlocal with C | C
-    · obtain ⟨i, _, hi, hh, hv | ⟨rfl, ha, ⟨u, d, hr⟩, _⟩⟩ := C.genuine f h7
+    · obtain ⟨i, _, hi, hh, hv | ⟨_, ha, ⟨u, d, hr⟩, _⟩⟩ := C.genuine f h7
       · exact ⟨i, hi, hh, .inl hv⟩
-      · exact ⟨1, hi, hh, .inr ⟨(u, d), hr, ha.2⟩⟩
+      · exact ⟨i, hi, hh, .inr ⟨(u, d), hr, ha.2⟩⟩
     · obtain ⟨i, _, hi, hh, hv⟩ := C.genuine f h7
       exact ⟨i, hi, hh, .inl hv⟩
   rcases hC with hC | hC | hC | hC
