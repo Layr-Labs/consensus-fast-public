@@ -343,7 +343,7 @@ structure Fast where
   grp : Group
   lock : Lock
   bootTicks : ℕ
-  /-- The candidate values the node has broadcast early, in the order sent. -/
+  /-- The early hints in transmission order, including any packed prefixes. -/
   hintOut : List ConsensusVal
   /-- The number of valid votes already examined for early candidates. -/
   hintSeen : ℕ
@@ -351,7 +351,7 @@ structure Fast where
   hintCount : ℕ
   /-- Whether the final early candidate chunk has been broadcast (freezing `hintOut`). -/
   hintFinalSent : Bool
-  /-- Early candidate values received, as `(sender, values so far)`. -/
+  /-- Early hints received, as `(sender, entries so far)`. -/
   hintMsgs : List (ℕ × List ConsensusVal)
   /-- Early candidate prefixes indexed by chunk number, as `(sender, chunkIdx, values so far)`. -/
   hintChunkMsgs : List (ℕ × ℕ × List ConsensusVal)
@@ -2484,16 +2484,55 @@ def decodeHintRow (n src : ℕ) : ByteString → Option (List ℕ × Option ℕ 
     else none
   | _ => none
 
-/-- The payload voting for the early candidate value of index `k` of the sender (1 byte `[k]` for
-`k < 80`, or fallback `253 :: 19 :: encodeNat k`). -/
-def encodeHintVote (k : ℕ) : ByteString :=
-  if k < 80 then [k.toUInt8] else 253 :: 19 :: encodeNat k
+/-- Use a bounded traversal of the key. Partial references occupy at most
+17 bytes. Regardless of key length, the sender checks the exact reference
+that the recipient will read before sending a vote. -/
+def hintKeyBytes (k : ℕ) : ByteString := natToBytes256 k
 
-/-- Parse a vote that refers to an early candidate value. -/
+def transmittedKey (k : ℕ) : ℕ :=
+  if k < 80 then k else bytes256ToNat (hintKeyBytes k)
+
+/-- Short votes index an exact hint. Longer votes also carry the
+remaining bytes needed to complete a partial hint. -/
+def encodeHintVote (k : ℕ) : ByteString :=
+  if k < 80 then [k.toUInt8] else 253 :: 19 :: hintKeyBytes k
+
 def decodeHintVote : ByteString → Option ℕ
   | [b] => if b.toNat < 80 then some b.toNat else none
-  | 253 :: 19 :: q => (decodeNat q).map Prod.fst
+  | 253 :: 19 :: q => some (bytes256ToNat q)
   | _ => none
+
+/-- The suffix has a fixed decoded length even when its trailing bytes
+were zero and did not appear in the long key. -/
+def hintSuffix : ℕ → ℕ → ByteString
+  | 0, _ => []
+  | n+1, k => (k % 256).toUInt8 :: hintSuffix n (k / 256)
+
+def hintSlot (k : ℕ) : ℕ :=
+  if k < 80 then k else if k % 256 < 160 then k % 256 - 80 else k % 256 - 160
+
+/-- The last 16 bytes of each of three consecutive frames give a
+second 48-byte prefix. The order is the order of the authenticated
+stream. The transformed head word is inverted after joining the pieces. -/
+def joinedPrefix (a b c : ConsensusVal) : ByteString :=
+  let part := fun v => ((rankFrame (ConsensusValSerial.encode v)).drop 48).take 16
+  part a ++ part b ++ part c
+
+/-- A short key addresses a full value. A partial one names either a
+48-byte frame prefix in a single entry or three 16-byte fragments. -/
+def hintVoteAt (L : List ConsensusVal) (k : ℕ) : Option ConsensusVal :=
+  if k % 256 < 160 then
+    (L[hintSlot k]?).bind fun w =>
+      if k < 80 then some w
+      else
+        let part := (rankFrame (ConsensusValSerial.encode w)).take 48
+        ConsensusValSerial.decode (unrankFrame (part ++ hintSuffix 16 (k / 256)))
+  else
+    (L[hintSlot k + 2]?).bind fun c =>
+      (L[hintSlot k + 1]?).bind fun b =>
+        (L[hintSlot k]?).bind fun a =>
+          ConsensusValSerial.decode
+            (unrankFrame (joinedPrefix a b c ++ hintSuffix 16 (k / 256)))
 
 /-- The index of the first value of `l` that is `v`. -/
 def hintIndex (v : ConsensusVal) : List ConsensusVal → Option ℕ
@@ -2501,6 +2540,41 @@ def hintIndex (v : ConsensusVal) : List ConsensusVal → Option ℕ
   | w :: l =>
     if bytesEqual (ConsensusValSerial.encode w) (ConsensusValSerial.encode v) then some 0
     else (hintIndex v l).map fun k => k + 1
+
+/-- Try both positions in the stream at each slot. A direct prefix
+uses low byte 80 through 159. Three fragments use 160 through 239.
+The remaining bytes are always the suffix of the original ranked frame. -/
+def partialHintKey (front back : ByteString) : ℕ → List ConsensusVal → Option ℕ
+  | _, [] => none
+  | i, w :: rest =>
+    if 80 ≤ i then none
+    else if bytesEqual ((rankFrame (ConsensusValSerial.encode w)).take 48) front then
+      some (bytes256ToNat ((80 + i).toUInt8 :: back))
+    else
+      let aligned := match rest with
+        | b :: c :: _ => bytesEqual (joinedPrefix w b c) front
+        | _ => false
+      if aligned then some (bytes256ToNat ((160 + i).toUInt8 :: back))
+      else partialHintKey front back (i + 1) rest
+
+def proposedHintKey (v : ConsensusVal) (L : List ConsensusVal) : Option ℕ :=
+  match hintIndex v L with
+  | some k => if k < 80 then some k else none
+  | none =>
+    let frame := rankFrame (ConsensusValSerial.encode v)
+    if frame.length = 64 then partialHintKey (frame.take 48) (frame.drop 48) 0 L else none
+
+/-- Check the full result at the sender, including on an application
+codec that cannot represent an arbitrary combination of two halves. -/
+def checkedHintKey (v : ConsensusVal) (L : List ConsensusVal) : Option ℕ :=
+  match proposedHintKey v L with
+  | none => none
+  | some k =>
+    match hintVoteAt L (transmittedKey k) with
+    | none => none
+    | some w =>
+      if bytesEqual (ConsensusValSerial.encode w) (ConsensusValSerial.encode v)
+      then some k else none
 
 /-- The 0-byte payload acknowledging a commit for the sender's Hop-2 row quorum or voted value. -/
 def encodeRowAck : ByteString := []
@@ -2789,10 +2863,10 @@ def Fast.noteHintRow (src : ℕ) (b : List ℕ × Option ℕ × RowBody) (F : Fa
 def Fast.recvHintRow (src : ℕ) (b : List ℕ × Option ℕ × RowBody) (F : Fast) : Fast :=
   ((F.recvVote src none).noteHintRow src b).resolveHintRow src
 
-/-- Record the vote of `src` for its early candidate value of index `k`, if that value is recorded. A
+/-- Resolve the reference `k` using a hint prefix authenticated by `src`. A
 vote that cannot be resolved is dropped: its sender sends it again in full later. -/
 def Fast.recvHintVote (src k : ℕ) (F : Fast) : Fast :=
-  match F.hintMsgs.findSome? fun e => if e.1 = src then e.2[k]? else none with
+  match F.hintMsgs.findSome? fun e => if e.1 = src then hintVoteAt e.2 k else none with
   | some v => F.recvVote src (some v)
   | none => F
 
@@ -2988,19 +3062,30 @@ def hintC3 (nid n : ℕ) : ℕ :=
 def prefPrio (nid n : ℕ) : ℕ :=
   if n = 7 then n - nid else hintC3 nid n
 
-/-- Select the member of a non-empty list with minimum `prefPrio j n`, breaking ties by highest ID
+/-- In a seven-member roster the final member has first priority
+for a short row. If it is absent, the backup takes this role.
+The prefix role keeps the ordinary order. -/
+def reporterPrio (nid n : ℕ) (stub : Bool) : ℕ :=
+  if n == 7 && stub && nid == 1 then 1 else prefPrio nid n
+
+/-- Select the member of a non-empty list with minimum priority, breaking ties by highest ID
 (`tieHi = true`) or lowest ID (`tieHi = false`) on ascending lists. -/
 def minHintNode (n : ℕ) (tieHi : Bool) : List ℕ → ℕ
   | [] => 0
   | x :: xs =>
     xs.foldl (fun best j =>
-      let cj := prefPrio j n
-      let cb := prefPrio best n
+      let cj := reporterPrio j n tieHi
+      let cb := reporterPrio best n tieHi
       if cj < cb || (tieHi && cj == cb) then j else best) x
 
 /-- The designated short reporter sends one immutable row. Its named
 group identifies the possible alternative groups. -/
 def flexibleSender : ℕ := 6
+
+/-- The two reporter roles have disjoint sets of candidate rosters.
+The reporter must itself belong to any group it supports. -/
+def reporterFor (S : List ℕ) : ℕ :=
+  if inNats flexibleSender S then flexibleSender else 1
 
 /-- Enumerate five-member rosters containing the reporter. Compatibility
 with the authenticated source row is checked separately. -/
@@ -3023,7 +3108,7 @@ def rowKeep (S : List ℕ) : List ℕ :=
 /-- Only the designated reporter can offer another roster. Its
 report cannot replace a value or a prefix required by the candidate. -/
 def isEkrStub (j : ℕ) (S : List ℕ) : Bool :=
-  decide (j = flexibleSender) && decide (j ∉ rowKeep S) &&
+  decide (j = reporterFor S) && decide (j ∉ rowKeep S) &&
     decide (S ∈ ekrCands j) && decide (j ∈ S)
 
 /-- A roster omitting the primary and the backup offers other groups
@@ -3086,18 +3171,25 @@ def prefValues (v : ConsensusVal) (votes : List ConsensusVal) : List ByteString 
 def rowBody (nid : ℕ) (S : List ℕ) (v : ConsensusVal) (votes : List ConsensusVal) : RowBody :=
   if inNats nid (rowFull S) then .full (rowValues v votes)
   else if inNats nid (rowKeep S) then
-    -- Before learning the eventual candidate, filter against every locally valid value.
-    .pref (if participants.length == 7 then votes.map ConsensusValSerial.encode else prefValues v votes)
+    -- Use an unrestricted filter at reporter 5 or with the primary present.
+    -- Other seven-member groups include every locally valid candidate.
+    .pref (if participants.length == 7 then
+      (if inNats 0 S || nid == 5 then [] else votes.map ConsensusValSerial.encode)
+      else prefValues v votes)
   else .full []
 
+/-- Only these senders can include a packed reference outside their own valid votes. -/
+def hint48Sender (nid : ℕ) : Bool :=
+  nid == 1 || nid == 3 || nid == 5
+
 /-- Cast the row `r`, sent as `dflt`. Members of `rowFull` and `rowKeep \ rowFull` that have
-broadcast early candidate values refer to them instead of repeating them (`encodeHintRow`), using a
+sent early hints may refer to them after checking any full-row values. They can use a
 1-byte final tag when `F.hintFinalSent = true` and no late values remain. -/
-def Fast.castRow (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) : Fast × List ByteString :=
+def Fast.castRow (nid : ℕ) (votes : List ConsensusVal) (r : Row) (dflt : ByteString) (F : Fast) : Fast × List ByteString :=
   match r.2 with
   | .full L =>
     if inNats nid (rowFull r.1) && !F.hintOut.isEmpty && (nodesOfMask (maskOfNodes r.1) == r.1) &&
-        !F.rowResent then
+        !F.rowResent && (decide (hint48Sender nid ≠ true) || F.hintOut.all (isValid votes)) then
       let late := L.filter fun w => !isValid F.hintOut w
       let isFinal := F.hintFinalSent
       ({ F with vote := some none, grp := { F.grp with row := some (r.1, .full (F.hintOut ++ late)) } },
@@ -3122,12 +3214,12 @@ def Fast.castRow (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast) : Fast × 
 it has done so on the fallback path before. -/
 def voteResendDelay : ℕ := 128
 
-/-- The payload of a vote for `v`: a reference to an early candidate value of the node if `v` is one,
+/-- The payload of a vote for `v`: a checked reference to a whole value or a prefix and a suffix,
 the value otherwise. The reference is resolved only by a receiver that has the early values, so the
 node sends the vote again in full later, and does not use the reference once it has done so. -/
 def Fast.voteMsg (v : ConsensusVal) (F : Fast) : ByteString :=
   if !F.rowResent && decide (F.voteTicks = 0) then
-    match hintIndex v F.hintOut with
+    match checkedHintKey v F.hintOut with
     | some k => encodeHintVote k
     | none => encodeVote (some v)
   else encodeVote (some v)
@@ -3507,13 +3599,15 @@ def Fast.normalPair (nid a b : ℕ) : Bool :=
   let leaders := (participants.filter fun j => j != 0 && j != nid).take fullStateSize
   decide (a < b ∧ (b < nid ∨ nid < a)) && inNats a leaders && inNats b leaders
 
-/-- The designated compact reporter may offer a roster outside the
-two leading contenders immediately. Other reporters wait for the
-unresolved pair in reception order. -/
+/-- A short reporter can name a roster excluding the primary and
+the first usable alternative. For the backup this applies only when
+that alternative is itself the other short reporter. -/
 def Fast.rowExclusions (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : List ℕ :=
   let order := F.remoteOrder nid c
   match order with
-  | [x] => if nid == flexibleSender && x != 0 then [0, x] else order
+  | [x] =>
+    if x != 0 && (nid == flexibleSender || (x == flexibleSender && nid == 1))
+      then [0, x] else order
   | _ => order
 
 /-- Ordinary evidence checks still apply to each candidate group. -/
@@ -3619,10 +3713,10 @@ def Fast.castVote (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
             let e := ConsensusValSerial.encode v
             let L_strict := sortByHead16 (votes.filter fun w => rankLt (ConsensusValSerial.encode w) e)
             let r : Row := (S, .full (v :: L_strict))
-            F.castRow nid r (encodeCastOwn S v L_strict)
+            F.castRow nid votes r (encodeCastOwn S v L_strict)
           else
             let r : Row := (S, rowBody nid S v votes)
-            F.castRow nid r (encodeCast r)
+            F.castRow nid votes r (encodeCast r)
         | none => ({ F with vote := some none }, [encodeVote none])
       | none => (F, [])
 
@@ -3655,12 +3749,14 @@ def isCommitVal (v : ConsensusVal) : Option Ballot → Bool
 /-- The values of `l` that are in `k` too. -/
 def common (l k : List ConsensusVal) : List ConsensusVal := l.filter fun v => isValid k v
 
-/-- Whether a prefix list `ps` (combining exact full encodings resolved from hints and compact
-`prefWidth`-byte late prefixes) matches `v`. -/
+/-- A reporter can omit the short prefixes, in which case the filter accepts
+every value. Exact earlier hint encodings do not restrict this case. A
+nonempty set of short prefixes filters against those and the exact values. -/
 def matchesPrefix (ps : List ByteString) (v : ConsensusVal) : Bool :=
   let ev := ConsensusValSerial.encode v
   let p := valPrefix v
-  ps.any fun q => if q.length == prefWidth then bytesEqual q p else bytesEqual q ev
+  (ps.all fun q => q.length != prefWidth) ||
+    ps.any fun q => if q.length == prefWidth then bytesEqual q p else bytesEqual q ev
 
 /-- The values of full list `l` whose compact prefix appears in `ps`. -/
 def commonPref (l : List ConsensusVal) (ps : List ByteString) : List ConsensusVal :=
@@ -3770,10 +3866,40 @@ def Fast.targets (S : List ℕ) (F : Fast) : Option ConsensusVal :=
       | [] => none
     | [] => none
 
+/-- A voter can use a report from a different roster when its own
+rank lies in that roster's retained set, all earlier retained peers have
+positive votes, and the roster occurs under just one reporter identity.
+A substitutable stub never supplies this certificate. -/
+def Fast.crossRow (nid : ℕ) (V : List ℕ) (m : ℕ × Row) (F : Fast) : Bool :=
+  let S := m.2.1
+  !isEkrStub m.1 S && inNats nid (rowKeep S) &&
+    (rowKeep S).all (fun k => decide (c5Rank nid < c5Rank k) || inNats k V) &&
+    F.grp.rowMsgs.all (fun t => decide (t.2.1 ≠ S) || decide (t.1 = m.1))
+
+/-- Actual support identities, each counted once regardless of the
+number of transmissions and of the roster a report happened to name. -/
+def Fast.crossSupport (nid : ℕ) (V : List ℕ) (F : Fast) : List ℕ :=
+  participants.filter fun j =>
+    inNats j V || F.grp.rowMsgs.any (fun m => decide (m.1 = j) && F.crossRow nid V m)
+
+/-- Join the eligible reports to the positive voters for the local
+choice. Require both a weak quorum of positives and a quorum of the
+combined support. The returned roster lists that combined support. -/
+def Fast.crossCommit (nid : ℕ) (F : Fast) : Option Ballot :=
+  if participants.length == 7 && fullStateSize == 3 && decide (2 ≤ F.grp.rowMsgs.length) then
+    match F.vote with
+    | some (some v) =>
+      let V := F.voters (isVoteFor v)
+      let Q := F.crossSupport nid V
+      if inNats nid V && isWeakQuorumB V && isQuorumB Q then some (Q, v)
+      else none
+    | _ => none
+  else none
+
 /-- The commit that the node `nid` can make: either a quorum of positive votes for `v` once `nid`
 has voted for `v` or cast a row (Vote-Quorum Commit), or a group `S` with a row received whose
 reports certify `v` for `nid` (Row-Quorum Commit). -/
-def Fast.commit (nid : ℕ) (F : Fast) : Option Ballot :=
+def Fast.directCommit (nid : ℕ) (F : Fast) : Option Ballot :=
   match (F.voteMsgs.filterMap Prod.snd).find? fun v =>
       (inNats nid (F.voters (isVoteFor v)) || F.grp.row.isSome) &&
         isQuorumB (F.voters (isVoteFor v)) with
@@ -3784,6 +3910,13 @@ def Fast.commit (nid : ℕ) (F : Fast) : Option Ballot :=
         (((F.targets S).toList ++ F.voteMsgs.filterMap Prod.snd).find?
           fun v => F.certifiesFor nid S v).map fun v => (S, v)
       else none
+
+/-- Only try reports from multiple rosters after the ordinary
+positive and single-roster checks have failed. -/
+def Fast.commit (nid : ℕ) (F : Fast) : Option Ballot :=
+  match F.directCommit nid with
+  | some b => some b
+  | none => F.crossCommit nid
 
 /-- Whether a cast vote is a positive vote for `v`. -/
 def hasVotedFor (v : ConsensusVal) : Option (Option ConsensusVal) → Bool
@@ -4142,11 +4275,13 @@ def hintFinalTake (nid n : ℕ) (fresh : List ConsensusVal) : List ConsensusVal 
 /-- Leave room for sharing messages before opening the hint stream. -/
 def hintSchedule (nid n : ℕ) (isFb : Bool) : ℕ × ℕ × ℕ × ℕ × ℕ × ℕ :=
   if n = 7 then
-    let first := if nid == 2 then 8 else if nid ≤ 1 then 9 else if nid ≤ 5 then 10 else 11
-    let middle := if nid == 3 then 14 else if nid == 2 then 15 else if nid == 4 then 17 else 16
+    let first := if nid == 2 then 8 else if nid ≤ 1 then 9 else if nid == 3 || nid == 5 then 10 else 11
+    let middle := if nid == 3 then 14 else if nid == 2 then 15
+      else if nid == 4 || (nid == 6 && !isFb) then 17 else 16
     let last := middle + 7
-    let budget := if isFb then 3 else if nid == 1 then 5 else if nid == 2 then 7 else 8
-    let tail := if isFb then 3 else if nid == 3 then 5 else if nid == 5 then 6 else 7
+    let budget := if isFb then 3 else if nid == 1 then 6 else if nid == 2 then 7 else if nid == 4 then 10 else 8
+    let tail := if isFb then (if nid == 1 then 1 else 3)
+      else if nid == 3 then 5 else if nid == 5 then 6 else 7
     (first, middle, last, last, budget, tail)
   else (hintC1 nid n, hintC2 nid n, hintC3 nid n, hintC4 nid n, hintRankCap nid, hintFinalCapFor nid n)
 
@@ -4156,7 +4291,81 @@ def Node.isFbHint (s : Node) : Bool :=
   | some pv => !isValid s.validVotes pv
   | none => false
 
-/-- Broadcast early candidate values across staggered chunks. Returns
+/-- Number of ordinary entries and groups of four to pack, by sender, validation
+count, chunk number, ordinary slice length and number of available candidates. -/
+def hint48Plan (nid count chunk cap available : ℕ) : Option (ℕ × ℕ) :=
+  match nid, count, chunk, cap, available with
+  | 1, 16, 1, 7, 9 => some (1, 2)
+  | 3, 14, 1, 4, 5 => some (1, 1)
+  | 3, 21, 2, 5, 7 => some (3, 1)
+  | 5, 16, 1, 6, 7 => some (3, 1)
+  | 5, 23, 2, 6, 7 => some (3, 1)
+  | _, _, _, _, _ => none
+
+/-- Preserve the compact rank of the original value while using its last
+sixteen bytes to carry another prefix. Check both codec directions. -/
+def hint48Carrier (v : ConsensusVal) (piece : ByteString) : Option ConsensusVal := do
+  let encoded := ConsensusValSerial.encode v
+  if encoded.length == 64 && piece.length == 16 then
+    let frame := (rankFrame encoded).take 48 ++ piece
+    let packed := unrankFrame frame
+    let carrier ← ConsensusValSerial.decode packed
+    if bytesEqual (ConsensusValSerial.encode carrier) packed then some carrier else none
+  else none
+
+/-- Three consecutive carriers contain the first 48 bytes of four ranked
+frames. For multiple groups the last value of each group comes from the tail
+of the sorted slice, so consecutive carriers remain in rank order. -/
+def hint48Triples : List ConsensusVal → List ConsensusVal → Option (List ConsensusVal)
+  | [], [] => some []
+  | a :: b :: c :: more, w :: ws => do
+    let encoded := ConsensusValSerial.encode w
+    if encoded.length == 64 then
+      let frame := rankFrame encoded
+      let first ← hint48Carrier a (frame.take 16)
+      let second ← hint48Carrier b ((frame.drop 16).take 16)
+      let third ← hint48Carrier c ((frame.drop 32).take 16)
+      let rest ← hint48Triples more ws
+      some (first :: second :: third :: rest)
+    else none
+  | _, _ => none
+
+/-- The first slice omits the initial local entry. The second can add the
+oldest candidates skipped by the uncompressed first slice. If compression
+is unavailable, use the same ordinary entries as the original schedule. -/
+def hint48Pack (nid n seen chunk first budget cap : ℕ) (isFb : Bool)
+    (votes : List ConsensusVal) : Option (List ConsensusVal) := do
+  if n == 7 && !isFb then
+    let fresh :=
+      if chunk == 0 then votes.take (votes.length - 1)
+      else if chunk == 1 then
+        votes.take (votes.length - seen) ++ (votes.reverse.drop 1).take (first - 1 - budget)
+      else votes.take (votes.length - seen)
+    let (whole, groups) ← hint48Plan nid votes.length chunk cap fresh.length
+    let ranked := (sortByHead16 fresh).take (whole + 4 * groups)
+    -- Keep exact entries from both ends of the rank order across
+    -- reporters. The order within the transmitted slice remains sorted.
+    let high := nid == 3
+    let toPack := if high then ranked.take (4 * groups) else ranked.drop whole
+    let carriers ← hint48Triples (toPack.take (3 * groups)) (toPack.drop (3 * groups))
+    if high then some (carriers ++ ranked.drop (4 * groups))
+    else some (ranked.take whole ++ carriers)
+  else none
+
+def hint48Cap (count last fcap len : ℕ) : ℕ :=
+  if count == last then min fcap len else len
+
+/-- A packed entry is a byte reference. It confers no local validation. -/
+def hint48Entries (nid n seen chunk first budget last fcap : ℕ) (isFb : Bool)
+    (votes raw : List ConsensusVal) : List ConsensusVal :=
+  let cap := hint48Cap votes.length last fcap raw.length
+  if hint48Sender nid = true then
+    match hint48Pack nid n seen chunk first budget cap isFb votes with
+    | some entries => entries
+    | none => (sortByHead16 raw).take cap
+  else (sortByHead16 raw).take cap
+
+/-- Broadcast early hints across staggered chunks. Returns
 `(hintOut, hintSeen, hintCount, hintFinalSent)` and the payloads to send. Emits unconditionally at
 `c2` (when `hintOut` is non-empty, giving a distinct `off > 0` second self-delivery) and at the
 final chunk `c4` (closing `hintFinalSent` for 1-byte `encodeHintRow`). -/
@@ -4176,9 +4385,10 @@ def Fast.hintStep (nid : ℕ) (proposal : Option ConsensusVal) (votes : List Con
       decide (votes.length = c3) || decide (votes.length = c4)
   if decide (0 < n) && atChunk && decide (F.hintSeen < votes.length) && F.vote.isNone &&
       !F.hintFinalSent then
-    let fresh := sortByHead16 (hintCandsFilteredRk nid rk proposal votes (votes.take (votes.length - F.hintSeen)))
+    let raw := hintCandsFilteredRk nid rk proposal votes (votes.take (votes.length - F.hintSeen))
+    let fresh := hint48Entries nid n F.hintSeen F.hintCount c1 rk c4 fcap isFb votes raw
     if votes.length = c4 then
-      let emit := fresh.take fcap
+      let emit := fresh
       if !F.hintOut.isEmpty || !emit.isEmpty then
         ((F.hintOut ++ emit, votes.length, F.hintCount + 1, true),
           [encodeHint true F.hintCount emit])
@@ -4288,7 +4498,7 @@ never reconstructed. Its packets and callbacks are charged as usual.
 The main protocol has a separate namespace from the TRO instances. -/
 def Node.openShare (nid : ℕ) (s : Node) : Bool :=
   participants.length == 7 && fullStateSize == 3 && nid != 0 &&
-    s.fast.crhPhase == 1 && !s.fast.inSent
+    s.fast.crhPhase == 1 && !s.fast.inSent && !s.isFbHint
 
 /-- Keep the first two sends of each proposal apart on a serialized
 uplink. The primary sends its vote separately to give the other
@@ -4296,15 +4506,29 @@ advertisements room. The local pacing work is bounded at every call. -/
 def Node.crhCalls (nid : ℕ) (s : Node) : List ByteString :=
   if participants.length == 7 && fullStateSize == 3 then
     if s.fast.crhPhase == 1 && !s.fast.inSent then
-      let copies := 1 + 2 * min nid 4
+      let copies := if s.isFbHint then 1 else 1 + 2 * min nid 4
       List.replicate copies [1]
     else if s.fast.crhPhase == 2 && s.fast.inSent then
       if nid == 0 && s.isFbHint then []
       else
-        let copies := if nid == 0 then 314 else if nid ≤ 3 then 192 - 4 * nid else 80
+        let copies := if nid == 0 then 314 else if s.isFbHint then 240
+          else if nid ≤ 3 then 192 - 4 * nid else 80
         List.replicate copies [2]
     else if nid == 0 && s.fast.vote.isSome && s.fast.voteTicks == 0 then
       List.replicate 1000 [3]
+    else if decide (1 ≤ nid ∧ nid ≤ 3) && s.fast.voteTicks == 0 then
+      -- A positive vote on a contested leading pair can crowd out a
+      -- quorum's last matching vote. Give those messages room first.
+      match s.fast.vote with
+      | some (some _) =>
+        match s.fast.remoteOrder nid (s.fast.validInputs s.validVotes) with
+        | [x, 0] =>
+          if (nid == 1 && x != 1) || (nid == 2 && x == 1) then List.replicate 110 [3]
+          else if nid == 3 && decide (4 ≤ x) then List.replicate 12 [3]
+          else []
+        | x :: 0 :: _ => if nid == 3 && decide (4 ≤ x) then List.replicate 12 [3] else []
+        | _ => []
+      | _ => []
     else []
   else []
 

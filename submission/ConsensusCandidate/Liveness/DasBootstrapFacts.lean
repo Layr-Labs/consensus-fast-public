@@ -50,11 +50,11 @@ def VotePayload (src : ℕ) (p : ByteString) : Prop :=
 
 /-- A row is reported by a payload: the given one, a canonical 0-byte stub row, or a reference to the
 early candidate values. -/
-theorem Fast.castRow_votePayload (nid : ℕ) (r : Row) (dflt : ByteString) (F : Fast)
+theorem Fast.castRow_votePayload (nid : ℕ) (votes : List ConsensusVal) (r : Row) (dflt : ByteString) (F : Fast)
     (hlen : r.1.length ≤ participants.length) (hd : VotePayload nid dflt) :
-    ∃ p ∈ (F.castRow nid r dflt).2, VotePayload nid p := by
-  rcases (Fast.castRow_spec nid r dflt F).2 with
-    ⟨-, hm⟩ | ⟨-, hzs, h5, -, -, hm⟩ | ⟨L, -, -, -, hmk, -, -, hm⟩ | ⟨P, -, -, -, -, hmk, -, -, hm⟩
+    ∃ p ∈ (F.castRow nid votes r dflt).2, VotePayload nid p := by
+  rcases (Fast.castRow_spec nid votes r dflt F).2 with
+    ⟨-, hm⟩ | ⟨-, hzs, h5, -, -, hm⟩ | ⟨L, -, -, -, hmk, -, -, -, hm⟩ | ⟨P, -, -, -, -, hmk, -, -, hm⟩
   · exact ⟨dflt, by rw [hm]; exact List.mem_singleton_self _, hd⟩
   · exact ⟨[], by rw [hm]; exact List.mem_singleton_self _,
       .inr (.inr (.inr (.inr ⟨hzs, h5, rfl⟩)))⟩
@@ -103,8 +103,8 @@ theorem Fast.castVote_report {F : Fast} {nid : ℕ} {proposal : Option Consensus
       | some v =>
         dsimp only at hnew ⊢
         split_ifs at hnew ⊢
-        · exact .inl (Fast.castRow_votePayload _ _ _ _ hSlen (.inr (.inr (.inl ⟨_, v, _, hSlen, rfl⟩))))
-        · exact .inl (Fast.castRow_votePayload _ _ _ _ hSlen (.inr (.inl ⟨_, hSlen, rfl⟩)))
+        · exact .inl (Fast.castRow_votePayload _ _ _ _ _ hSlen (.inr (.inr (.inl ⟨_, v, _, hSlen, rfl⟩))))
+        · exact .inl (Fast.castRow_votePayload _ _ _ _ _ hSlen (.inr (.inl ⟨_, hSlen, rfl⟩)))
 
 namespace Node
 

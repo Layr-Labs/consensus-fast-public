@@ -1014,7 +1014,7 @@ theorem das_commit_report {st : (impl f).State} (hval : (impl f).sem.ValidState 
       (((impl f).node st j).fast.vote = some (some b.2) ∨
         ∃ c, ((impl f).node st j).fast.grp.row = some c ∧ ∃ L, c.2 = .full L ∧ b.2 ∈ L) := by
   obtain ⟨-, -, hq, -, hC⟩ := (das_groupInv hval).commit n b h
-  rcases hC with hC | hC | hC
+  rcases hC with hC | hC | hC | hC
   · obtain ⟨j, hj, hjh⟩ := weak_quorum_exists_honest (das_rowFull_weak_quorum f hq)
     exact ⟨j, (mem_rowFull_mem hj).1, hjh, (hC.keep j hj ((node_is_byz_false j).2 hjh)).imp id
       fun ⟨L, h1, h2⟩ => ⟨_, h1, L, rfl, h2⟩⟩
@@ -1089,6 +1089,9 @@ theorem das_commit_report {st : (impl f).State} (hval : (impl f).sem.ValidState 
       rcases hgrd6 with ⟨h4, -, -⟩ | ⟨h3, -⟩ <;> omega
     obtain ⟨j, hjV, hjh⟩ := weak_quorum_exists_honest (sublist_isWeakQuorum f hVsub hVlen)
     exact ⟨j, hVsub.subset hjV, hjh, .inl (hVrep j hjV ((node_is_byz_false j).2 hjh))⟩
+  · obtain ⟨V, hweak, hpos⟩ := hC.origin
+    obtain ⟨j, hj, hjh⟩ := weak_quorum_exists_honest hweak
+    exact ⟨j, (hpos j hj).1, hjh, .inl ((hpos j hj).2 ((node_is_byz_false j).2 hjh))⟩
 
 /-- A value backed by a weak quorum, as far as a node knows, is backed by an honest participant that
 either voted for it or cast a row. -/
@@ -1936,21 +1939,186 @@ private theorem das_certified_uniq_6_vr {st : (impl f).State} (hval : (impl f).s
       have h2 := hPP' r1 hr1R' (hS ▸ hr1RF) r2 hr2R' (hS ▸ hr2RK) (hS ▸ hr2RF) hr1b hr2b L1 P2 (hS ▸ hB1) (hS ▸ hB2)
       rw [h1] at h2; exact Option.some.inj h2
 
+/-- A positive in the support of a cross-roster certificate fixes its value. -/
+private theorem cross_vote {st : (impl f).State} (hval : (impl f).sem.ValidState st)
+    {n j : ℕ} {b : Ballot} {x : ConsensusVal} (C : CertifiedCross st n b)
+    (hj : j ∈ b.1) (hjb : nodeIsByz j = false)
+    (hp : ((impl f).node st j).fast.vote = some (some x)) : x = b.2 := by
+  rcases C.report j hj hjb with hv | ⟨S, body, hr, -⟩
+  · rw [hp] at hv
+    exact Option.some.inj (Option.some.inj hv)
+  · rw [((das_groupInv hval).row j _ hr).1] at hp
+    cases hp
+
+/-- A common ordinary row fixes its roster, even across two different
+support quorums. The positive signer covers its entire rank prefix there. -/
+private theorem cross_row {st : (impl f).State} (hval : (impl f).sem.ValidState st)
+    {n j : ℕ} {b : Ballot} {S : List ℕ} {body : RowBody} (C : CertifiedCross st n b)
+    (hj : j ∈ b.1) (hjb : nodeIsByz j = false)
+    (hr : ((impl f).node st j).fast.grp.row = some (S, body)) :
+    isEkrStub j S = false ∧ n ∈ rowKeep S ∧
+    ∀ k ∈ rowKeep S, c5Rank k ≤ c5Rank n → nodeIsByz k = false →
+      ((impl f).node st k).fast.vote = some (some b.2) := by
+  rcases C.report j hj hjb with hv | ⟨T, B, hrow, hguard⟩
+  · rw [((das_groupInv hval).row j _ hr).1] at hv
+    cases hv
+  · have he : T = S := (Prod.mk.inj (Option.some.inj (hrow.symm.trans hr))).1
+    rw [he] at hguard
+    exact hguard
+
+/-- The shared ordinary row of a standard certificate cannot be a
+flexible stub. Its retained set therefore contains the positive signer. -/
+private theorem das_cross_std {st : (impl f).State} (hval : (impl f).sem.ValidState st)
+    {n : ℕ} {b b' : Ballot} (hq : IsQuorum b.1) (hnb : nodeIsByz n = false)
+    (C : CertifiedCross st n b) (C' : CertifiedStd st b') : b.2 = b'.2 := by
+  have G := das_groupInv hval
+  obtain ⟨Q, hQ, hRK, hrep⟩ := C'.quorum
+  have agree : ∀ k ∈ Q, nodeIsByz k = false →
+      ((impl f).node st k).fast.vote = some (some b.2) → b.2 = b'.2 := by
+    intro k hk hkb hp
+    rcases hrep k hk hkb with hv | ⟨-, ⟨B, hr⟩ | ⟨-, S, B, -, hr⟩⟩
+    · rw [hp] at hv
+      exact Option.some.inj (Option.some.inj hv)
+    · rw [(G.row k _ hr).1] at hp
+      cases hp
+    · rw [(G.row k _ hr).1] at hp
+      cases hp
+  obtain ⟨j, hj, hj', hjh⟩ := quorum_overlap_exists_honest hq hQ
+  have hjb := (node_is_byz_false j).2 hjh
+  rcases hrep j hj' hjb with hv | ⟨-, ⟨B, hr⟩ | ⟨-, S, B, hflex, hr⟩⟩
+  · exact (cross_vote hval C hj hjb hv).symm
+  · have hn := (cross_row hval C hj hjb hr).2.1
+    exact agree n (hRK hn) hnb (C.selfVote hnb)
+  · have hne := (cross_row hval C hj hjb hr).1
+    rw [hflex.1] at hne
+    cases hne
+
+/-- Compare the two signers on the roster of any honest shared row. -/
+private theorem das_cross_cross {st : (impl f).State} (hval : (impl f).sem.ValidState st)
+    {n n' : ℕ} {b b' : Ballot} (hq : IsQuorum b.1) (hq' : IsQuorum b'.1)
+    (hnb : nodeIsByz n = false) (hnb' : nodeIsByz n' = false)
+    (C : CertifiedCross st n b) (C' : CertifiedCross st n' b') : b.2 = b'.2 := by
+  obtain ⟨j, hj, hj', hjh⟩ := quorum_overlap_exists_honest hq hq'
+  have hjb := (node_is_byz_false j).2 hjh
+  rcases C.report j hj hjb with hv | ⟨S, B, hrow, -, hn, hpre⟩
+  · exact cross_vote hval C' hj' hjb hv
+  · obtain ⟨-, hn', hpre'⟩ := cross_row hval C' hj' hjb hrow
+    rcases Nat.le_total (c5Rank n) (c5Rank n') with hle | hle
+    · have hp := hpre' n hn hle hnb
+      rw [C.selfVote hnb] at hp
+      exact Option.some.inj (Option.some.inj hp)
+    · have hp := hpre n' hn' hle hnb'
+      rw [C'.selfVote hnb'] at hp
+      exact (Option.some.inj (Option.some.inj hp)).symm
+
+/-- A shared row forces the five-report certificate onto its named
+roster. Each of its three rank guards then determines the value. -/
+private theorem das_cross_five {st : (impl f).State} (hval : (impl f).sem.ValidState st)
+    {n n' : ℕ} {b b' : Ballot} (hq : IsQuorum b.1) (hq' : IsQuorum b'.1)
+    (hnb : nodeIsByz n = false) (hnb' : nodeIsByz n' = false)
+    (C : CertifiedCross st n b) (C' : Certified5 st n' b') : b.2 = b'.2 := by
+  have G := das_groupInv hval
+  have hf2 := f_eq_two_of_len7 f C'.hpar
+  obtain ⟨V, R, hVsub, hRsub, hVRlen, hVrep, hRrep, -, -⟩ := C'.witness
+  let Q := participants.filter fun j => inNats j V || inNats j R
+  have hQ : IsQuorum Q := by
+    have hnd : (V ++ R).Nodup :=
+      List.nodup_append.2 ⟨sublist_participants_nodup f hVsub, sublist_participants_nodup f hRsub,
+        fun a ha k hk heq => (hRrep k hk).2.1 (heq ▸ ha)⟩
+    have h1 := hnd.length_le_of_subset (l₂ := Q) fun j hj => by
+      rcases List.mem_append.1 hj with h | h
+      · exact List.mem_filter.2 ⟨hVsub.subset h, by simp [(inNats_iff _ _).2 h]⟩
+      · exact List.mem_filter.2 ⟨hRsub.subset h, by simp [(inNats_iff _ _).2 h]⟩
+    rw [List.length_append] at h1
+    exact sublist_isQuorum f List.filter_sublist (by omega)
+  obtain ⟨j, hj, hj', hjh⟩ := quorum_overlap_exists_honest hq hQ
+  have hjb := (node_is_byz_false j).2 hjh
+  have hjVR := (List.mem_filter.1 hj').2
+  rw [Bool.or_eq_true, inNats_iff, inNats_iff] at hjVR
+  rcases hjVR with hjV | hjR
+  · exact (cross_vote hval C hj hjb (hVrep j hjV hjb)).symm
+  · obtain ⟨B, hr, -⟩ := (hRrep j hjR).2.2.2 hjb
+    obtain ⟨-, hn, hpre⟩ := cross_row hval C hj hjb hr
+    have hp := C.selfVote hnb
+    rcases C'.guard with ⟨hn', hv', hpre'⟩ | htop | ⟨r, -, hrow, hrest⟩
+    · rcases Nat.le_total (c5Rank n) (c5Rank n') with hle | hle
+      · rcases hpre' n hn hle hnb with hv | ⟨D, hD⟩
+        · rw [hp] at hv
+          exact Option.some.inj (Option.some.inj hv)
+        · rw [(G.row n _ hD).1] at hp
+          cases hp
+      · have hp' := hv' hnb'
+        rw [hpre n' hn' hle hnb'] at hp'
+        exact Option.some.inj (Option.some.inj hp')
+    · by_cases ht : n ∈ c5Top3 (rowKeep b'.1)
+      · have hv := htop n ht hnb
+        rw [hp] at hv
+        exact Option.some.inj (Option.some.inj hv)
+      · obtain ⟨hsubR, -, -, -⟩ := das_rowKeep_props f hq'
+        have hrkLen := das_rowKeep_len7 f C'.hpar hq'
+        have hsub7 : (rowKeep b'.1).Sublist (List.range 7) := by
+          have h7 : 3 * f + 1 = 7 := by omega
+          rw [← h7]
+          exact hsubR
+        obtain ⟨htSubR, htLen, horder⟩ := c5Top3_props hsub7 hrkLen
+        have htSub : (c5Top3 (rowKeep b'.1)).Sublist participants :=
+          htSubR.trans (by rw [StandardConfig.participants_eq (f := f)]; exact hsubR)
+        obtain ⟨k, hk, hkh⟩ := weak_quorum_exists_honest (sublist_isWeakQuorum f htSub (by omega))
+        have hkb := (node_is_byz_false k).2 hkh
+        have hv := htop k hk hkb
+        rw [hpre k (htSubR.subset hk) (horder n hn ht k hk) hkb] at hv
+        exact Option.some.inj (Option.some.inj hv)
+    · by_cases heq : n = r
+      · subst r
+        obtain ⟨D, hD⟩ := hrow hnb
+        rw [(G.row n _ hD).1] at hp
+        cases hp
+      · have hv := hrest n hn heq hnb
+        rw [hp] at hv
+        exact Option.some.inj (Option.some.inj hv)
+
+/-- A six-report certificate with no shared honest positive must have
+two honest rows for the same roster in the cross support. -/
+private theorem das_cross_six {st : (impl f).State} (hval : (impl f).sem.ValidState st)
+    {n : ℕ} {b b' : Ballot} (hq : IsQuorum b.1) (hq' : IsQuorum b'.1)
+    (C : CertifiedCross st n b) (C' : Certified6 st b') : b.2 = b'.2 := by
+  have hf2 := f_eq_two_of_len7 f C'.hpar
+  obtain ⟨V, R, hVsub, hRsub, -, hVrep, hRrep, hgrd6, -, -⟩ := C'.witness
+  obtain ⟨q, hqmem, hsub⟩ := hq
+  rw [StandardConfig.quorums_eq (f := f), List.mem_sublistsLen] at hqmem
+  have hqP : q.Sublist participants := by
+    rw [StandardConfig.participants_eq (f := f)]
+    exact hqmem.1
+  by_cases hVQ : ∃ j ∈ V, nodeAssump j = .honest ∧ j ∈ q
+  · obtain ⟨j, hjV, hjh, hjq⟩ := hVQ
+    have hjb := (node_is_byz_false j).2 hjh
+    exact (cross_vote hval C (hsub hjq) hjb (hVrep j hjV hjb)).symm
+  · obtain ⟨r, hr, s, hs, -, -, hne, hrq, hsq, hrh, hsh⟩ :=
+      cert6_two_honest_rows hq' C' hVsub hRsub hqP (by omega)
+        (fun j hj => (hRrep j hj).2.1) hgrd6 (fun j hj hjh hjq => hVQ ⟨j, hj, hjh, hjq⟩)
+    have hrb := (node_is_byz_false r).2 hrh
+    have hsb := (node_is_byz_false s).2 hsh
+    obtain ⟨B, hB⟩ := (hRrep r hr).2.2.2 hrb
+    obtain ⟨D, hD⟩ := (hRrep s hs).2.2.2 hsb
+    exact absurd (C.distinct r (hsub hrq) s (hsub hsq) hrb hsb _ _ _ hB hD) hne
+
 /-- Any two certified ballots at honest nodes certify the same value. -/
 theorem das_certified_uniq {st : (impl f).State} (hval : (impl f).sem.ValidState st)
     {n n' : ℕ} {b b' : Ballot} (hq : IsQuorum b.1) (hq' : IsQuorum b'.1)
     (hnb : nodeIsByz n = false) (hnb' : nodeIsByz n' = false)
     (C : Certified st n b) (C' : Certified st n' b') : b.2 = b'.2 := by
-  rcases C with C | C | C <;> rcases C' with C' | C' | C'
+  rcases C with C | C | C | C <;> rcases C' with C' | C' | C' | C'
   · exact das_certified_uniq_std hval hq hq' C C'
   · exact (das_certified_uniq_5_std hval hq' hq hnb' C' C).symm
   · exact (das_certified_uniq_6_std hval hq' hq C' C).symm
+  · exact (das_cross_std hval hq' hnb' C' C).symm
   · exact das_certified_uniq_5_std hval hq hq' hnb C C'
   · exact das_certified_uniq_5_5 hval hq hq' hnb hnb' C C'
   · obtain ⟨V, R, hVsub, hRsub, hVRlen, hVrep, hRrep, hPF, hPP⟩ := C.witness
     exact (das_certified_uniq_6_vr hval hq' C' hVsub hRsub hVRlen hVrep
       (fun j hj => let ⟨a, b0, c, d⟩ := hRrep j hj; ⟨a, b0, c, fun hh => (d hh).imp fun body h => h.1⟩)
       hPF hPP).symm
+  · exact (das_cross_five hval hq' hq hnb' hnb C' C).symm
   · exact das_certified_uniq_6_std hval hq hq' C C'
   · obtain ⟨V', R', hV'sub, hR'sub, hVR'len, hV'rep, hR'rep, hPF', hPP'⟩ := C'.witness
     exact das_certified_uniq_6_vr hval hq C hV'sub hR'sub hVR'len hV'rep
@@ -1958,6 +2126,11 @@ theorem das_certified_uniq {st : (impl f).State} (hval : (impl f).sem.ValidState
       hPF' hPP'
   · obtain ⟨V', R', hV'sub, hR'sub, hVR'len, hV'rep, hR'rep, -, hPF', hPP'⟩ := C'.witness
     exact das_certified_uniq_6_vr hval hq C hV'sub hR'sub (by omega) hV'rep hR'rep hPF' hPP'
+  · exact (das_cross_six hval hq' hq C' C).symm
+  · exact das_cross_std hval hq hnb C C'
+  · exact das_cross_five hval hq hq' hnb hnb' C C'
+  · exact das_cross_six hval hq hq' C C'
+  · exact das_cross_cross hval hq hq' hnb hnb' C C'
 
 /-- The honest nodes that have committed have committed to the same value. -/
 theorem das_commit_uniq {st : (impl f).State} (hval : (impl f).sem.ValidState st) {n n' : ℕ}
@@ -2251,11 +2424,11 @@ theorem das_candInput_ne_none {st : (impl f).State} (hval : (impl f).sem.ValidSt
       · obtain ⟨k', c', hkb', hk', hc'⟩ := hopen c (List.mem_cons_of_mem _ hc)
         rw [← hc', das_commit_uniq hval hkb' hkb hk' hk, hc0]
         exact isVoteFor_iff.2 rfl
-      · obtain ⟨-, -, -, -, C⟩ := G.commit k c0 hk
+      · obtain ⟨-, -, hqc0, -, C⟩ := G.commit k c0 hk
         have hQex : ∃ Q : List ℕ, IsQuorum Q ∧
             ∀ j ∈ Q, nodeIsByz j = false → ((impl f).node st j).fast.vote = some (some c0.2) ∨
               ∃ r, ((impl f).node st j).fast.grp.row = some r := by
-          rcases C with C | C | C
+          rcases C with C | C | C | C
           · obtain ⟨Q, hQ, -, hQrep⟩ := C.quorum
             refine ⟨Q, hQ, fun j hj hjb => (hQrep j hj hjb).imp id fun ⟨_, h1⟩ => ?_⟩
             rcases h1 with ⟨L, h2⟩ | ⟨-, S, L, -, h2⟩
@@ -2301,6 +2474,10 @@ theorem das_candInput_ne_none {st : (impl f).State} (hval : (impl f).sem.ValidSt
             rcases h2 with hjV | hjR
             · exact .inl (hVrep j hjV hjb)
             · obtain ⟨B, hr⟩ := (hRrep j hjR).2.2.2 hjb; exact .inr ⟨_, hr⟩
+          · refine ⟨c0.1, hqc0, fun j hj hjb => ?_⟩
+            rcases C.report j hj hjb with hp | ⟨S, B, hr, -⟩
+            · exact .inl hp
+            · exact .inr ⟨_, hr⟩
         obtain ⟨Q, hQ, hQrep⟩ := hQex
         obtain ⟨wq, hwq, hsub, hhon⟩ := quorum_exists_honest_weak_quorum hQ
         refine is_weak_quorum_superset hwq fun j hj => ?_
