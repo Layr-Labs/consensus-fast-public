@@ -1154,17 +1154,20 @@ theorem das_quorum_other_honest (f : ℕ) [StandardConfig f] (hf : 1 ≤ f) {q :
   omega
 
 /-- Two quorums covered by the same EKR 0-byte stub sender `j` intersect outside `{j}` in a weak
-quorum (vacuous when EKR 0-byte stubs are disabled). -/
+quorum. -/
 theorem das_ekrStub_overlap (f : ℕ) [StandardConfig f] {j : ℕ} {S S' : List ℕ}
     (hS : isEkrStub j S = true) (_hS' : isEkrStub j S' = true) :
     IsWeakQuorum (((canonNodes S).filter fun k => inNats k (canonNodes S')).erase j) := by
-  simp [isEkrStub] at hS
+  simp only [isEkrStub, Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hS _hS'
+  have hw := hS.2 S' _hS'.1.2
+  rw [isWeakQuorumB_eq, decide_eq_true_iff] at hw
+  exact hw
 
-/-- If a snapshot `R ⊆ rowMsgs` and `E ⊆ ekrStubMsgs` together with `voteMsgs` at node `m`
+/-- If a snapshot `R ⊆ rowMsgs` and `E ⊆ flexibleStubs` together with `voteMsgs` at node `m`
 certifies `b`, then `b` is certified in the global state. -/
 theorem das_certified_of_snapshot {st : (impl f).State} (hval : (impl f).sem.ValidState st)
     {m : ℕ} {b : Ballot} {R : List (ℕ × Row)} (hR : R ⊆ ((impl f).node st m).fast.grp.rowMsgs)
-    {E : List ℕ} (hE : E ⊆ ((impl f).node st m).fast.grp.ekrStubMsgs)
+    {E : List ℕ} (hE : E ⊆ ((impl f).node st m).fast.grp.flexibleStubs)
     (h5 : ∃ Q : List ℕ, IsQuorum Q ∧ rowKeep b.1 ⊆ Q ∧
       ∀ j ∈ Q, (j, some b.2) ∈ ((impl f).node st m).fast.voteMsgs ∨
         ((j ∈ rowKeep b.1 ∨ b.1 ⊆ Q) ∧
@@ -1195,7 +1198,7 @@ theorem das_certified_of_snapshot {st : (impl f).State} (hval : (impl f).sem.Val
   · rcases h5 j hj with h7 | ⟨hsub, ⟨body, h7⟩ | ⟨he, hekr⟩⟩
     · exact .inl (F.voteRecv m _ h7 hh)
     · exact .inr ⟨hsub, .inl ⟨body, G.rowRecv m _ (hR h7) hh⟩⟩
-    · exact .inr ⟨hsub, .inr ⟨hekr, G.ekrStubRecv m _ (hE he) hh⟩⟩
+    · exact .inr ⟨hsub, .inr ⟨hekr, G.flexibleStubRecv m _ (hE he) hh⟩⟩
   · have hjRK := (rowFull_sublist_rowKeep b.1).subset hj
     rcases h5 j (hRK hjRK) with h7 | ⟨-, ⟨body, h7⟩ | ⟨-, hekr⟩⟩
     · exact .inl (F.voteRecv m _ h7 hh)

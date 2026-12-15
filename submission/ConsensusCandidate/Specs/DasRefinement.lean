@@ -449,10 +449,18 @@ theorem das_sure_mono {st st' : (Das.impl f).State} (hval : (Das.impl f).sem.Val
     have M := step_grp_mono hs nid fun b hb => by
       rw [((das_groupInv (valid_reach_valid hval hr)).row nid b hb).1]
       simp
+    have ME : ∀ {G G' : Group}, G.rowMsgs ⊆ G'.rowMsgs →
+        G.flexibleStubs ⊆ G'.flexibleStubs := by
+      intro G G' hsub
+      unfold Group.flexibleStubs
+      intro j hj
+      obtain ⟨e, he, rfl⟩ := List.mem_map.1 hj
+      obtain ⟨hr, ht⟩ := List.mem_filter.1 he
+      exact List.mem_map.2 ⟨e, List.mem_filter.2 ⟨hsub hr, ht⟩, rfl⟩
     exact ih.imp (fun h n hn => step_voteMsgs_mono hs nid (h n hn))
       (Or.imp (fun ⟨b, h1, h2⟩ => ⟨b, h1, h2.1,
         h2.2.1.imp (fun ⟨S, hSq, R, hR, E, hE, ⟨Q, hQ, hRK, h5⟩, h6⟩ =>
-          ⟨S, hSq, R, List.Subset.trans hR M.2.2.1, E, List.Subset.trans hE M.2.2.2.2.2.2.2.2,
+          ⟨S, hSq, R, List.Subset.trans hR M.2.2.1, E, List.Subset.trans hE (ME M.2.2.1),
           ⟨Q, hQ, hRK, fun j hj => (h5 j hj).imp (fun hv => step_voteMsgs_mono hs nid hv) id⟩, h6⟩)
           (Or.imp
             (fun hsf j hj => (hsf j hj).imp

@@ -265,7 +265,9 @@ theorem fastSend_input_new (nid : ℕ) (s : Node)
         split_ifs at hnew with hcp
         all_goals
           refine ⟨(slotCode nid s.validVotes p, v), hmem _ ?_⟩
-          simp [Fast.sendInput, h', hadv, h73, hp, hcp]
+          simp only [Fast.sendInput, h', Bool.false_eq_true, ite_false, hadv, h73,
+            ite_true, hp, hcp]
+          exact List.mem_singleton_self _
     · simp only [h73] at hnew
       refine ⟨(2 * nid + 1, v), hmem _ ?_⟩
       simp [Fast.sendInput, h', hadv, h73]
