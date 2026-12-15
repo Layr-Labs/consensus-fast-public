@@ -1653,6 +1653,7 @@ theorem _root_.Das.Fast.mem_sendPing {votes : List ConsensusVal} {F : Fast} {p :
     (h : p ∈ (F.sendPing votes).2) : p = encodePing := by
   unfold Fast.sendPing at h
   split_ifs at h
+  · exact (List.mem_replicate.1 h).2
   · exact List.mem_singleton.1 h
   · simp at h
 
@@ -1663,6 +1664,7 @@ theorem _root_.Das.Fast.sendPing_new {votes : List ConsensusVal} {F : Fast}
     F.pingSent = true ∨ encodePing ∈ (F.sendPing votes).2 := by
   unfold Fast.sendPing at h ⊢
   split_ifs at h ⊢
+  · exact .inr (List.mem_replicate.2 ⟨by decide, rfl⟩)
   · exact .inr (List.mem_singleton_self _)
   · exact .inl h
 
@@ -1671,6 +1673,7 @@ theorem _root_.Das.Fast.sendPing_mono {votes : List ConsensusVal} {F : Fast}
     (h : F.pingSent = true) : (F.sendPing votes).1.pingSent = true := by
   unfold Fast.sendPing
   split_ifs
+  · rfl
   · rfl
   · exact h
 
@@ -1681,7 +1684,8 @@ theorem _root_.Das.Fast.sendPing_ready {votes : List ConsensusVal} {F : Fast}
     (h : F.ready votes = true) :
     F.vote ≠ none ∨ 2 ≤ F.hintCount ∨ (F.sendPing votes).1.pingSent = true := by
   unfold Fast.sendPing
-  split_ifs with hc
+  split_ifs with h5 hc
+  · exact .inr (.inr rfl)
   · exact .inr (.inr rfl)
   · by_cases hv : F.vote = none
     · by_cases hh : F.hintCount < 2
