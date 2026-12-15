@@ -4686,20 +4686,21 @@ def hintFinalTake (nid n : ℕ) (fresh : List ConsensusVal) : List ConsensusVal 
 def hintSchedule (nid n : ℕ) (isFb : Bool) : ℕ × ℕ × ℕ × ℕ × ℕ × ℕ :=
   if n = 7 then
     let first := if nid == 2 then 7 else if nid ≤ 1 then 9 else if nid == 3 || nid == 5 then 10 else 11
-    let middle := if nid == 3 then 14 else if nid == 2 then 15
-      else if nid == 4 || (nid == 6 && !isFb) then 17 else 16
-    let last := middle + 7
-    let budget := if isFb then 3 else if nid == 1 then 7 else if nid == 2 then 6 else if nid == 4 then 10 else 8
-    let tail := if isFb then (if nid == 1 then 1 else 3)
-      else if nid == 3 then 5 else if nid == 5 then 6 else 7
-    -- Stagger the second batches while keeping the first marker fixed.
-    -- Participant 5 still sends a fourth ordinary batch.
-    if nid == 1 && !isFb then (7, 14, 21, 21, 6, 7)
-    else if nid == 3 && !isFb then (9, 16, 23, 23, 8, 7)
-    else if nid == 4 && !isFb then (10, 18, 24, 24, 9, 6)
-    else if nid == 5 && !isFb then (8, 16, 22, 27, 7, 5)
-    else if nid == 6 && !isFb then (8, 17, 24, 24, 6, 7)
-    else (first, middle, last, last, budget, tail)
+    if isFb then
+      -- Retain the first checkpoint while the sender is awaiting validation.
+      -- Close with one more batch of up to four new candidates.
+      let second := if nid == 3 then 17 else if nid == 2 then 18
+        else if nid == 4 then 20 else 19
+      (first, second, second, second, 3, 4)
+    else
+      -- Stagger the ordinary batches. Only participant 5 has a fourth release.
+      if nid == 1 then (7, 14, 21, 21, 6, 7)
+      else if nid == 2 then (7, 15, 22, 22, 6, 7)
+      else if nid == 3 then (9, 16, 23, 23, 8, 7)
+      else if nid == 4 then (10, 18, 24, 24, 9, 6)
+      else if nid == 5 then (8, 16, 22, 27, 7, 5)
+      else if nid == 6 then (8, 17, 24, 24, 6, 7)
+      else (first, 16, 23, 23, 8, 7)
   else (hintC1 nid n, hintC2 nid n, hintC3 nid n, hintC4 nid n, hintRankCap nid, hintFinalCapFor nid n)
 
 /-- Whether node `s`'s proposal is currently unvalidated (fallback shadow sender). -/
@@ -4973,7 +4974,13 @@ def Node.firstPackets (nid : ℕ) (F : Fast) (original : List ByteString) (s : N
 /-- Restore the explicit value three sends after omitting it. A full
 resend in recovery remains independent of this extra transmission. -/
 def Node.restorePackets (F : Fast) (s : Node) : List ByteString :=
-  if s.fast.endorsements.symbolic && s.fast.voteTicks == 2 then F.revote else []
+  if s.fast.endorsements.symbolic && s.fast.voteTicks == 2 then
+    match F.vote with
+    | some (some v) =>
+      if isVoteFor v F.endorsements.mark then [markedPacket (encodeVote (some v))]
+      else F.revote
+    | _ => F.revote
+  else []
 
 /-- Transmit the terminal classification on the same transition that
 first makes the full recovery state available. -/
