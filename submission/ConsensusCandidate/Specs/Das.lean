@@ -2505,14 +2505,18 @@ def hintIndex (v : ConsensusVal) : List ConsensusVal → Option ℕ
 /-- The 0-byte payload acknowledging a commit for the sender's Hop-2 row quorum or voted value. -/
 def encodeRowAck : ByteString := []
 
-/-- Reserve the empty payload for acknowledgments at every node. Own votes
-retain their explicit tag and stub rows identify their quorum explicitly. -/
-def isZeroVoteOwn (_nid : ℕ) : Bool := false
+/-- Participant `2` uses the empty payload for the vote for its own proposal and an explicit tag for
+its acknowledgments. Its own proposal is a fallback choice, so this vote opens the chain of reports
+at the other receivers. A sender never gives the empty payload two meanings, since a delivery may be
+repeated or reordered. -/
+def isZeroVoteOwn (nid : ℕ) : Bool := decide (nid = 2)
 
-/-- Legacy quorum for the optional zero-byte stub format. -/
+/-- The roster named by an empty stub row. -/
 def zeroStubQuorum : List ℕ := [2, 3, 4, 5, 6]
 
-def isZeroStubRow (_nid : ℕ) : Bool := false
+/-- Participant `6` uses the empty payload for its stub row for `zeroStubQuorum`, and an explicit tag
+for its acknowledgments. The receiver records the same row as for the explicit encoding. -/
+def isZeroStubRow (nid : ℕ) : Bool := decide (nid = 6)
 
 /-- The ordinary own-proposal vote uses a one-byte tag. -/
 def encodeVoteOwnFor (nid : ℕ) : ByteString :=
@@ -3516,13 +3520,17 @@ def Fast.rowExclusions (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) :
   | [x] => if nid == flexibleSender && x != 0 then [0, x] else order
   | _ => order
 
-/-- Ordinary evidence checks still apply to each candidate group. -/
+/-- Only the last two members in committee order report a roster before knowing a value. Their
+rows are the compact ones. A vote supports more certificates than a row tied to one roster, so the
+others wait for the next advertisement and vote, or use the later gated report. Ordinary evidence
+checks still apply to each candidate group. -/
 def Fast.earlyRowQuorum (nid : ℕ) (c : List (ℕ × ConsensusVal)) (_votes : List ConsensusVal)
     (F : Fast) : Option (List ℕ) :=
   if participants.length = 7 then
     let pair := F.rowExclusions nid c
     let S := participants.filter fun j => !inNats j pair
-    if fullStateSize == 3 && pair.length == 2 && inNats nid S && !inNats nid (rowFull S) then
+    if fullStateSize == 3 && pair.length == 2 && inNats nid S && !inNats nid (rowFull S) &&
+        decide (participants.length ≤ nid + 2) then
       some S
     else none
   else none
@@ -4104,7 +4112,11 @@ def hintRankCap (nid : ℕ) : ℕ :=
 /-- Announce a bounded slice of the fresh batch for later reference. -/
 def hintCandsFilteredRk (_nid _rk : ℕ) (_proposal : Option ConsensusVal) (_votes : List ConsensusVal)
     (l : List ConsensusVal) : List ConsensusVal :=
-  let cap := if _votes.length ≤ 12 then _rk else 8
+  -- The budget packs the first-chunk limit and the middle-chunk limit as two base-16 digits.
+  let cap :=
+    if _votes.length ≤ 12 then _rk % 16
+    else if _votes.length ≤ 18 && decide (16 ≤ _rk) then _rk / 16
+    else 8
   l.take cap
 
 /-- Rank-filtered early candidates using the default per-node `hintRankCap nid`. -/
@@ -4139,15 +4151,35 @@ def hintFinalCapFor (_ _ : ℕ) : ℕ :=
 def hintFinalTake (nid n : ℕ) (fresh : List ConsensusVal) : List ConsensusVal :=
   fresh.take (hintFinalCapFor nid n)
 
+/-- Per-participant hint pacing for `n = 7`, as
+`(first, middle, last, first cap, middle cap, last cap)`. Thresholds count locally validated values.
+Staggering the last chunk spreads the handlers it costs at each receiver, and the longer streams
+cover more of the late validations, so fewer votes have to carry their value in full. -/
+def hintPlan (nid : ℕ) : ℕ × ℕ × ℕ × ℕ × ℕ × ℕ :=
+  if nid = 0 then (8, 16, 23, 10, 6, 7)
+  else if nid = 1 then (9, 16, 23, 6, 8, 7)
+  else if nid = 2 then (8, 14, 23, 7, 8, 7)
+  else if nid = 3 then (10, 14, 19, 9, 8, 5)
+  else if nid = 4 then (9, 17, 25, 8, 10, 7)
+  else if nid = 5 then (10, 14, 25, 8, 8, 6)
+  else (10, 17, 23, 9, 7, 6)
+
+/-- The same table for a participant whose own proposal has yet to validate. These streams share
+an uplink with another stream of the same participant, so the chunks are short. -/
+def hintPlanFb (nid : ℕ) : ℕ × ℕ × ℕ × ℕ × ℕ × ℕ :=
+  if nid = 0 then (7, 16, 23, 3, 8, 3)
+  else if nid = 1 then (9, 16, 23, 3, 8, 3)
+  else if nid = 2 then (9, 15, 22, 3, 7, 3)
+  else if nid = 3 then (10, 14, 21, 5, 8, 3)
+  else if nid = 4 then (10, 17, 24, 2, 4, 1)
+  else if nid = 5 then (9, 16, 23, 3, 7, 3)
+  else (11, 17, 23, 3, 8, 3)
+
 /-- Leave room for sharing messages before opening the hint stream. -/
 def hintSchedule (nid n : ℕ) (isFb : Bool) : ℕ × ℕ × ℕ × ℕ × ℕ × ℕ :=
   if n = 7 then
-    let first := if nid == 2 then 8 else if nid ≤ 1 then 9 else if nid ≤ 5 then 10 else 11
-    let middle := if nid == 3 then 14 else if nid == 2 then 15 else if nid == 4 then 17 else 16
-    let last := middle + 7
-    let budget := if isFb then 3 else if nid == 1 then 5 else if nid == 2 then 7 else 8
-    let tail := if isFb then 3 else if nid == 3 then 5 else if nid == 5 then 6 else 7
-    (first, middle, last, last, budget, tail)
+    let p := if isFb then hintPlanFb nid else hintPlan nid
+    (p.1, p.2.1, p.2.2.1, p.2.2.1, p.2.2.2.1 + 16 * p.2.2.2.2.1, p.2.2.2.2.2)
   else (hintC1 nid n, hintC2 nid n, hintC3 nid n, hintC4 nid n, hintRankCap nid, hintFinalCapFor nid n)
 
 /-- Whether node `s`'s proposal is currently unvalidated (fallback shadow sender). -/
@@ -4304,7 +4336,7 @@ def Node.crhCalls (nid : ℕ) (s : Node) : List ByteString :=
         let copies := if nid == 0 then 314 else if nid ≤ 3 then 192 - 4 * nid else 80
         List.replicate copies [2]
     else if nid == 0 && s.fast.vote.isSome && s.fast.voteTicks == 0 then
-      List.replicate 1000 [3]
+      List.replicate 820 [3]
     else []
   else []
 
