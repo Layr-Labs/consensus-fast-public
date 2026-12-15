@@ -2505,9 +2505,10 @@ def hintIndex (v : ConsensusVal) : List ConsensusVal → Option ℕ
 /-- The 0-byte payload acknowledging a commit for the sender's Hop-2 row quorum or voted value. -/
 def encodeRowAck : ByteString := []
 
-/-- Reserve the empty payload for acknowledgments at every node. Own votes
-retain their explicit tag and stub rows identify their quorum explicitly. -/
-def isZeroVoteOwn (_nid : ℕ) : Bool := false
+/-- Reserve the empty payload for the reserve leader's own-proposal vote (`nid = 2`) and for
+acknowledgments at all other participants (`encodeRowAckFor 2 = [80]`), while stub rows identify
+their quorum explicitly. -/
+def isZeroVoteOwn (nid : ℕ) : Bool := decide (nid = 2)
 
 /-- Legacy quorum for the optional zero-byte stub format. -/
 def zeroStubQuorum : List ℕ := [2, 3, 4, 5, 6]

@@ -130,16 +130,7 @@ theorem handleMsg_votePayload (s : Node) (src : ℕ) {p : ByteString} (hp : Vote
   · exact (handleMsg_vote_rec src s).2.1 b hb
   · exact (handleMsg_vote_rec src s).2.2 S v L hS
   · exact handleMsg_hintRow_rec src s S c isFinal body hmk hS
-  · have hzv : isZeroVoteOwn src = false := rfl
-    have hpn : isZeroPreNom src = false := rfl
-    simp only [Node.handleMsg, decodeActivated, Fast.recv, hpn, hzv, hzs, h5,
-      decide_true, Bool.false_eq_true, ite_false, ite_true]
-    change ∃ o, (src, o) ∈ (s.fast.recvVote src none).voteMsgs
-    unfold Fast.recvVote
-    split_ifs with h
-    · obtain ⟨⟨j, o⟩, hm, hj⟩ := List.mem_map.1 ((inNats_iff _ _).1 h)
-      dsimp only at hj; subst j; exact ⟨o, hm⟩
-    · exact ⟨none, List.mem_append_right _ (List.mem_singleton_self _)⟩
+  · cases hzs
 
 /-- The CRH pacing phase after a fast send is that set by `Fast.sendInput`. -/
 theorem fastSend_crhPhase (nid : ℕ) (s : Node) :
