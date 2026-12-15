@@ -2615,8 +2615,8 @@ def checkedHintKey (v : ConsensusVal) (L : List ConsensusVal) : Option ℕ :=
 /-- The 0-byte payload acknowledging a commit for the sender's Hop-2 row quorum or voted value. -/
 def encodeRowAck : ByteString := []
 
-/-- Own votes always use their explicit tag. -/
-def isZeroVoteOwn (_nid : ℕ) : Bool := false
+/-- The two backup leaders reserve the empty payload for an own-proposal vote. -/
+def isZeroVoteOwn (nid : ℕ) : Bool := nid == 1 || nid == 2
 
 /-- A reserved empty packet from the final participant carries the
 fixed roster omitting the two earliest leaders. Keep the two row shapes

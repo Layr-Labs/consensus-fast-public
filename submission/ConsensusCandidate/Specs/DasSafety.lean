@@ -9643,6 +9643,8 @@ theorem _root_.Das.decodePreNomHint_encodeRowAckFor (nid : ℕ) :
 omit [ConsensusParticipant] [ConsensusCommittee] in
 theorem _root_.Das.isZeroVoteOwn_of_isZeroStubRow {nid : ℕ} (h : isZeroStubRow nid = true) :
     isZeroVoteOwn nid = false ∧ isZeroPreNom nid = false := by
+  simp only [isZeroStubRow, beq_iff_eq] at h
+  subst h
   exact ⟨rfl, rfl⟩
 
 theorem _root_.Das.PreNomMsg.ne_253 {nid : ℕ} {p : ByteString} {F : Fast}
@@ -9667,8 +9669,7 @@ theorem _root_.Das.PreNomMsg.not_isVoteOwn {nid : ℕ} {p : ByteString} {F : Fas
     · have hne : b ≠ 126 := fun heq => by rw [heq] at hge; simp at hge
       simp [isVoteOwn, encodeVoteOwn, hne]
     · simp [isVoteOwn, encodeVoteOwn]
-  · have hzv : isZeroVoteOwn nid = false := rfl
-    simp [encodeVotePreNom, isVoteOwn, encodeVoteOwn, hzv]
+  · cases hpn
   · have hzv := (isZeroVoteOwn_of_isZeroStubRow hzs).1
     simp [isVoteOwn, encodeVoteOwn, hzv]
   · obtain ⟨op, tail, rfl⟩ := hsym.tag
