@@ -1102,7 +1102,7 @@ omit [ConsensusAssump] [ConsensusCommittee] [ConsensusNodeAssump] [AsksConfig] [
 theorem Node.handleMsg_actMsgs_mem {s : Node} {msg : Message} {ρ src : ℕ}
     (h : (ρ, src) ∈ (s.handleMsg msg).actMsgs) :
     (ρ, src) ∈ s.actMsgs ∨ (src = msg.1 ∧ decodeActivated msg.2 = some ρ) := by
-  unfold Node.handleMsg at h
+  unfold Node.handleMsg Node.ordinaryMsg at h
   split at h
   · next r hr =>
     rcases List.mem_cons.1 h with h | h
