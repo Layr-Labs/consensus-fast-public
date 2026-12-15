@@ -226,7 +226,7 @@ theorem fastSend_inSent_of_inStarted (nid : ℕ) (s : Node) {v : ConsensusVal}
       by_cases h73 : (participants.length == 7 && fullStateSize == 3) = true
       · simp only [h73, ite_true, hp]
         split_ifs with h5
-        · have h0 : (s.fixed nid).crhPhase = 0 := beq_iff_eq.1 h5
+        · have h0 : (s.fixed nid).crhPhase = 0 := beq_iff_eq.1 (Bool.and_eq_true_iff.mp h5).1
           omega
         all_goals rfl
       · simp only [h73, ite_false]; rfl
@@ -268,7 +268,7 @@ theorem fastSend_input_new (nid : ℕ) (s : Node)
         dsimp only at hnew
         split_ifs at hnew with hcp
         all_goals
-          refine ⟨(2 * nid, v), hmem _ ?_⟩
+          refine ⟨(slotCode nid s.validVotes p, v), hmem _ ?_⟩
           simp [Fast.sendInput, h', hadv, h73, hp, hcp]
     · simp only [h73] at hnew
       refine ⟨(2 * nid + 1, v), hmem _ ?_⟩

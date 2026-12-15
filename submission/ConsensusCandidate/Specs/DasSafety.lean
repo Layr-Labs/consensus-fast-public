@@ -7244,7 +7244,7 @@ theorem mem_fastSend {nid : ℕ} {s : Node} {p : ByteString} (h : p ∈ (s.fastS
             rw [hp] at h; dsimp only at h
             split_ifs at h
             · simp at h
-            all_goals exact .inl (.inl ⟨(2 * nid, v), rfl, List.mem_singleton.1 h⟩)
+            all_goals exact .inl (.inl ⟨(slotCode nid s.validVotes pv, v), rfl, List.mem_singleton.1 h⟩)
         · simp only [h73, ite_false] at h
           exact .inl (.inl ⟨(2 * nid + 1, v), rfl, List.mem_singleton.1 h⟩)
     · simp only [h1, ite_true] at h
