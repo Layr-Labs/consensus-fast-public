@@ -77,7 +77,7 @@ theorem Fast.castVote_report {F : Fast} {nid : ℕ} {proposal : Option Consensus
   dsimp only at hnew ⊢
   split_ifs at hnew ⊢ with h1 h2
   · exact .inl ⟨_, List.mem_singleton_self _, .inl ⟨_, rfl⟩⟩
-  · cases minVal ((F.slotChoices nid (F.validInputs votes)).map Prod.snd) with
+  · cases minVal ((F.validInputs votes).map Prod.snd) with
     | none => exact .inl ⟨_, List.mem_singleton_self _, .inl ⟨_, rfl⟩⟩
     | some v =>
       dsimp only at hnew ⊢
@@ -178,8 +178,9 @@ theorem fastSend_inStarted_mono {nid : ℕ} {s : Node}
           | some p =>
             dsimp only
             split_ifs
+            · exact .inl rfl
             · exact .inr le_rfl
-            all_goals exact .inl rfl
+            · exact .inl rfl
         · simp only [h73]
           exact .inl rfl
     · simp only [ite_true]
@@ -199,8 +200,9 @@ theorem fastSend_inStarted (nid : ℕ) (s : Node) {v : ConsensusVal}
     by_cases h73 : (participants.length == 7 && fullStateSize == 3) = true
     · simp only [h73, ite_true, hp]
       split_ifs
+      · exact .inl rfl
       · exact .inr le_rfl
-      all_goals exact .inl rfl
+      · exact .inl rfl
     · simp only [h73, ite_false]
       exact .inl rfl
   · simp only [ite_true]
@@ -225,10 +227,11 @@ theorem fastSend_inSent_of_inStarted (nid : ℕ) (s : Node) {v : ConsensusVal}
     · simp only [Bool.false_eq_true, ite_false, hadv]
       by_cases h73 : (participants.length == 7 && fullStateSize == 3) = true
       · simp only [h73, ite_true, hp]
-        split_ifs with h5
-        · have h0 : (s.fixed nid).crhPhase = 0 := beq_iff_eq.1 (Bool.and_eq_true_iff.mp h5).1
+        split_ifs with h4 h5
+        · rfl
+        · have h0 : (s.fixed nid).crhPhase = 0 := beq_iff_eq.1 h5
           omega
-        all_goals rfl
+        · rfl
       · simp only [h73, ite_false]; rfl
     · simp only [ite_true]
       split_ifs
@@ -266,12 +269,13 @@ theorem fastSend_input_new (nid : ℕ) (s : Node)
       | some p =>
         rw [hp] at hnew
         dsimp only at hnew
-        split_ifs at hnew with hcp
-        all_goals
-          refine ⟨(slotCode nid s.validVotes p, v), hmem _ ?_⟩
-          simp [Fast.sendInput, h', hadv, h73, hp, hcp]
+        split_ifs at hnew with hval hcp
+        · refine ⟨(2 * nid + 1, v), hmem _ ?_⟩
+          simp [Fast.sendInput, h', hadv, h73, hp, hval]
+        · refine ⟨(2 * nid, v), hmem _ ?_⟩
+          simp [Fast.sendInput, h', hadv, h73, hp, hval, hcp]
     · simp only [h73] at hnew
-      refine ⟨(2 * nid + 1, v), hmem _ ?_⟩
+      refine ⟨(2 * nid, v), hmem _ ?_⟩
       simp [Fast.sendInput, h', hadv, h73]
 
 /-- A cast vote remains present after a fast send. -/
