@@ -4536,13 +4536,27 @@ def Node.crhCalls (nid : ℕ) (s : Node) : List ByteString :=
         List.replicate copies [2]
     else if nid == 0 && s.fast.vote.isSome && s.fast.voteTicks == 0 then
       List.replicate 1080 [3]
-    else if nid == 1 && s.fast.voteTicks == 0 then
-      -- Leave an interval before a positive report competes with the
-      -- second compact reporter for space on the incoming link.
+    else if (nid == 1 || nid == 2 || nid == 3 || nid == 4) && s.fast.voteTicks == 0 then
+      -- Leave an interval before a positive backup vote triggered by an inverted prefix
+      -- (`[j, 0]`, `[j, 0, 1]`, or `[1, 0, 2]`) competes with compact reports or primary votes.
       match s.fast.vote with
       | some (some _) =>
-        if s.fast.remoteOrder nid (s.fast.validInputs s.validVotes) == [5, 0]
-          then List.replicate 30 [3] else []
+        match s.fast.remoteOrder nid (s.fast.validInputs s.validVotes) with
+        | [j, 0] =>
+          if nid == 1 then
+            let copies := if j == 5 then 30 else if j == 3 then 90 else 100
+            List.replicate copies [3]
+          else if nid == 2 && j == 1 then List.replicate 30 [3]
+          else []
+        | [j, 0, 1] =>
+          if nid == 3 then
+            let copies := if j == 4 then 44 else if j == 6 then 24 else 0
+            List.replicate copies [3]
+          else if nid == 4 && j == 3 then List.replicate 44 [3]
+          else []
+        | [1, 0, 2] =>
+          if nid == 3 || nid == 4 then List.replicate 44 [3] else []
+        | _ => []
       | _ => []
     else []
   else []
