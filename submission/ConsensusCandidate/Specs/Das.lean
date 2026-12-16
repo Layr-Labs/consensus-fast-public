@@ -3661,9 +3661,8 @@ def Fast.remoteOrder (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : L
   (F.inMsgs.map Prod.fst).filter fun j => j != nid && inNats j ids
 
 /-- Participant 6 can report the group omitting the first two
-leaders on an early self delivery. Participant 2 can name that group
-when 1 leads before the local checkpoint. Participant 5 can name it
-when the leaders arrive in reverse order. If the first
+leaders on an early self delivery. Participants 2 and 5 can name
+that group when the leaders arrive in reverse order. If the first
 remote sender heard by 1 is among 2 through 5, it can name a group
 omitting that sender and 0. When 6 leads the order, 2 and 3 can report
 the group without 0 and 6 while 5 waits to vote on a longer prefix.
@@ -3675,7 +3674,6 @@ def Fast.rowExclusions (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) :
   | [x] =>
     if nid == 6 && x != 0 then (if x == 1 then [1, 2] else [0, x])
     else if nid == 1 && (x == 2 || x == 3 || x == 4 || x == 5) then [0, x]
-    else if nid == 2 && x == 1 && !checkpoint then [0, 1]
     else if (nid == 2 || nid == 3) && x == 6 then [0, 6]
     else if nid == 5 && checkpoint && (x == 2 || x == 4) then [0, 1]
     else []
@@ -3724,8 +3722,7 @@ def Fast.rowTarget (nid : ℕ) (c : List (ℕ × ConsensusVal)) (votes : List Co
 /-- Select a locally validated proposal. The primary has first preference
 when it leads the remote order. Participant 1 can also choose its
 own proposal when 6 leads. A local checkpoint lets the two reserves
-proceed with a short prefix. At 2, wait for one remote advertisement
-before using the checkpoint. At 4, the checkpoint can complete either
+proceed on an empty or short prefix. At 4, the checkpoint can complete either
 a lead by 2 or an ordered prefix of both reserves. Participants 3 and 4
 can also back 1 when the next advertisement comes from their immediate
 predecessor. -/
@@ -3736,7 +3733,7 @@ def Fast.slotPick (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : Opti
   else
     match F.remoteOrder nid c with
     | 0 :: _ => some 0
-    | [] => if checkpoint && nid == 1 then some nid else none
+    | [] => if checkpoint && (nid == 1 || nid == 2) then some nid else none
     | [a] =>
       if nid == 1 && a == 6 then some 1
       else if checkpoint && (nid == 2 || nid == 5) && a == 1 then some a
@@ -3745,6 +3742,7 @@ def Fast.slotPick (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : Opti
       else none
     | [1, 2] => if nid == 3 || (nid == 4 && checkpoint) then some 1 else none
     | [1, 3] => if nid == 4 then some 1 else none
+    | [1, 6] => if (nid == 3 || nid == 4) && checkpoint then some 1 else none
     | a :: 0 :: rest =>
       if nid == 1 then some 1
       else if nid == 2 && a == 1 then
@@ -4125,7 +4123,10 @@ def Fast.strictRosters (V : List ℕ) (F : Fast) : List (List ℕ) :=
     else
       let source := F.grp.rowMsgs.map fun m => m.2.1
       let rest := source ++ Byzantine.ConsensusCommittee.quorums
-      if 5 ≤ V.length then V.take 5 :: rest else rest
+      let base := if 5 ≤ V.length then V.take 5 :: rest else rest
+      match F.grp.row with
+      | some r => r.1 :: base
+      | none => base
 
 /-- Try the ordinary rosters first. The second pass covers the five
 possible ways to include 1, omit 0, and omit one additional follower.
@@ -4260,14 +4261,11 @@ def hasVotedFor (v : ConsensusVal) : Option (Option ConsensusVal) → Bool
 
 /-- The acknowledgement also creates a local delivery. On a unanimous
 prefix, allow time for more votes after a duplicate or expedited input.
-The primary can also wait for a sixth vote after all seven advertisements.
 A conflicting vote, a row or the recovery step bypasses this preference. -/
-def Fast.deferVoteCommit (nid : ℕ) (b : Ballot) (F : Fast) : Bool :=
+def Fast.deferVoteCommit (_nid : ℕ) (b : Ballot) (F : Fast) : Bool :=
   F.grp.rowMsgs.isEmpty && F.grp.ekrStubMsgs.isEmpty &&
     decide (F.voteMsgs.length < participants.length) &&
-    (!F.wt2Senders.isEmpty || !F.dupInSenders.isEmpty ||
-      (nid == 0 && participants.length == 7 && F.inMsgs.length == participants.length &&
-        decide (F.voteMsgs.length + 1 < participants.length))) &&
+    (!F.wt2Senders.isEmpty || !F.dupInSenders.isEmpty) &&
     F.voteMsgs.all (fun m => isVoteFor b.2 m.2)
 
 /-- The extra information conveyed by a compact acknowledgment at a
@@ -5151,7 +5149,7 @@ def Node.crhCalls (nid : ℕ) (s : Node) : List ByteString :=
   if participants.length == 7 && fullStateSize == 3 then
     if s.fast.crhPhase == 1 && !s.fast.inSent then
       let copies := if s.isFbHint || nid == 0 then 1
-        else if nid == 1 then 24 else if nid == 2 then 9
+        else if nid == 1 then 18 else if nid == 2 then 7
         else if nid == 4 then 13 else if nid == 5 then 11
         else if nid == 6 then 4 else 1
       List.replicate copies [1]
@@ -5159,9 +5157,9 @@ def Node.crhCalls (nid : ℕ) (s : Node) : List ByteString :=
       if nid == 0 && s.isFbHint then []
       else
         let copies := if nid == 0 then 193 else if s.isFbHint then 240
-          else if nid == 2 then 51 else if nid == 3 then 53 else if nid == 4 then 54
+          else if nid == 2 then 53 else if nid == 3 then 53 else if nid == 4 then 54
           else if nid == 5 then 60 else if nid == 6 then 66
-          else if nid == 1 then 71 else 52
+          else if nid == 1 then 77 else 52
         List.replicate copies [2]
     else if nid == 0 && s.fast.vote.isSome && s.fast.voteTicks == 0 then
       List.replicate 1080 [3]
