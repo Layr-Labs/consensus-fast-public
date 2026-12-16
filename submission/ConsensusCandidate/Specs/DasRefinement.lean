@@ -36,7 +36,7 @@ namespace Das
 attribute [local instance_reducible] Das.impl
 
 /-- The node knows that `v` is final if it has committed `v` in round `r` or its fast path has
-certified `v` through relays, votes or marks. -/
+certified `v` through a restricted acknowledgment, relays, votes or marks. -/
 def Node.Final [ConsensusInputConfig] [ConsensusValSerial] [ConsensusParticipant]
     [ConsensusCommittee] (r : ℕ) (v : ConsensusVal) (s : Node) : Prop :=
   s.decision r = .committed v ∨ s.Sure v
@@ -75,8 +75,10 @@ theorem das_refine_mva_init [ConsensusAssump] : DasRefineMva f (Das.impl f).init
     simp [TroState.init, TroState.inst, TroInst.init]
   value r nid v _ := by
     change Node.init.Final r v → MvaState.init.value = some v
-    rintro (h | hrel | ht | h | ⟨b, -, h⟩ | h | h)
+    rintro (h | hoff | hrel | ht | h | ⟨b, -, h⟩ | h | h)
     · simp [Node.init, Node.decision] at h
+    · have h4 := hoff.2.1
+      simp [Node.init, Endorsements.init] at h4
     · obtain ⟨y, hy, -⟩ := hrel.2.1
       simp [Node.init] at hy
     · have ha := ht.2.1
@@ -84,7 +86,7 @@ theorem das_refine_mva_init [ConsensusAssump] : DasRefineMva f (Das.impl f).init
     · obtain ⟨n, hn, -⟩ := quorum_exists_honest honest_set_quorum
       exact absurd (h n ((honest_set_correct n).1 hn).1) (by simp [Node.init])
     · obtain ⟨n, hn, -⟩ := quorum_exists_honest h.1
-      rcases h.2.2 n hn with h0 | h0 <;> simp [Node.init] at h0
+      rcases h.2.2 n hn with h0 | h0 <;> simp [Node.init, Fast.LocalWitness] at h0
     · obtain ⟨n, hn, -⟩ := quorum_exists_honest honest_set_quorum
       exact absurd (h n ((honest_set_correct n).1 hn).1) (by simp [Node.init])
     · obtain ⟨n, hn, -⟩ := quorum_exists_honest h
@@ -444,6 +446,58 @@ theorem das_final_uniq {st : (Das.impl f).State} (hval : (Das.impl f).sem.ValidS
   · exact das_sure_uniq hval h h'
 
 omit [ConsensusAssump] in
+/-- The designated receiver remains eligible across sends and recalls
+the offer from 5 even after the ordinary acknowledgment arrives. -/
+private theorem step_offer_flags {st st' : (impl f).State} (hv : (impl f).sem.ValidState st)
+    (hs : (impl f).sem.step st st') {n : ℕ}
+    (h4 : ((impl f).node st n).fast.endorsements.fourth = true)
+    (ho : ((impl f).node st n).fast.endorsements.offerSeen = true) :
+    ((impl f).node st' n).fast.endorsements.fourth = true ∧
+    ((impl f).node st' n).fast.endorsements.offerSeen = true := by
+  rcases step_fast hs n with he | ⟨_, he | ⟨msg, _, he⟩⟩
+  · rw [he]
+    exact ⟨h4, ho⟩
+  · rw [he, Node.fastSend_fourth, Node.fastSend_offerSeen]
+    exact ⟨decide_eq_true (das_fourth hv h4).1, ho⟩
+  · rw [he, Node.handleMsg_fourth, Node.handleMsg_offerSeen, ho]
+    exact ⟨h4, rfl⟩
+
+omit [ConsensusAssump] in
+/-- The local commitment was frozen at the identified receiver. Every
+vote, row and labeled acknowledgment used by that test is retained. -/
+private theorem step_localWitness {st st' : (impl f).State}
+    (hv : (impl f).sem.ValidState st) (hs : (impl f).sem.step st st')
+    {n j : ℕ} {x : ConsensusVal}
+    (h : ((impl f).node st n).fast.LocalWitness j x) :
+    ((impl f).node st' n).fast.LocalWitness j x := by
+  obtain ⟨h7, recorded, frozen, self, advertised, zero, three, five, six, anchors⟩ := h
+  have eq := das_identity hv n recorded
+  subst j
+  have ident : ((impl f).node st' n).fast.endorsements.identity = some n := by
+    rcases step_fast_source hs n with he | ⟨_, _, he | ⟨msg, _, he⟩⟩
+    · rw [he]
+      exact recorded
+    · rw [he]
+      rfl
+    · rw [he]
+      exact recorded
+  have M := step_grp_mono hs n fun b hb => by
+    rw [((das_groupInv hv).row n b hb).1]
+    simp
+  have labels : ((impl f).node st n).fast.receivedLabels ⊆
+      ((impl f).node st' n).fast.receivedLabels := by
+    intro e he
+    obtain ⟨a, ha, he⟩ := List.mem_map.mp he
+    exact List.mem_map.mpr ⟨a, M.2.2.1 ha, he⟩
+  have votes := step_voteMsgs_mono hs n
+  have acks := M.2.2.2.2.2.1
+  refine ⟨h7, ident, M.2.1 _ frozen, votes self, signal_inMsgs_mono hs n advertised,
+    votes zero, votes three, labels five, labels six, ?_⟩
+  rcases anchors with ⟨hn, four, a⟩ | ⟨hn, a, b⟩
+  · exact .inl ⟨hn, acks four, acks a⟩
+  · exact .inr ⟨hn, acks a, b.imp (fun e => acks e) (fun e => acks e)⟩
+
+omit [ConsensusAssump] in
 theorem das_sure_mono {st st' : (Das.impl f).State} (hval : (Das.impl f).sem.ValidState st) (hreach : (Das.impl f).sem.Reachable st st')
     {nid : ℕ} {v : ConsensusVal} (h : ((Das.impl f).node st nid).Sure v) :
     ((Das.impl f).node st' nid).Sure v := by
@@ -453,6 +507,12 @@ theorem das_sure_mono {st st' : (Das.impl f).State} (hval : (Das.impl f).sem.Val
     have M := step_grp_mono hs nid fun b hb => by
       rw [((das_groupInv (valid_reach_valid hval hr)).row nid b hb).1]
       simp
+    rcases ih with hoff | ih
+    · obtain ⟨h7, h4, ho, hst, hv, h5, ha⟩ := hoff
+      obtain ⟨h4', ho'⟩ := step_offer_flags (valid_reach_valid hval hr) hs h4 ho
+      exact .inl ⟨h7, h4', ho', M.2.1 _ hst, step_vote_mono hs hv,
+        step_voteMsgs_mono hs nid h5, fun i hi => M.2.2.2.2.2.2.2.1 (ha i hi)⟩
+    right
     rcases ih with hrel | ih
     · obtain ⟨h7, ⟨y, hy, hne⟩, ⟨S, hst, hs0, hs1⟩, k, hk, hk0, hk1, he,
         C, hw, hq0, hq1, ha⟩ := hrel
@@ -501,7 +561,9 @@ theorem das_sure_mono {st st' : (Das.impl f).State} (hval : (Das.impl f).sem.Val
               (fun ⟨h7, S, hst⟩ => ⟨h7, S, M.2.1 _ hst⟩))),
         fun j hj => (h2.2.2 j hj).imp
           (fun ⟨c, h0, hcq, hc2⟩ => ⟨c, M.2.2.2.1 h0, hcq, hc2⟩)
-          (Or.imp (fun ⟨S, h0⟩ => ⟨S, M.2.2.2.2.2.1 h0⟩) (fun hra => M.2.2.2.2.2.2.2.1 hra))⟩)
+          (Or.imp (fun ⟨S, h0⟩ => ⟨S, M.2.2.2.2.2.1 h0⟩)
+            (Or.imp (fun hra => M.2.2.2.2.2.2.2.1 hra)
+              (fun hw => step_localWitness (valid_reach_valid hval hr) hs hw)))⟩)
       (Or.imp (fun h n hn => (step_lock_mono hs nid).2.2.2.1 (h n hn)) fun h =>
         is_quorum_superset h (Lock.marks_mono (step_lock_mono hs nid).2.2.2.2 _)))
 
@@ -515,8 +577,9 @@ theorem das_final_mono {st st' : (Das.impl f).State} (hval : (Das.impl f).sem.Va
 theorem das_final_proposed {st : (Das.impl f).State} (hval : (Das.impl f).sem.ValidState st)
     (r nid : ℕ) (v : ConsensusVal) (h : ((Das.impl f).node st nid).Final r v) :
     das_val_proposed f st v := by
-  rcases h with h | hrel | ht | h | ⟨b, rfl, h⟩ | h
+  rcases h with h | hoff | hrel | ht | h | ⟨b, rfl, h⟩ | h
   · exact das_committed_proposed hval r nid v h
+  · exact das_fast_proposed ((das_fastInv hval).vote nid v hoff.2.2.2.2.1).2.2
   · obtain ⟨S, hst, -, -⟩ := hrel.2.2.1
     obtain ⟨j, -, -, hj⟩ := das_commit_report hval hst
     exact das_fast_proposed (das_report_origin hval hj).2.2

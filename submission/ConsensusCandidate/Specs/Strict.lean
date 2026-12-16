@@ -1503,3 +1503,179 @@ theorem Rigid.backers (h : Rigid F x) (f : ℕ) [StandardConfig f]
   ⟨followers, followers_quorum f h7, h.cover⟩
 
 end Das.Strict
+
+/-!
+# Restricted receipts consumable by participant 4
+
+Only an honest 4 with an ordinary commitment may consume the offer from 5.
+A negative state for 5 needs extra evidence before it can rule out a value.
+The interpretation below uses facts from a single reachable state.
+-/
+
+open Byzantine
+
+namespace Das.Strict.Restricted4
+
+variable {α : Type} [ConsensusParticipant] [ConsensusCommittee] [ConsensusNodeAssump]
+variable {F : Facts α} {q : List ℕ} {i s : ℕ} {x y : α}
+
+def via5 : List ℕ := [1, 2, 3, 4, 5]
+
+/-- A genuine 5 has voted x and authenticated a vote for x from 1.
+The two reports have exactly the original roster. -/
+structure Five (F : Facts α) (x : α) : Prop where
+  one : nodeAssump 1 = .honest → F.vote 1 x
+  two : nodeAssump 2 = .honest → F.row 2 via5
+  three : nodeAssump 3 = .honest → F.row 3 via5
+  five : nodeAssump 5 = .honest → F.vote 5 x
+
+theorem Five.regular (h : Five F x) (f : ℕ) [st : StandardConfig f]
+    (h7 : participants.length = 7) (h4 : nodeAssump 4 ≠ .honest) :
+    Regular F via5 x := by
+  have hf := byzantine_participant_len f
+  have he : f = 2 := by omega
+  have : StandardConfig 2 := he ▸ st
+  have hq : IsQuorum via5 := by
+    apply (byzantine_quorum_iff 2 via5 ?_ (by decide)).mpr (by decide)
+    rw [StandardConfig.participants_eq (f := 2)]
+    decide
+  have hw : IsWeakQuorum [1, 4, 5] := by
+    apply (byzantine_weak_quorum_iff 2 _ ?_ (by decide)).mpr (by decide)
+    rw [StandardConfig.participants_eq (f := 2)]
+    decide
+  refine ⟨hq, fun h0 => ((by decide : 0 ∉ via5) h0).elim,
+    ?_, ⟨[1, 4, 5], hw, by decide, ?_⟩⟩
+  · intro j hj hh
+    simp only [via5, List.mem_cons, List.not_mem_nil, or_false] at hj
+    rcases hj with rfl | rfl | rfl | rfl | rfl
+    · exact .inl (h.one hh)
+    · exact .inr (.inl ⟨via5, h.two hh,
+        .ordinary (.usual (.same (by decide) rfl)) (fun _ => by decide)⟩)
+    · exact .inr (.inl ⟨via5, h.three hh,
+        .ordinary (.usual (.same (by decide) rfl)) (fun _ => by decide)⟩)
+    · exact (h4 hh).elim
+    · exact .inl (h.five hh)
+  · intro j hj hh
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hj
+    rcases hj with rfl | rfl | rfl
+    · exact .inl (h.one hh)
+    · exact (h4 hh).elim
+    · exact .inl (h.five hh)
+
+/-- An ordinary denial and a negative provisional option are separate
+authenticated observations. Silence justifies neither observation. -/
+structure View (α : Type) where
+  against : ℕ → α → Prop
+  released : α → Prop
+
+variable {A B : View α}
+
+def View.denies (A : View α) (i : ℕ) (x : α) : Prop :=
+  A.against i x ∧ (i = 5 → A.released x ∨ A.against 4 x)
+
+def View.Dead (A : View α) (x : α) : Prop :=
+  ∃ t, IsQuorum t ∧ ∀ i ∈ t, A.denies i x
+
+theorem View.Dead.weaken (h : A.Dead x) :
+    ∃ t, IsQuorum t ∧ ∀ i ∈ t, A.against i x := by
+  obtain ⟨t, hq, hs⟩ := h
+  exact ⟨t, hq, fun i hi => (hs i hi).1⟩
+
+theorem View.Dead.mono (h : A.Dead x)
+    (ha : ∀ i, A.against i x → B.against i x)
+    (hr : A.released x → B.released x) : B.Dead x := by
+  obtain ⟨t, hq, hs⟩ := h
+  refine ⟨t, hq, ?_⟩
+  intro j hj
+  exact ⟨ha j (hs j hj).1, fun e => ((hs j hj).2 e).imp hr (ha 4)⟩
+
+theorem View.enumerate (A : View α) (t : List ℕ) (ready : IsQuorum t)
+    (listed : α → Prop)
+    (ordinary : ∀ i ∈ t, ∀ v, A.against i v ∨ listed v)
+    (frozen : 5 ∈ t → ∀ v, A.released v ∨ listed v)
+    (x : α) (h : ¬ A.Dead x) : listed x := by
+  by_contra he
+  apply h
+  refine ⟨t, ready, ?_⟩
+  intro j hj
+  refine ⟨(ordinary j hj x).resolve_right he, ?_⟩
+  rintro rfl
+  exact .inl ((frozen hj x).resolve_right he)
+
+variable [ca : ConsensusAssump]
+include ca
+
+theorem Five.agree (h : Five F x) (f : ℕ) [StandardConfig f]
+    (h7 : participants.length = 7) (h4 : nodeAssump 4 ≠ .honest)
+    (g : Double F q y ∨ Switch F q s y ∨ Rigid F y) : x = y := by
+  have r := h.regular f h7 h4
+  rcases g with g | g | g
+  · exact r.eq_double f h7 g
+  · exact r.eq_switch f h7 g
+  · exact (g.eq_regular f h7 r).symm
+
+/-- The target's ordinary commitment and a value-bound receipt from each
+restricted signer exclude both branches of the extra denial test. -/
+theorem View.not_dead_of_return (A : View α) (q : List ℕ) (hq : IsQuorum q)
+    (x : α) (four : ¬ A.against 4 x)
+    (signers : ∀ i ∈ q, nodeAssump i = .honest →
+      (¬ A.against i x) ∨ (i = 5 ∧ ¬ A.released x)) :
+    ¬ A.Dead x := by
+  rintro ⟨t, ht, negatives⟩
+  obtain ⟨j, hj, hjt, hh⟩ := quorum_overlap_exists_honest hq ht
+  obtain ⟨ha, hr⟩ := negatives j hjt
+  rcases signers j hj hh with hn | ⟨e, hn⟩
+  · exact hn ha
+  · exact (hr e).elim hn four
+
+/-- Genuine terminal disclosures make every still-open candidate a
+genuine full commitment or a regular receipt with 4 faulty. -/
+theorem View.origin (A : View α) (x : α) (h4 : 4 ∈ participants)
+    (commits : ℕ → α → Prop)
+    (states : ∀ i ∈ participants, nodeAssump i = .honest →
+      A.against i x ∨ commits i x)
+    (terminal : nodeAssump 5 = .honest → A.released x ∨ Five F x)
+    (h : ¬ A.Dead x) :
+    (∃ i ∈ participants, nodeAssump i = .honest ∧ commits i x) ∨
+      (nodeAssump 5 = .honest ∧ nodeAssump 4 ≠ .honest ∧ Five F x) := by
+  by_cases hc : ∃ i ∈ participants, nodeAssump i = .honest ∧ commits i x
+  · exact .inl hc
+  have neg : ∀ i ∈ participants, nodeAssump i = .honest → A.against i x := by
+    intro j hj hh
+    exact (states j hj hh).resolve_right (fun hjx => hc ⟨j, hj, hh, hjx⟩)
+  right
+  by_contra hx
+  apply h
+  refine ⟨honestSet, honest_set_quorum, ?_⟩
+  intro j hj
+  obtain ⟨hp, hh⟩ := (honest_set_correct j).mp hj
+  refine ⟨neg j hp hh, ?_⟩
+  rintro rfl
+  rcases terminal hh with hr | hr
+  · exact .inl hr
+  · by_cases hg : nodeAssump 4 = .honest
+    · exact .inr (neg 4 h4 hg)
+    · exact (hx ⟨hh, hg, hr⟩).elim
+
+/-- Evidence for a weak quorum of genuine backers, including immutable
+rosters. Each nonvoter supplies the exact report used by the guard. -/
+theorem Five.backers (h : Five F x) (f : ℕ) [StandardConfig f]
+    (h7 : participants.length = 7) (h4 : nodeAssump 4 ≠ .honest) :
+    ∃ w, IsWeakQuorum w ∧ w ⊆ via5 ∧
+      ∀ j ∈ w, j ∈ participants ∧ nodeAssump j = .honest ∧
+        (F.vote j x ∨ F.row j via5) := by
+  obtain ⟨w, hw, hs, hg⟩ := quorum_exists_honest_weak_quorum (h.regular f h7 h4).quorum
+  refine ⟨w, hw, hs, ?_⟩
+  intro j hj
+  obtain ⟨hp, hh⟩ := hg j hj
+  refine ⟨hp, hh, ?_⟩
+  have ht := hs hj
+  simp only [via5, List.mem_cons, List.not_mem_nil, or_false] at ht
+  rcases ht with rfl | rfl | rfl | rfl | rfl
+  · exact .inl (h.one hh)
+  · exact .inr (h.two hh)
+  · exact .inr (h.three hh)
+  · exact (h4 hh).elim
+  · exact .inl (h.five hh)
+
+end Das.Strict.Restricted4

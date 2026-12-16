@@ -802,15 +802,33 @@ private theorem claimSwap_twice (src : ℕ) (p : ByteString) :
     simp [claimSwap, h, e]
   · simp [claimSwap, hs]
 
+/-- Give participant 5 a single-byte offer. The otherwise valid
+singleton is displaced into the vacated slot. -/
+private def offerSwap (src : ℕ) (p : ByteString) : ByteString :=
+  if src = 5 then
+    if p = [253, 23, 4] then [54] else if p = [54] then [253, 23, 4] else p
+  else p
+
+private theorem offerSwap_twice (src : ℕ) (p : ByteString) :
+    offerSwap src (offerSwap src p) = p := by
+  by_cases hs : src = 5
+  · subst src
+    by_cases h : p = [253, 23, 4]
+    · rw [h]; rfl
+    by_cases e : p = [54]
+    · rw [e]; rfl
+    simp [offerSwap, h, e]
+  · simp [offerSwap, hs]
+
 def slimFrame (src : ℕ) (q : ByteString) : ByteString :=
-  protoFrame (claimSwap src (packBackup src (slimVoteSwap (symWire q))))
+  protoFrame (offerSwap src (claimSwap src (packBackup src (slimVoteSwap (symWire q)))))
 
 def slimPayload (src : ℕ) (p : ByteString) : Option ByteString :=
-  (protoPayload p).map fun q => symUnwire (slimVoteSwap (unpackBackup src (claimSwap src q)))
+  (protoPayload p).map fun q => symUnwire (slimVoteSwap (unpackBackup src (claimSwap src (offerSwap src q))))
 
 @[simp] theorem slimPayload_slimFrame (src : ℕ) (q : ByteString) :
     slimPayload src (slimFrame src q) = some q := by
-  simp [slimPayload, slimFrame, claimSwap_twice, unpackBackup_packBackup, slimVoteSwap_twice, symUnwire_symWire]
+  simp [slimPayload, slimFrame, offerSwap_twice, claimSwap_twice, unpackBackup_packBackup, slimVoteSwap_twice, symUnwire_symWire]
 
 @[simp] theorem slimPayload_instFrame (src i : ℕ) (q : ByteString) :
     slimPayload src (instFrame i q) = none := by

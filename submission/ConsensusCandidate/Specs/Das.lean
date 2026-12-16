@@ -343,7 +343,22 @@ structure Endorsements where
   /-- Explicit classifications received for recovery. -/
   reports : List (ℕ × Option ConsensusVal)
 
-def Endorsements.init : Endorsements := ⟨none, false, none, false, false, [], []⟩
+  /-- A single offer issued at 5 and preserved through terminal disclosure. -/
+  offered : Option ConsensusVal
+  /-- Only 4 may use a received offer. -/
+  fourth : Bool
+  /-- Whether the ordinary state was already fixed before the last send. -/
+  hadState : Bool
+  /-- An authenticated offer from 5. The positive vote binds its value. -/
+  offerSeen : Bool
+  /-- Explicit frozen options received from 5. -/
+  closures : List (Option ConsensusVal)
+
+  /-- Identity recorded on a local send. -/
+  identity : Option ℕ
+
+def Endorsements.init : Endorsements :=
+  ⟨none, false, none, false, false, [], [], none, false, false, false, [], none⟩
 
 /-- A symbolic vote binds its sender to a validated vote on the primary.
 The primary can resolve the claim using its own unique advertisement. -/
@@ -356,6 +371,14 @@ def markedPacket (p : ByteString) : ByteString := 253 :: 23 :: 1 :: p
 def terminalPacket [ConsensusValSerial] : Option ConsensusVal → ByteString
   | none => [253, 23, 2]
   | some v => 253 :: 23 :: 3 :: ConsensusValSerial.encode v
+
+/-- The offer is usable only in conjunction with the positive from 5. -/
+def offerPacket : ByteString := [253, 23, 4]
+
+/-- Report the frozen option separately from ordinary terminal records. -/
+def closurePacket [ConsensusValSerial] : Option ConsensusVal → ByteString
+  | none => [253, 23, 5]
+  | some v => 253 :: 23 :: 6 :: ConsensusValSerial.encode v
 
 /-- The state of the fast choice of round `0`. -/
 structure Fast where
@@ -3692,7 +3715,8 @@ def Fast.rowExclusions (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) :
     -- After a checkpoint the reserve can finish a pending pair.
     let pending := nid == 2 && (b == 6 || (a == 5 && b == 1))
     let early := reserve || second || third || fourth || fifth
-    if a != 0 && (if checkpoint then pending else early) then [a, b] else []
+    if nid == 5 && !checkpoint && a == 1 && b == 2 then [1, 4]
+    else if a != 0 && (if checkpoint then pending else early) then [a, b] else []
   | _ => []
 
 /-- Ordinary evidence checks still apply to each candidate group. -/
@@ -3725,8 +3749,8 @@ def Fast.rowTarget (nid : ℕ) (c : List (ℕ × ConsensusVal)) (votes : List Co
 when it leads the remote order. Participant 1 can also choose its
 own proposal when 6 leads. A local checkpoint lets the two reserves
 proceed with a short prefix. At 2, wait for one remote advertisement
-before using the checkpoint. At 4, the checkpoint can complete either
-a lead by 2 or an ordered prefix of both reserves. Participants 3 and 4
+before using the checkpoint. At 4 a lead by 2 can wait for a checkpoint.
+When 1 then 2 arrive first, 4 can vote for 1 immediately. Participants 3 and 4
 can also back 1 when the next advertisement comes from their immediate
 predecessor. -/
 def Fast.slotPick (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : Option ℕ :=
@@ -3743,7 +3767,7 @@ def Fast.slotPick (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : Opti
       else if checkpoint && nid == 2 && a == 6 then some 2
       else if checkpoint && nid == 4 && a == 2 then some 2
       else none
-    | [1, 2] => if nid == 3 || (nid == 4 && checkpoint) then some 1 else none
+    | [1, 2] => if nid == 3 || nid == 4 then some 1 else none
     | [1, 3] => if nid == 4 then some 1 else none
     | a :: 0 :: rest =>
       if nid == 1 then some 1
@@ -4233,7 +4257,7 @@ def Fast.doubleCommit (nid : ℕ) (F : Fast) : Option Ballot :=
 
 /-- A strict quorum needs at least three origins. Avoid enumerating
 candidate values or row interpretations while too few packets are present. -/
-def Fast.strictCommit (nid : ℕ) (F : Fast) : Option Ballot :=
+def Fast.initialCommit (nid : ℕ) (F : Fast) : Option Ballot :=
   if (decide (3 ≤ F.voteMsgs.length) ||
       (decide (2 ≤ F.voteMsgs.length) && (F.endorsements.claim || F.originRow 1 || F.originRow 2))) &&
       (decide (5 ≤ F.voteMsgs.length + F.grp.rowMsgs.length) ||
@@ -4243,6 +4267,91 @@ def Fast.strictCommit (nid : ℕ) (F : Fast) : Option Ballot :=
     | some b => some b
     | none => F.doubleCommit nid
   else none
+
+/-- Roster of the two reserve reports with three positive positions. -/
+def reserveFive : List ℕ := [0, 2, 3, 5, 6]
+
+/-- Roster of the four remote acknowledgments and the last local signer. -/
+def reserveLocal : List ℕ := [0, 3, 4, 5, 6]
+
+/-- A pair of actual row receipts. Bodies have no role in these extra checks. -/
+def Fast.receivedLabels (F : Fast) : List (ℕ × List ℕ) :=
+  F.grp.rowMsgs.map (fun e => (e.1, e.2.1))
+
+/-- Positive 4 differs from x and supplies no support in the five-position
+certificate. The sender remains a neutral participant for recovery. -/
+def Fast.NeutralCheck (nid : ℕ) (x y : ConsensusVal) (F : Fast) : Prop :=
+  nid = 4 ∧ F.vote = some (some y) ∧ (nid, some y) ∈ F.voteMsgs ∧
+  F.endorsements.mark = none ∧ y ≠ x ∧ (1, y) ∈ F.inMsgs ∧
+  (0, some x) ∈ F.voteMsgs ∧ (2, some x) ∈ F.voteMsgs ∧ (3, some x) ∈ F.voteMsgs ∧
+  (5, reserveFive) ∈ F.receivedLabels ∧ (6, reserveLocal) ∈ F.receivedLabels ∧
+  F.strictPrimary x = true ∧
+  F.strictSupports nid reserveFive (F.voters (isVoteFor x)) x false = true ∧
+  strictRoster reserveFive = true
+
+instance (nid : ℕ) (x y : ConsensusVal) (F : Fast) : Decidable (F.NeutralCheck nid x y) := by
+  unfold Fast.NeutralCheck
+  infer_instance
+
+def Fast.LateAnchor (nid : ℕ) (F : Fast) : Prop :=
+  (((nid = 0 ∨ nid = 3) ∧ (4, reserveFive) ∈ F.grp.ackMsgs ∧
+      (5, reserveFive) ∈ F.grp.ackMsgs) ∨
+    (nid = 4 ∧ (6, [0, 2, 3, 4, 6]) ∈ F.grp.ackMsgs ∧
+      ((5, [0, 2, 3, 4, 5]) ∈ F.grp.ackMsgs ∨ (5, reserveFive) ∈ F.grp.ackMsgs)))
+
+instance (nid : ℕ) (F : Fast) : Decidable (F.LateAnchor nid) := by
+  unfold Fast.LateAnchor
+  infer_instance
+
+/-- Monotone local evidence for the final participant. Each named roster
+contains the primary and omits 1. A different label on a compact ACK
+does not qualify. -/
+def Fast.LateEvidence (nid : ℕ) (x : ConsensusVal) (F : Fast) : Prop :=
+  (nid, some x) ∈ F.voteMsgs ∧ (0, x) ∈ F.inMsgs ∧
+  (0, some x) ∈ F.voteMsgs ∧ (3, some x) ∈ F.voteMsgs ∧
+  (5, reserveFive) ∈ F.receivedLabels ∧ (6, reserveLocal) ∈ F.receivedLabels ∧
+  F.LateAnchor nid
+
+instance (nid : ℕ) (x : ConsensusVal) (F : Fast) : Decidable (F.LateEvidence nid x) := by
+  unfold Fast.LateEvidence
+  infer_instance
+
+/-- Require every other acknowledgment before creating the local state.
+The proposer has a real positive and can still disclose its entire state. -/
+def Fast.LateCheck (nid : ℕ) (x : ConsensusVal) (F : Fast) : Prop :=
+  F.vote = some (some x) ∧ strictRoster reserveLocal = true ∧
+  (∀ i ∈ reserveLocal, i = nid ∨ i ∈ F.grp.rowAckMsgs ∨ i ∈ F.grp.ackMsgs.map Prod.fst) ∧
+  F.LateEvidence nid x
+
+instance (nid : ℕ) (x : ConsensusVal) (F : Fast) : Decidable (F.LateCheck nid x) := by
+  unfold Fast.LateCheck
+  infer_instance
+
+def Fast.reserveCommit (nid : ℕ) (F : Fast) : Option Ballot :=
+  if (nid == 0 || nid == 3 || nid == 4) && decide (2 ≤ F.grp.rowMsgs.length) then
+    match F.vote, F.inMsgs.find? (fun e => e.1 == 0) with
+    | some (some y), some (_, x) =>
+      if F.NeutralCheck nid x y then some (reserveFive, x)
+      else if F.LateCheck nid y then some (reserveLocal, y)
+      else none
+    | _, _ => none
+  else none
+
+/-- Prefer every existing certificate before testing reserve evidence. -/
+def Fast.strictCommit (nid : ℕ) (F : Fast) : Option Ballot :=
+  match F.initialCommit nid with
+  | some b => some b
+  | none => F.reserveCommit nid
+
+/-- The local fifth witness is already frozen. The extra case cannot
+supply an acknowledgment for any other receiver or value. -/
+def Fast.LocalWitness (j : ℕ) (x : ConsensusVal) (F : Fast) : Prop :=
+  participants.length = 7 ∧ F.endorsements.identity = some j ∧
+  F.grp.state = some (some (reserveLocal, x)) ∧ F.LateEvidence j x
+
+instance (j : ℕ) (x : ConsensusVal) (F : Fast) : Decidable (F.LocalWitness j x) := by
+  unfold Fast.LocalWitness
+  infer_instance
 
 /-- In a seven-member committee use the strict roster rules. Keep
 the original direct and mixed checks for other committee sizes. -/
@@ -4371,7 +4480,7 @@ def Fast.grpDecided (F : Fast) : Option Ballot :=
     b.1.all fun j =>
       inNats j (F.grp.states (isCommitVal b.2)) ||
       inNats j (F.grp.acks fun _ => true) ||
-      inNats j F.grp.rowAckMsgs
+      inNats j F.grp.rowAckMsgs || decide (F.LocalWitness j b.2)
 
 /-- An earlier vote or report only counts on its own after its sender
 discloses that it cannot commit. A commitment instead supplies its
@@ -4409,6 +4518,43 @@ def Group.open (G : Group) : List Ballot :=
   (G.stateMsgs.filterMap Prod.snd).filter fun b =>
     isQuorumB b.1 && !isQuorumB (G.states fun o => !isCommitVal b.2 o)
 
+/-- A recovery quorum may rely on 5 only with an explicit closure.
+The ordinary state itself remains independently usable. -/
+def Fast.readyStates (F : Fast) : List ℕ :=
+  (F.grp.states fun _ => true).filter fun i =>
+    decide (participants.length ≠ 7 ∨ i ≠ 5) || !F.endorsements.closures.isEmpty
+
+/-- A frozen empty option or an explicitly different value excludes x. -/
+def Fast.released (x : ConsensusVal) (F : Fast) : Bool :=
+  F.endorsements.closures.any fun o => !isVoteFor x o
+
+/-- A negative ordinary record from 5 needs either a release for this
+value or a negative from its sole permitted consumer, participant 4. -/
+def Fast.against (x : ConsensusVal) (F : Fast) : List ℕ :=
+  let T := F.grp.states fun o => !isCommitVal x o
+  T.filter fun i =>
+    decide (participants.length ≠ 7 ∨ i ≠ 5) || F.released x || inNats 4 T
+
+/-- A negative quorum excludes a value even if 5 sent a restricted offer. -/
+def Fast.Dead (F : Fast) (b : Ballot) : Prop :=
+  Byzantine.IsQuorum (F.against b.2)
+
+/-- The frozen positive offer is a separate source of candidates.
+Neither a release nor a state with an empty ballot supplies a value. -/
+def Fast.openStates (F : Fast) : List Ballot :=
+  let extra := if participants.length = 7 then
+      (F.endorsements.closures.filterMap id).map fun x => (Strict.Restricted4.via5, x)
+    else []
+  ((F.grp.stateMsgs.filterMap Prod.snd) ++ extra).filter fun b =>
+    isQuorumB b.1 && !isQuorumB (F.against b.2)
+
+/-- Decode an explicit option. Truncated or malformed positive packets
+confer no release. -/
+def readClosure (p : ByteString) : Option (Option ConsensusVal) :=
+  if p = [253, 23, 5] then some none
+  else if p.take 3 = [253, 23, 6] then (ConsensusValSerial.decode (p.drop 3)).map some
+  else none
+
 /-- Ordinary delivery resolves the existing input, row, and lock
 payloads. The endorsement namespace adds only votes and evidence. -/
 def Node.ordinaryMsg (msg : Message) (s : Node) : Node :=
@@ -4432,7 +4578,9 @@ def Endorsements.observe (msg : Message) (e : Endorsements) : Endorsements :=
   { e with
     claim := e.claim || (decide (msg.1 = 1) && decide (msg.2 = symbolPacket))
     marked := if (readMarked msg.2).isSome then msg.1 :: e.marked else e.marked
-    reports := ((readTerminal msg.2).map fun o => (msg.1, o)).toList ++ e.reports }
+    reports := ((readTerminal msg.2).map fun o => (msg.1, o)).toList ++ e.reports
+    offerSeen := e.offerSeen || (decide (msg.1 = 5) && decide (msg.2 = offerPacket))
+    closures := if msg.1 = 5 then (readClosure msg.2).toList ++ e.closures else e.closures }
 
 /-- Only the honest primary interprets a value-free symbol as a
 regular vote. A checked reference at another sender needs its hints. -/
@@ -4591,11 +4739,31 @@ def Fast.relay (F : Fast) : Option ConsensusVal :=
     else none
   | _, _ => none
 
+/-- A restricted offer replaces precisely 5's ordinary acknowledgment
+at 4. It cannot stand in for a positive vote or a local commitment. -/
+def Fast.OfferedDecision (v : ConsensusVal) (F : Fast) : Prop :=
+  participants.length = 7 ∧ F.endorsements.fourth = true ∧
+  F.endorsements.offerSeen = true ∧
+  F.grp.state = some (some (Strict.Restricted4.via5, v)) ∧
+  F.vote = some (some v) ∧ (5, some v) ∈ F.voteMsgs ∧
+  ∀ i ∈ [1, 2, 3], i ∈ F.grp.rowAckMsgs
+
+instance (v : ConsensusVal) (F : Fast) : Decidable (F.OfferedDecision v) := by
+  unfold Fast.OfferedDecision
+  infer_instance
+
+def Fast.offerChoice (F : Fast) : Option ConsensusVal :=
+  if F.endorsements.offerSeen then
+    match F.vote with
+    | some (some v) => if F.OfferedDecision v then some v else none
+    | _ => none
+  else none
+
 /-- Try the short returns and the original unanimous check before
 the group decision and the decisions of the public lock. -/
 def Fast.decided (F : Fast) : Option ConsensusVal :=
-  F.relay <|> (F.shortcut <|> (F.unanimous <|> (F.grpDecided.map Prod.snd <|>
-    (F.lock.unanimous <|> F.lock.decided))))
+  F.offerChoice <|> (F.relay <|> (F.shortcut <|> (F.unanimous <|> (F.grpDecided.map Prod.snd <|>
+    (F.lock.unanimous <|> F.lock.decided)))))
 
 /-- Use the alternative tag when the local proposal has yet to validate. -/
 def slotCode (nid : ℕ) (votes : List ConsensusVal) (pv : ConsensusVal) : ℕ :=
@@ -4979,8 +5147,8 @@ def Node.candInput (s : Node) : Option ConsensusVal :=
   match s.fast.grp.state, s.fast.grp.stateSent with
   | some (some b), true => some b.2
   | some none, _ =>
-    if isQuorumB (s.fast.grp.states fun _ => true) then
-      match s.fast.grp.open with
+    if isQuorumB s.fast.readyStates then
+      match s.fast.openStates with
       | [] => s.fallback
       | b :: l =>
         if isValid s.validVotes b.2 && l.all (fun c => isVoteFor b.2 (some c.2)) &&
@@ -5028,6 +5196,23 @@ def Node.useSymbol (nid : ℕ) (mark : Option ConsensusVal) (s : Node) : Bool :=
     (s.fast.inSent && !isVoteFor v s.fast.endorsements.advertised) &&
     s.fast.remoteOrder nid (s.fast.validInputs s.validVotes) == [0]
 
+/-- At 5 a positive from 1 and two exact immutable rows leave only
+4 outstanding. The guard closes permanently on the first recovery send.
+A late ordinary positive from 4 does not revoke a previously sent offer. -/
+def Node.freshOffer (nid : ℕ) (s : Node) : Option ConsensusVal :=
+  if participants.length = 7 ∧ nid = 5 ∧ s.fast.grp.state.isNone = true ∧
+      s.fast.rowResent = false ∧ (s.troOutputs.lookup 0).isNone = true then
+    match s.fast.vote with
+    | some (some v) =>
+      let hasRow := fun i => s.fast.grp.rowMsgs.any fun m =>
+        decide (m.1 = i ∧ m.2.1 = Strict.Restricted4.via5)
+      if (1, some v) ∈ s.fast.voteMsgs ∧ hasRow 2 = true ∧ hasRow 3 = true ∧
+          4 ∉ s.fast.voteMsgs.map Prod.fst ∧ 4 ∉ s.fast.grp.rowMsgs.map Prod.fst then
+        some v
+      else none
+    | _ => none
+  else none
+
 /-- Freeze the classification at the vote, and the advertised value
 once the input goes out. Only receipt fields are mutable afterwards. -/
 def Node.nextEndorsements (nid : ℕ) (vote : Option (Option ConsensusVal))
@@ -5036,9 +5221,13 @@ def Node.nextEndorsements (nid : ℕ) (vote : Option (Option ConsensusVal))
   let m := if nid == 0 then none else s.fast.primaryMark vote
   { e with
     advertised := if s.fast.inSent then e.advertised else s.advertisement
+    identity := some nid
     primary := decide (nid = 0)
     mark := if s.fast.vote.isSome then e.mark else m
-    symbolic := if s.fast.vote.isSome then e.symbolic else s.useSymbol nid m }
+    symbolic := if s.fast.vote.isSome then e.symbolic else s.useSymbol nid m
+    offered := if e.offered.isSome then e.offered else s.freshOffer nid
+    fourth := decide (nid = 4)
+    hadState := s.fast.grp.state.isSome }
 
 /-- Eligibility for replacing the initial vote packet. A positive
 can always be sent again via the existing explicit resend. -/
@@ -5077,9 +5266,21 @@ def Node.terminalPackets (F : Fast) (s : Node) : List ByteString :=
   if participants.length == 7 && (s.troOutputs.lookup 0).isSome && !s.fast.rowResent &&
       F.vote.isSome then [terminalPacket F.endorsements.mark] else []
 
+/-- Announce the first offer once. At the first recovery send disclose
+the frozen option, including an explicit negative when no offer was made. -/
+def Node.offerPackets (nid : ℕ) (F : Fast) (s : Node) : List ByteString :=
+  if participants.length = 7 ∧ nid = 5 then
+    if (s.troOutputs.lookup 0).isSome && !s.fast.rowResent then
+      [closurePacket F.endorsements.offered]
+    else if !s.fast.endorsements.offered.isSome && F.endorsements.offered.isSome then
+      [offerPacket]
+    else []
+  else []
+
 def Node.votePackets (nid : ℕ) (F : Fast) (original : List ByteString) (s : Node) :
     List ByteString :=
-  s.firstPackets nid F original ++ s.restorePackets F ++ s.terminalPackets F
+  s.firstPackets nid F original ++ s.restorePackets F ++ s.terminalPackets F ++
+    s.offerPackets nid F
 
 /-- The step of the fast choice at a send: fix the state of the group decision and send the new
 messages. -/
@@ -5144,6 +5345,20 @@ def Node.spaceReserveReference (nid : ℕ) (s : Node) : Bool :=
     | _ => false
   else false
 
+/-- Leave one pacing interval after an early short vote for 1
+when the two reserves led the validated advertisements. -/
+def Node.spaceEarlyReference (nid : ℕ) (s : Node) : Bool :=
+  if nid == 4 && s.fast.voteTicks == 0 && !s.fast.rowResent &&
+      s.fast.endorsements.mark.isNone then
+    match s.fast.vote with
+    | some (some v) =>
+      let inputs := s.fast.validInputs s.validVotes
+      s.fast.remoteOrder nid inputs == [1, 2] &&
+        inputs.any (fun m => m.1 == 1 && isVoteFor v (some m.2)) &&
+        (s.fast.revealVote v).length == 1
+    | _ => false
+  else false
+
 /-- Keep the first two sends of each proposal apart on a serialized
 uplink. The primary sends its vote separately to give the other
 advertisements room. The local pacing work is bounded at every call. -/
@@ -5167,6 +5382,10 @@ def Node.crhCalls (nid : ℕ) (s : Node) : List ByteString :=
       List.replicate 1080 [3]
     else if s.spaceReserveReference nid then
       List.replicate 11 [4]
+    else if s.spaceEarlyReference nid then [[4]]
+    else if nid == 5 && s.fast.endorsements.offered.isSome &&
+        !s.fast.endorsements.hadState && s.fast.grp.state.isSome then
+      List.replicate 80 [5]
     else []
   else []
 
@@ -5208,6 +5427,97 @@ def impl (f : ℕ) [Byzantine.ConsensusNodeAssump] [Byzantine.StandardConfig f] 
     (s, if s.findCommitted.isSome then []
       else s.rounds.filterMap fun r => (s.troProposal nid r).map fun v => (r, v))
   troHandleDeliver _ r out s := s.recvTroOutput r out
+
+/-! ### Local facts about restricted acknowledgments -/
+
+@[simp] theorem readClosure_closurePacket (o : Option ConsensusVal) :
+    readClosure (closurePacket o) = some o := by
+  cases o <;> simp [closurePacket, readClosure, ConsensusValSerial.decode_encode]
+
+theorem Node.handleMsg_closure (o : Option ConsensusVal) (s : Node) :
+    o ∈ (s.handleMsg (5, closurePacket o)).fast.endorsements.closures := by
+  change o ∈ (readClosure (closurePacket o)).toList ++ s.fast.endorsements.closures
+  simp
+
+theorem Node.handleMsg_closures (msg : Message) (s : Node) :
+    s.fast.endorsements.closures ⊆ (s.handleMsg msg).fast.endorsements.closures := by
+  change _ ⊆ (if msg.1 = 5 then (readClosure msg.2).toList ++
+    s.fast.endorsements.closures else s.fast.endorsements.closures)
+  split
+  · exact fun _ h => List.mem_append_right _ h
+  · exact List.Subset.refl _
+
+theorem Node.fastSend_closures (nid : ℕ) (s : Node) :
+    (s.fastSend nid).1.fast.endorsements.closures = s.fast.endorsements.closures := rfl
+
+theorem Node.fastSend_offered (nid : ℕ) (s : Node) :
+    (s.fastSend nid).1.fast.endorsements.offered =
+      if s.fast.endorsements.offered.isSome then s.fast.endorsements.offered
+      else s.freshOffer nid := rfl
+
+theorem Node.fastSend_fourth (nid : ℕ) (s : Node) :
+    (s.fastSend nid).1.fast.endorsements.fourth = decide (nid = 4) := rfl
+
+theorem Node.fastSend_offerSeen (nid : ℕ) (s : Node) :
+    (s.fastSend nid).1.fast.endorsements.offerSeen = s.fast.endorsements.offerSeen := rfl
+
+theorem Node.handleMsg_offered (msg : Message) (s : Node) :
+    (s.handleMsg msg).fast.endorsements.offered = s.fast.endorsements.offered := rfl
+
+theorem Node.handleMsg_fourth (msg : Message) (s : Node) :
+    (s.handleMsg msg).fast.endorsements.fourth = s.fast.endorsements.fourth := rfl
+
+theorem Node.handleMsg_offerSeen (msg : Message) (s : Node) :
+    (s.handleMsg msg).fast.endorsements.offerSeen =
+      (s.fast.endorsements.offerSeen || (decide (msg.1 = 5) && decide (msg.2 = offerPacket))) :=
+  rfl
+
+theorem Fast.offerChoice_spec {F : Fast} {v : ConsensusVal}
+    (h : F.offerChoice = some v) : F.OfferedDecision v := by
+  unfold Fast.offerChoice at h
+  split at h
+  · split at h
+    · split at h
+      · cases h
+        assumption
+      · contradiction
+    · contradiction
+  · contradiction
+
+/-- A new offer has both votes and the exact two unmodified rows.
+Neither the order of reception nor the absence of 4 is evidence for a
+competing roster. -/
+theorem Node.freshOffer_spec {nid : ℕ} {s : Node} {v : ConsensusVal}
+    (h : s.freshOffer nid = some v) :
+    participants.length = 7 ∧ nid = 5 ∧ s.fast.grp.state.isNone = true ∧
+    s.fast.rowResent = false ∧ (s.troOutputs.lookup 0).isNone = true ∧
+    s.fast.vote = some (some v) ∧ (1, some v) ∈ s.fast.voteMsgs ∧
+    (∃ b, (2, (Strict.Restricted4.via5, b)) ∈ s.fast.grp.rowMsgs) ∧
+    (∃ b, (3, (Strict.Restricted4.via5, b)) ∈ s.fast.grp.rowMsgs) := by
+  unfold Node.freshOffer at h
+  split at h
+  · next hg =>
+    obtain ⟨h7, hn, ht, hr, ho⟩ := hg
+    split at h
+    · next w hv =>
+      dsimp only at h
+      split at h
+      · next hw =>
+        cases h
+        obtain ⟨h1, h2, h3, -⟩ := hw
+        simp only [List.any_eq_true, decide_eq_true_iff] at h2 h3
+        obtain ⟨⟨_, _, b2⟩, hm2, rfl, rfl⟩ := h2
+        obtain ⟨⟨_, _, b3⟩, hm3, rfl, rfl⟩ := h3
+        exact ⟨h7, hn, ht, hr, ho, hv, h1, ⟨b2, hm2⟩, ⟨b3, hm3⟩⟩
+      · contradiction
+    · contradiction
+  · contradiction
+
+theorem Node.fastSend_offered_frozen {s : Node} {nid : ℕ}
+    (h : s.fast.rowResent = true) :
+    (s.fastSend nid).1.fast.endorsements.offered = s.fast.endorsements.offered := by
+  rw [Node.fastSend_offered]
+  cases e : s.fast.endorsements.offered <;> simp [Node.freshOffer, h]
 
 /-! ### Sanity checks -/
 

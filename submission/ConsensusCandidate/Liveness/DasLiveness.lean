@@ -541,7 +541,7 @@ theorem handle_actPayload (n src r : ℕ) (s : (Net f).NodeState) :
   change (s.1.1.1 : Node).handleMsg (src, encodeActivated r) = _
   simp only [Node.handleMsg, Node.ordinaryMsg, decodeActivated_encodeActivated]
   simp [Node.recvActivated, Fast.additional, Fast.readPositive, Endorsements.observe, readMarked,
-    readTerminal, encodeActivated, symbolPacket] <;> rfl
+    readTerminal, readClosure, encodeActivated, symbolPacket, offerPacket]
 
 theorem handle_dasPayload (n src : ℕ) (q : ByteString) (s : (Net f).NodeState) :
     ((Net f).handleMsg n (src, dasPayload src q) s).1.1.1 = (s.1.1.1 : Node).handleMsg (src, q) := by
@@ -1502,7 +1502,7 @@ theorem dnode_doSend_terminal (n : ℕ) (st : (Net f).State)
   let o := (s.fastSend n).1.fast.endorsements.mark
   have hm : terminalPacket o ∈ (s.fastSend n).2 := by
     refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
-      (List.mem_append_right _ ?_)))
+      (List.mem_append_left _ (List.mem_append_right _ ?_))))
     change terminalPacket o ∈ s.terminalPackets (s.fastSend n).1.fast
     rw [Node.terminalPackets, htro, hrow, hvote, hp]
     exact List.mem_singleton_self _
@@ -1574,6 +1574,102 @@ theorem terminalNet_of_valid (RT : TroRefinement (DasRound.impl f)) {st : (Net f
         · obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
           rw [dnode_doDeliver_das]
           exact Node.handleMsg_terminal src o _
+        · exact hold hd
+      · exact hold hd
+
+omit [ConsensusAssump] [TroConfig] in
+/-- Participant 5 discloses its frozen option on the first recovery send.
+The packet is sent even when the option is empty. -/
+theorem dnode_doSend_closure (st : (Net f).State) (hp : participants.length = 7)
+    (hr : (dnode f st 5).fast.rowResent = false)
+    (ht : (dnode f st 5).troOutputs.lookup 0 ≠ none) :
+    ∃ o, (5, dasPayload 5 (closurePacket o)) ∈ ((Net f).doSend 5 st).sent := by
+  let s := (sendMid f 5 st).activate.1
+  have hsc := sameCore_sendMid f 5 st
+  have ha := (Node.activate_eq (sendMid f 5 st)).1
+  have htro : (s.troOutputs.lookup 0).isSome = true := by
+    unfold s
+    rw [ha, ← hsc.troOutputs]
+    exact Option.isSome_iff_ne_none.2 ht
+  have hrow : s.fast.rowResent = false := by
+    unfold s
+    rw [ha, ← hsc.fast]
+    exact hr
+  let o := (s.fastSend 5).1.fast.endorsements.offered
+  have hm : closurePacket o ∈ (s.fastSend 5).2 := by
+    refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
+      (List.mem_append_right _ ?_)))
+    change closurePacket o ∈ s.offerPackets 5 (s.fastSend 5).1.fast
+    rw [Node.offerPackets, ite_eq_left ⟨hp, rfl⟩, htro, hrow]
+    exact List.mem_singleton_self _
+  exact ⟨o, MvaImpl.mem_sent_doSend (send_dasPayload f 5 _ hm)⟩
+
+/-- Received closures survive every step, including a send that updates
+the receiver's own offer or ordinary commitment. -/
+theorem dnode_closures_mono (RT : TroRefinement (DasRound.impl f)) {st st' : (Net f).State}
+    (hv : (Net f).sem.ValidState st) (hr : (Net f).sem.Reachable st st') (n : ℕ) :
+    (dnode f st n).fast.endorsements.closures ⊆ (dnode f st' n).fast.endorsements.closures := by
+  obtain ⟨sJ, sJ', _, hrJ, e, e'⟩ := dnode_reach RT hv hr
+  simp only [e, e']
+  clear e e'
+  induction hrJ with
+  | refl => exact List.Subset.refl _
+  | tail _ hs ih =>
+    rcases step_fast hs n with he | ⟨_, he | ⟨msg, _, he⟩⟩
+    · rw [he]
+      exact ih
+    · rw [he, Node.fastSend_closures]
+      exact ih
+    · rw [he]
+      exact fun _ hm => Node.handleMsg_closures msg _ (ih hm)
+
+/-- Network bookkeeping for the separate option packet. No progress
+assumption about a faulty 5 is needed. -/
+structure ClosureNet (st : (Net f).State) : Prop where
+  sent : participants.length = 7 → (dnode f st 5).fast.rowResent = true →
+    ∃ o, (5, dasPayload 5 (closurePacket o)) ∈ st.sent
+  recv : ∀ k o, (k, (5, dasPayload 5 (closurePacket o))) ∈ st.delivered →
+    o ∈ (dnode f st k).fast.endorsements.closures
+
+theorem closureNet_of_valid (RT : TroRefinement (DasRound.impl f)) {st : (Net f).State}
+    (hv : (Net f).sem.ValidState st) : ClosureNet st := by
+  induction hv with
+  | init =>
+    refine ⟨fun _ h => ?_, fun k o hd => ?_⟩
+    · have h0 : (dnode f (Net f).sem.init 5).fast.rowResent = false := rfl
+      rw [h0] at h
+      cases h
+    · change _ ∈ ([] : List _) at hd
+      cases hd
+  | @step st st' hv0 hstep ih =>
+    have hr1 : (Net f).sem.Reachable st st' := .single hstep
+    refine ⟨fun hp h => ?_, fun k o hd => ?_⟩
+    · by_cases hr : (dnode f st 5).fast.rowResent = true
+      · obtain ⟨o, ho⟩ := ih.sent hp hr
+        have hsent : st.sent ⊆ st'.sent :=
+          (MvaImplWithRbcIcg.reach_grows (J := (impl f).troX f) hv0 hr1).2.2
+        exact ⟨o, hsent ho⟩
+      have hf := Bool.eq_false_iff.2 hr
+      rcases step_out f hstep 5 with he | he
+      · have heq : (dnode f st' 5).fast.rowResent = (dnode f st 5).fast.rowResent :=
+          congrArg (fun x => x.2.2.2.2.2.2) he
+        exact (hr (heq.symm.trans h)).elim
+      · subst he
+        apply dnode_doSend_closure st hp hf
+        intro ht
+        rw [(dnode_doSend_resent 5 st).1, hf, ht] at h
+        cases h
+    · have hold : (k, (5, dasPayload 5 (closurePacket o))) ∈ st.delivered →
+          o ∈ (dnode f st' k).fast.endorsements.closures := fun h =>
+        dnode_closures_mono RT hv0 hr1 k (ih.recv k o h)
+      rcases MvaImplWithRBC.step_cases hstep with ⟨-, -, hdl⟩ | ⟨nid, msg, rfl⟩ | ⟨nid, -, rfl⟩
+      · rw [hdl] at hd
+        exact hold hd
+      · change (k, (5, dasPayload 5 (closurePacket o))) ∈ (nid, msg) :: st.delivered at hd
+        rcases List.mem_cons.1 hd with he | hd
+        · obtain ⟨rfl, rfl⟩ := Prod.mk.inj he
+          rw [dnode_doDeliver_das]
+          exact Node.handleMsg_closure o _
         · exact hold hd
       · exact hold hd
 
@@ -2314,6 +2410,21 @@ theorem dnode_ready_mono {st st' : (Net f).State} (hv : (Net f).sem.ValidState s
   obtain ⟨sJ, sJ', -, hrJ, e, e'⟩ := dnode_reach RT hv hr
   simp only [e, e'] at h ⊢
   exact das_ready_mono hrJ n h
+
+include RT in
+/-- Once a node has voted, its full vote is frozen. This lets us spread
+the value of a future recovery witness within the ordinary validation delay. -/
+theorem dnode_vote_cast {st st' : (Net f).State} (hv : (Net f).sem.ValidState st)
+    (hr : (Net f).sem.Reachable st st') (n : ℕ) (h : (dnode f st n).fast.vote ≠ none) :
+    (dnode f st' n).fast.vote = (dnode f st n).fast.vote := by
+  obtain ⟨sJ, sJ', -, hrJ, e, e'⟩ := dnode_reach RT hv hr
+  simp only [e, e'] at h ⊢
+  clear e e'
+  obtain ⟨o, ho⟩ := Option.ne_none_iff_exists'.1 h
+  rw [ho]
+  induction hrJ with
+  | refl => exact ho
+  | tail _ hs ih => exact step_vote_mono hs ih
 
 include RT in
 /-- The row of a node that has voted, or its absence, does not change. -/
@@ -3363,13 +3474,16 @@ theorem phase_lock (hcore : coreSize = 2 * f + 1)
       (∀ n, n ∈ participants → nodeIsByz n = false →
         (dnode f s' n).fast.grp.state ≠ none ∧ (dnode f s' n).fast.grp.stateSent = true ∧
           (dnode f s' n).fast.rowResent = true) ∧
-      ∀ j b n, nodeIsByz j = false → (dnode f s' j).fast.grp.state = some (some b) →
-        n ∈ participants → nodeIsByz n = false → b.2 ∈ (dnode f s' n).validVotes)
+      (∀ j b n, nodeIsByz j = false → (dnode f s' j).fast.grp.state = some (some b) →
+        n ∈ participants → nodeIsByz n = false → b.2 ∈ (dnode f s' n).validVotes) ∧
+      ∀ j ∈ participants, nodeIsByz j = false → ∀ x, (dnode f s' j).fast.vote = some (some x) →
+        ∀ n ∈ participants, nodeIsByz n = false → x ∈ (dnode f s' n).validVotes)
     (fun s s1 s2 hv hr1 hr2 hA hB hout => by
       have hv1 := valid_reach_valid hv hr1
       have hv2 := valid_reach_valid hv1 hr2
       have hs1 := hA hout
-      refine ⟨fun n hn1 hn2 => ?_, fun j b n hj2 hjb hn1 hn2 => ?_⟩
+      refine ⟨fun n hn1 hn2 => ?_, fun j b n hj2 hjb hn1 hn2 => ?_,
+        fun j hj1 hj2 x hx n hn1 hn2 => ?_⟩
       · obtain ⟨o, ho⟩ := Option.ne_none_iff_exists'.1 (hs1 n hn1 hn2).1
         exact ⟨by rw [(dnode_grp_mono RT hv1 hr2 n).1 o ho]; simp,
           (dnode_grp_mono RT hv1 hr2 n).2.2.2.1 (hs1 n hn1 hn2).2.1,
@@ -3385,14 +3499,22 @@ theorem phase_lock (hcore : coreSize = 2 * f + 1)
         obtain ⟨k, -, hkh, hrep⟩ := das_commit_report hch1.2.2.1 ho
         obtain ⟨hk1, hkv, -⟩ := das_report_origin hch1.2.2.1 hrep
         rw [← chain_dnode hch1] at hkv
-        exact hB k n b.2 hk1 ((node_is_byz_false k).2 hkh) hn1 hn2 (.inl hkv))
+        exact hB k n b.2 hk1 ((node_is_byz_false k).2 hkh) hn1 hn2 (.inl hkv)
+      · have voted := (dnode_tro_output_gate RT hv1
+          (dnode_tro_mono RT hv hr1 (hout j hj1 hj2))).1.1
+        rw [dnode_vote_cast RT hv1 hr2 j voted] at hx
+        obtain ⟨s1X, s1J, σ1, hch1⟩ := exists_chain f RT hv1
+        rw [chain_dnode hch1] at hx
+        have hvx := ((das_fastInv hch1.2.2.1).vote j x hx).2.1
+        rw [← chain_dnode hch1] at hvx
+        exact hB j n x hj1 hj2 hn1 hn2 (.inl hvx))
     hS hmva
   have hC := bounded_eventual_bounded_eventual hfair.sgt (C := fun s s' => (∀ n, n ∈ participants →
       nodeIsByz n = false → (dnode f s n).troOutputs.lookup 0 ≠ none) →
       ∀ n, n ∈ participants → nodeIsByz n = false → (dnode f s' n).fast.lock.cand ≠ none)
     (fun s s1 s2 hv hr1 hr2 hA hB hout n hn1 hn2 => by
       have hv1 := valid_reach_valid hv hr1
-      obtain ⟨hstates, hvalids⟩ := hA hout
+      obtain ⟨hstates, hvalids, hvotes⟩ := hA hout
       obtain ⟨t, hst, hts, hdel⟩ := hB n hn1 hn2
       have hvt := valid_reach_valid hv1 hst
       have hvs := MvaImplWithRbcIcg.valid_doSend (J := (impl f).troX f) hvt hn1 hn2
@@ -3472,14 +3594,31 @@ theorem phase_lock (hcore : coreSize = 2 * f + 1)
         obtain ⟨o, ho⟩ := (terminalNet_of_valid RT hv1).sent k hp (hstates k hk1 hk2).2.2
         have hrecv := (terminalNet_of_valid RT hvt).recv n k o (hdel _ ho hk1 hk2)
         exact ⟨o, dnode_reports_mono RT hvt hrT n hrecv⟩
+      -- A genuine 5 sends its frozen option on the same recovery send.
+      have hclosed : participants.length = 7 → nodeIsByz 5 = false →
+          ∃ o, o ∈ (dnode f ((Net f).doSend n t) n).fast.endorsements.closures := by
+        intro hp hh
+        have h5 : 5 ∈ participants := by
+          rw [StandardConfig.participants_eq (f := f), f_eq_two_of_len7 f hp]
+          decide
+        obtain ⟨o, ho⟩ := (closureNet_of_valid RT hv1).sent hp (hstates 5 h5 hh).2.2
+        have hrecv := (closureNet_of_valid RT hvt).recv n o (hdel _ ho h5 hh)
+        exact ⟨o, dnode_closures_mono RT hvt hrT n hrecv⟩
+      -- An outstanding offer is backed by its honest issuer's positive vote.
+      have hvoteValid : ∀ j ∈ participants, nodeIsByz j = false → ∀ x,
+          (dnode f ((Net f).doSend n t) j).fast.vote = some (some x) →
+          x ∈ (dnode f ((Net f).doSend n t) n).validVotes := by
+        intro j hj1 hj2 x hx
+        rw [dnode_vote_cast RT hv1 hr1T j (hvoted j hj1 hj2)] at hx
+        exact (dnode_mono RT hv1 hr1T n).1 (hvotes j hj1 hj2 x hx n hn1 hn2)
       have key : (dnode f ((Net f).doSend n t) n).candInput ≠ none := by
         obtain ⟨hs, hssent⟩ := (dnode_doSend_grp n t).2.2 hout'
         have hssent' : (dnode f ((Net f).doSend n t) n).fast.grp.stateSent = true :=
           (dnode_grp_mono RT hv1 hr1T n).2.2.2.1 (hstates n hn1 hn2).2.1
         obtain ⟨sX, sJ, σ, hch⟩ := exists_chain f RT hvs
-        simp only [chain_dnode hch] at hss hvs' hrs hvv' hs hssent' hin hterminal ⊢
+        simp only [chain_dnode hch] at hss hvs' hrs hvv' hs hssent' hin hterminal hclosed hvoteValid ⊢
         exact das_candInput_ne_none hch.2.2.1 hs hssent' hin hss hvv'
-          (fun k hk1 hk2 => ⟨hvs' k hk1 hk2, hrs k hk1 hk2⟩) hterminal
+          (fun k hk1 hk2 => ⟨hvs' k hk1 hk2, hrs k hk1 hk2⟩) hterminal hclosed hvoteValid
       obtain ⟨o, h1, h2, -⟩ := dnode_doSend_lock n t
       rw [← h2] at key
       have h3 := Lock.send_cand_ne_none (tro := ((dnode f t n).troOutputs.lookup 0).isSome)
