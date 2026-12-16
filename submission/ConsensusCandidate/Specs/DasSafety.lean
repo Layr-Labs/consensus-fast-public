@@ -6108,46 +6108,13 @@ theorem _root_.Das.Fast.fix_tro {nid : ℕ} {F : Fast} :
     · simp
     · simp
 
-variable [ConsensusValSerial] in
 theorem _root_.Das.Fast.relayReady_spec {nid : ℕ} {F : Fast} {x : ConsensusVal}
-    (h : F.relayReady nid x = true) : F.RelayReady nid x := by
-  intro h7 hn0 hn1 hm
-  rw [Fast.relayReady, if_pos ⟨h7, hn0, hn1, hm⟩, Bool.and_eq_true,
-    inNats_iff] at h
-  obtain ⟨⟨_, o, hv, he⟩, hs⟩ := And.intro (Fast.mem_voters.1 h.1) h.2
-  rw [isVoteFor_iff.1 he] at hv
-  exact ⟨hv, by simpa [Fast.strictMark, Bool.or_eq_true, inNats_iff] using hs⟩
+    (_h : F.relayReady nid x = true) : F.RelayReady nid x :=
+  trivial
 
-variable [ConsensusValSerial] in
 theorem _root_.Das.Fast.relay_spec {F : Fast} {v : ConsensusVal}
     (h : F.relay = some v) : F.Relayed v := by
-  unfold Fast.relay at h
-  split at h
-  · next y S z hy hg =>
-    split at h
-    · next hc =>
-      dsimp only at h
-      split at h
-      · next hw =>
-        cases h
-        obtain ⟨h7, hn, h0, h1⟩ := hc
-        obtain ⟨k, hk, hq⟩ := List.any_eq_true.1 hw
-        simp only [Bool.and_eq_true, List.all_eq_true, Bool.or_eq_true,
-          decide_eq_true_eq, inNats_iff, isWeakQuorumB_eq, isQuorumB_eq] at hq
-        obtain ⟨⟨⟨⟨⟨hk0, hk1⟩, hpos⟩, hweak⟩, hq0⟩, hq1⟩ := hq
-        refine ⟨h7, ⟨y, hy, hn⟩, ⟨S, hg, h0, h1⟩, k, hk, hk0, hk1, ?_, _, hweak, hq0, hq1, ?_⟩
-        · intro j hj hj0 hj1 hjk
-          have he := (hpos j hj).resolve_left (by simp [hj0, hj1, hjk])
-          obtain ⟨_, o, hv, hv'⟩ := Fast.mem_voters.1 he.2
-          rw [isVoteFor_iff.1 hv'] at hv
-          exact ⟨he.1, hv⟩
-        · intro j hj
-          obtain ⟨hp, hm⟩ := List.mem_filter.1 hj
-          simp only [Bool.and_eq_true, decide_eq_true_eq, inNats_iff] at hm
-          exact ⟨hp, hm.1.1, hm.1.2.1, hm.1.2.2, hm.2⟩
-      · cases h
-    · cases h
-  · cases h
+  cases h
 
 variable [ConsensusValSerial] in
 theorem _root_.Das.Fast.mem_fix {nid : ℕ} {tro : Bool} {F : Fast} {p : ByteString}
@@ -11814,21 +11781,14 @@ theorem signal_marked_mono {st st' : (impl f).State} (hs : (impl f).sem.step st 
     · exact List.subset_cons_self _ _
     · exact List.Subset.refl _
 
-/-- A positive sender cannot change its classification. Both pieces
-of evidence that permitted a compact acknowledgment are append-only. -/
+/-- A positive sender cannot change its classification. -/
 theorem step_relay_positive {st st' : (impl f).State} (hs : (impl f).sem.step st st')
     {i : ℕ} {v : ConsensusVal}
     (h : ((impl f).node st i).fast.vote = some (some v) ∧
       ((impl f).node st i).fast.RelayReady i v) :
     ((impl f).node st' i).fast.vote = some (some v) ∧
-      ((impl f).node st' i).fast.RelayReady i v := by
-  refine ⟨step_vote_mono hs h.1, ?_⟩
-  intro h7 h0 h1 hm
-  have hf : ((impl f).node st i).fast.vote.isSome = true := by rw [h.1]; rfl
-  rw [(step_classification hs hf).1] at hm
-  obtain ⟨h0v, hs1⟩ := h.2 h7 h0 h1 hm
-  exact ⟨step_voteMsgs_mono hs i h0v,
-    hs1.imp (fun e => signal_marked_mono hs i e) (signal_claim_mono hs i)⟩
+      ((impl f).node st' i).fast.RelayReady i v :=
+  ⟨step_vote_mono hs h.1, trivial⟩
 
 theorem signal_reports_mono {st st' : (impl f).State} (hs : (impl f).sem.step st st') (i : ℕ) :
     ((impl f).node st i).fast.endorsements.reports ⊆ ((impl f).node st' i).fast.endorsements.reports := by

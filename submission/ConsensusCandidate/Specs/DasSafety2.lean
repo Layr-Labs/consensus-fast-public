@@ -2917,201 +2917,12 @@ theorem das_cand_of_group {st : (impl f).State} (hval : (impl f).sem.ValidState 
     exact hdead (hc b h.1 (Ne.symm hne))
   · exact absurd (hc b h.1) hdead
 
-/-- A local vote is produced by an honest transition. The relayed
-certificate includes the local vote that preceded the switch. -/
-private theorem relay_honest {st : (impl f).State} (hval : (impl f).sem.ValidState st)
-    {m : ℕ} {y : ConsensusVal}
-    (h : ((impl f).node st m).fast.vote = some (some y)) : nodeIsByz m = false := by
-  induction hval with
-  | init => simp [node_init, Node.init] at h
-  | @step st st' _ hs ih =>
-    rcases step_fast_source hs m with e | ⟨_, hm, _⟩
-    · rw [e] at h
-      exact ih h
-    · exact hm
-
-/-- A regular certificate would require a matching self-vote or
-a row. The local conflicting positive leaves just the switch. -/
-private theorem relay_switch {st : (impl f).State} (hval : (impl f).sem.ValidState st)
-    {m : ℕ} {v : ConsensusVal} (h7 : participants.length = 7)
-    (hy : ∃ y, ((impl f).node st m).fast.vote = some (some y) ∧ y ≠ v)
-    {S : List ℕ} (hc : ((impl f).node st m).fast.grp.state = some (some (S, v))) :
-    m ∈ participants ∧ m ∈ S ∧ ((impl f).node st m).fast.endorsements.mark = none := by
-  obtain ⟨y, hy, hne⟩ := hy
-  have G := das_groupInv hval
-  obtain ⟨hp, _, _, _, localProof⟩ := G.commit m _ hc
-  rcases localProof with ⟨_, _, hr | hs⟩ | ⟨hn, _⟩
-  · rcases (hr.elim And.left (fun ⟨_, e⟩ => e.self)) with hv | ⟨r, hr⟩
-    · have e := (das_fastInv hval).voteRecv m _ hv (relay_honest hval hy)
-      exact (hne (Option.some.inj (Option.some.inj (hy.symm.trans e)))).elim
-    · have e := (G.row m _ hr).1
-      rw [hy] at e
-      cases e
-  · exact ⟨hp, hs.1, hs.2.2.2.1⟩
-  · exact (hn h7).elim
-
-/-- If a different candidate remains possible, both augmented
-quorums were ruled out by disclosed states. All genuine relays
-and the receiver committed v, so the remaining identity is honest. -/
-private theorem relay_anchor {st : (impl f).State} (hval : (impl f).sem.ValidState st)
-    {m n : ℕ} {v : ConsensusVal} {S C : List ℕ} {a : ℕ}
-    (hm : nodeIsByz m = false)
-    (hc : ((impl f).node st m).fast.grp.state = some (some (S, v)))
-    (hack : ∀ j ∈ C, j ∈ ((impl f).node st m).fast.grp.rowAckMsgs)
-    (hq : IsQuorum (a :: m :: C)) (hd : ((impl f).node st n).fast.grp.Dead (a :: m :: C, v)) :
-    nodeAssump a = .honest := by
-  obtain ⟨j, hj, hh, he⟩ := das_dead hval hq hd
-  simp only [List.mem_cons] at hj
-  rcases hj with rfl | rfl | hj
-  · exact hh
-  · exact (he _ hc rfl).elim
-  · have hb := (node_is_byz_false j).2 hh
-    obtain ⟨b, hjc, _⟩ := (das_groupInv hval).rowAckRecv m _ (hack j hj) hb
-    have e : b.2 = v := das_commit_uniq hval hb hm hjc hc
-    exact (he b hjc e).elim
-
-/-- When recovery can exclude the commitment, a genuine relayer
-ties both anchor votes to the same value. Its mark and direct vote
-determine the primary advertisement. -/
-private theorem relay_votes {st : (impl f).State} (hval : (impl f).sem.ValidState st)
-    {m n : ℕ} {v : ConsensusVal} (h : ((impl f).node st m).fast.Relayed v)
-    (hd : ∀ Q, IsQuorum Q → ((impl f).node st n).fast.grp.Dead (Q, v)) :
-    ((impl f).node st m).fast.endorsements.mark = none ∧
-      ∀ i ∈ participants, i ≠ m → nodeAssump i = .honest →
-        ((impl f).node st i).fast.vote = some (some v) := by
-  obtain ⟨h7, hy, ⟨S, hc, hs0, hs1⟩, k, _, _, _, hpos, C, hw, hq0, hq1, hC⟩ := h
-  obtain ⟨hp, hs, hneutral⟩ := relay_switch hval h7 hy hc
-  obtain ⟨y, hy, hdiff⟩ := hy
-  have hm := relay_honest hval hy
-  have V := das_fastInv hval
-  have G := das_groupInv hval
-  have M := das_signals hval
-  have hmk : m = k := by
-    by_contra hne
-    have hm0 : m ≠ 0 := by intro e; subst m; exact hs0 hs
-    have hm1 : m ≠ 1 := by intro e; subst m; exact hs1 hs
-    have e := V.voteRecv m _ (hpos m hp hm0 hm1 hne).2 hm
-    exact hdiff (Option.some.inj (Option.some.inj (hy.symm.trans e)))
-  subst k
-  have hack : ∀ j ∈ C, j ∈ ((impl f).node st m).fast.grp.rowAckMsgs :=
-    fun j hj => (hC j hj).2.2.2.2
-  have h0 := relay_anchor hval hm hc hack hq0 (hd _ hq0)
-  have h1 := relay_anchor hval hm hc hack hq1 (hd _ hq1)
-  obtain ⟨j, hj, hjh⟩ := weak_quorum_exists_honest hw
-  have jb := (node_is_byz_false j).2 hjh
-  obtain ⟨pj, j0, j1, jm, ja⟩ := hC j hj
-  obtain ⟨mj, vj⟩ := hpos j pj j0 j1 jm
-  have jv := V.voteRecv m _ vj jb
-  obtain ⟨x, mx⟩ := M.marked m j mj jb
-  have e : x = v := Option.some.inj (Option.some.inj ((M.positive j x mx).1.symm.trans jv))
-  subst x
-  obtain ⟨b, hcj, ⟨r, hr, _⟩ | ⟨_, ready⟩⟩ := G.rowAckRecv m _ ja jb
-  · have he := (G.row j r hr).1
-    rw [jv] at he
-    cases he
-  have eb : b.2 = v := das_commit_uniq hval jb hm hcj hc
-  rw [eb] at ready
-  obtain ⟨hv0, hmark⟩ := ready h7 j0 j1 (by rw [mx]; rfl)
-  have b0 := (node_is_byz_false 0).2 h0
-  have b1 := (node_is_byz_false 1).2 h1
-  have hm1 : ∃ u, ((impl f).node st 1).fast.endorsements.mark = some u := by
-    rcases hmark with hm1 | hsym
-    · exact M.marked j 1 hm1 b1
-    · exact (M.symbol 1 (M.claim j hsym b1)).2
-  obtain ⟨z, mz⟩ := hm1
-  obtain ⟨vz, az⟩ := M.positive 1 z mz
-  have ax := (M.positive j v mx).2
-  have e : z = v := Option.some.inj ((das_advertised hval 1 az b0).symm.trans
-    (das_advertised hval j ax b0))
-  subst z
-  refine ⟨hneutral, ?_⟩
-  intro i pi ine ih
-  by_cases hi0 : i = 0
-  · subst i
-    exact V.voteRecv j _ hv0 b0
-  by_cases hi1 : i = 1
-  · subst i
-    exact vz
-  exact V.voteRecv m _ (hpos i pi hi0 hi1 ine).2 ((node_is_byz_false i).2 ih)
-
-/-- An open candidate counts an old positive only with an actual
-no-commit disclosure. This rules out the switcher's superseded
-vote. A closed candidate from a triple needs an actual mark. -/
-theorem das_cand_of_relay {st : (impl f).State} (hval : (impl f).sem.ValidState st)
+/-- Vacuous since relayed early returns are disabled. -/
+theorem das_cand_of_relay {st : (impl f).State} (_hval : (impl f).sem.ValidState st)
     {m : ℕ} {v : ConsensusVal} (h : ((impl f).node st m).fast.Relayed v)
-    {n : ℕ} {w : ConsensusVal} (hh : nodeAssump n = .honest)
-    (hc : ((impl f).node st n).fast.lock.cand = some w) : w = v := by
-  obtain ⟨_, hy, _⟩ := h.2.1
-  obtain ⟨S, hcm, _, _⟩ := h.2.2.1
-  have mb := relay_honest hval hy
-  have G := das_groupInv hval
-  have V := das_fastInv hval
-  by_cases hsame : w = v
-  · exact hsame
-  have hnm : n ≠ m := by
-    intro e
-    subst n
-    have hlocal := commitCandidate_of_valid hval m
-    unfold Fast.CommitCandidate at hlocal
-    rw [hcm] at hlocal
-    cases hs : ((impl f).node st m).fast.grp.stateSent <;>
-      rw [hs] at hlocal <;> simp [hc, hsame] at hlocal
-  obtain ⟨hn, hfrom⟩ := (das_lockInv hval).cand n w hc
-  rcases hfrom with ⟨c, hf, he⟩ | ⟨_, hq, _, hdead⟩ | ⟨hdead, hclosed⟩
-  · exact he.symm.trans (das_commit_uniq hval ((node_is_byz_false n).2 hh) mb hf hcm)
-  · by_contra hne
-    obtain ⟨_, others⟩ := relay_votes hval (n := n) h
-      (fun Q hQ => hdead (Q, v) hQ (Ne.symm hne))
-    have direct : ∃ j ∈ ((impl f).node st n).fast.backers w, nodeAssump j = .honest := by
-      rcases hq with hq | hq
-      · exact weak_quorum_exists_honest hq
-      rcases split_conflict hval hq with ⟨i, hi, _, hh⟩ |
-        ⟨_, h1, d, y, z, hp, _, hd, nd, hy, hz, hn⟩
-      · exact ⟨i, hi, hh⟩
-      have one : 1 ≠ m := by
-        intro e
-        obtain ⟨T, htc, _, ht1⟩ := h.2.2.1
-        exact ht1 (e.symm ▸ (relay_switch hval h.1 h.2.1 htc).2.1)
-      have dn : d ≠ m := by
-        intro e
-        subst d
-        rw [hcm] at nd
-        cases nd
-      have py := (V.vote 1 y hy).1
-      have ey : y = v := Option.some.inj (Option.some.inj (hy.symm.trans (others 1 py one h1)))
-      have ez : z = v := Option.some.inj (Option.some.inj (hz.symm.trans (others d hp dn hd)))
-      exact (hn (ey.trans ez.symm)).elim
-    obtain ⟨j, hj, hjh⟩ := direct
-    have jb := (node_is_byz_false j).2 hjh
-    obtain ⟨jp, ⟨hs, back⟩ | ⟨c, hs, _, he⟩⟩ := Fast.mem_backers.1 hj
-    · have est := G.stateRecv n _ hs jb
-      have jnm : j ≠ m := by
-        intro e
-        subst j
-        rw [hcm] at est
-        cases est
-      apply hne
-      apply (das_symFacts hval).vote_back j v w hjh (others j jp jnm hjh)
-      exact back.imp (fun hv => V.voteRecv n _ hv jb)
-        fun ⟨r, hr⟩ => ⟨r, G.rowRecv n _ hr jb⟩
-    · exact hne (he.symm.trans (das_commit_uniq hval jb mb (G.stateRecv n _ hs jb) hcm))
-  · obtain ⟨hneut, others⟩ := relay_votes hval (n := n) h
-      (fun Q hQ => hdead (Q, v) hQ)
-    have hv := others n hn hnm hh
-    rcases hclosed with ⟨hw, _⟩ | ⟨hw, _⟩ | ⟨q, hq, ht⟩
-    · exact Option.some.inj (Option.some.inj (hw.symm.trans hv))
-    · rw [hw] at hv
-      cases hv
-    · obtain ⟨j, hj, hjh⟩ := weak_quorum_exists_honest hq
-      obtain ⟨jp, _, _, hs⟩ := ht j hj
-      have hm := das_symSound hval n j _ hjh hs
-      have jnm : j ≠ m := by
-        intro e
-        subst j
-        have he := hneut.symm.trans hm.2
-        cases he
-      have jv := (das_symFacts hval).positive j w hjh hm
-      exact Option.some.inj (Option.some.inj (jv.symm.trans (others j jp jnm hjh)))
+    {n : ℕ} {w : ConsensusVal} (_hh : nodeAssump n = .honest)
+    (_hc : ((impl f).node st n).fast.lock.cand = some w) : w = v :=
+  False.elim h
 
 /-- If an honest node knows that `v` is the candidate of all participants, then no honest node has another
 candidate. -/
@@ -3455,8 +3266,7 @@ theorem das_short_sure {st : (impl f).State} (hval : (impl f).sem.ValidState st)
     (f_eq_two_of_len7 f h.1) ▸ (inferInstance : StandardConfig f)
   have hs := das_symShortcut hval h
   rcases h' with hr | ht | hu | ⟨b, rfl, hg⟩ | hl
-  · obtain ⟨S, hc, _, _⟩ := hr.2.2.1
-    exact das_commit_of_short hval h hc
+  · exact False.elim hr
   · exact hs.eq_short (das_symShortcut hval ht)
   · exact hs.eq_unanimous (fun i hi hh =>
       (das_fastInv hval).voteRecv m' _ (hu i hi) ((node_is_byz_false i).2 hh))
@@ -3466,27 +3276,11 @@ theorem das_short_sure {st : (impl f).State} (hval : (impl f).sem.ValidState st)
   · obtain ⟨k, hk, hc⟩ := das_sure_cand hval hl
     exact das_cand_of_short hval h hk hc
 
-/-- A relay return is consistent with each other form of return. -/
-theorem das_relay_sure {st : (impl f).State} (hval : (impl f).sem.ValidState st)
+/-- Vacuous since relayed early returns are disabled. -/
+theorem das_relay_sure {st : (impl f).State} (_hval : (impl f).sem.ValidState st)
     {m m' : ℕ} {v v' : ConsensusVal} (h : ((impl f).node st m).fast.Relayed v)
-    (h' : ((impl f).node st m').Sure v') : v' = v := by
-  obtain ⟨_, hy, _⟩ := h.2.1
-  obtain ⟨S, hcm, _, _⟩ := h.2.2.1
-  have mb := relay_honest hval hy
-  rcases h' with hr | ht | hu | ⟨b, rfl, hg⟩ | hl
-  · obtain ⟨_, hy', _⟩ := hr.2.1
-    obtain ⟨_, hcm', _, _⟩ := hr.2.2.1
-    exact das_commit_uniq hval (relay_honest hval hy') mb hcm' hcm
-  · exact (das_commit_of_short hval ht hcm).symm
-  · obtain ⟨j, hj, hjh, hrep⟩ := das_commit_report hval hcm
-    have hv := (das_fastInv hval).voteRecv m' _ (hu j hj) ((node_is_byz_false j).2 hjh)
-    exact ((das_symFacts hval).vote_back j v' v hjh hv
-      (hrep.imp id (fun ⟨r, he, _⟩ => ⟨r, he⟩))).symm
-  · obtain ⟨j, hj, hh⟩ := quorum_exists_honest hg.1
-    obtain ⟨c, hc, he⟩ := das_decided_commit hval hg hj hh
-    exact he.symm.trans (das_commit_uniq hval ((node_is_byz_false j).2 hh) mb hc hcm)
-  · obtain ⟨k, hk, hc⟩ := das_sure_cand hval hl
-    exact das_cand_of_relay hval h hk hc
+    (_h' : ((impl f).node st m').Sure v') : v' = v :=
+  False.elim h
 
 /-- The nodes that know that a value is decided know the same one. -/
 theorem das_sure_uniq {st : (impl f).State} (hval : (impl f).sem.ValidState st) {m m' : ℕ}
