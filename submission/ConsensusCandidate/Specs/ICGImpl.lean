@@ -754,14 +754,14 @@ private theorem highBackupSwap_twice (p : ByteString) :
   | cons b q =>
     by_cases hb : b = 252 <;> simp [highBackupSwap, hb, windowSwap_twice]
 
-/-- Whole references use slots 0..41. All four middle followers
-can use a single opcode for a reference to one of these slots. -/
-private def shortBackupSwap (nid : ℕ) (p : ByteString) : ByteString :=
-  if nid = 2 ∨ nid = 3 ∨ nid = 4 ∨ nid = 5 then windowSwap 252 66 1 190 232 p else p
+/-- Whole references in 7-node committees use slots below 40. Every sender
+can exchange a 2-byte backup reference `[252, k]` (`k < 40`) for vacant single-byte opcode `[40 + k]`. -/
+private def shortBackupSwap (_nid : ℕ) (p : ByteString) : ByteString :=
+  windowSwap 252 216 1 40 80 p
 
 private theorem shortBackupSwap_twice (nid : ℕ) (p : ByteString) :
-    shortBackupSwap nid (shortBackupSwap nid p) = p := by
-  by_cases h : nid = 2 ∨ nid = 3 ∨ nid = 4 ∨ nid = 5 <;> simp [shortBackupSwap, h, windowSwap_twice]
+    shortBackupSwap nid (shortBackupSwap nid p) = p :=
+  windowSwap_twice 252 216 1 40 80 p
 
 /-- Reclaim 40 direct and 40 joined partial opcodes in short frames.
 Each stage reverses itself. Decode by applying the stages backwards. -/

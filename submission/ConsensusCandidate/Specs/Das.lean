@@ -3745,6 +3745,7 @@ def Fast.slotPick (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : Opti
       else none
     | [1, 2] => if nid == 3 || (nid == 4 && checkpoint) then some 1 else none
     | [1, 3] => if nid == 4 then some 1 else none
+    | [1, 6] => if (nid == 3 || nid == 4) && checkpoint then some 1 else none
     | a :: 0 :: rest =>
       if nid == 1 then some 1
       else if nid == 2 && a == 1 then
@@ -4125,7 +4126,10 @@ def Fast.strictRosters (V : List ℕ) (F : Fast) : List (List ℕ) :=
     else
       let source := F.grp.rowMsgs.map fun m => m.2.1
       let rest := source ++ Byzantine.ConsensusCommittee.quorums
-      if 5 ≤ V.length then V.take 5 :: rest else rest
+      let base := if 5 ≤ V.length then V.take 5 :: rest else rest
+      match F.grp.row with
+      | some r => r.1 :: base
+      | none => base
 
 /-- Try the ordinary rosters first. The second pass covers the five
 possible ways to include 1, omit 0, and omit one additional follower.
@@ -4260,14 +4264,11 @@ def hasVotedFor (v : ConsensusVal) : Option (Option ConsensusVal) → Bool
 
 /-- The acknowledgement also creates a local delivery. On a unanimous
 prefix, allow time for more votes after a duplicate or expedited input.
-The primary can also wait for a sixth vote after all seven advertisements.
 A conflicting vote, a row or the recovery step bypasses this preference. -/
-def Fast.deferVoteCommit (nid : ℕ) (b : Ballot) (F : Fast) : Bool :=
+def Fast.deferVoteCommit (_nid : ℕ) (b : Ballot) (F : Fast) : Bool :=
   F.grp.rowMsgs.isEmpty && F.grp.ekrStubMsgs.isEmpty &&
     decide (F.voteMsgs.length < participants.length) &&
-    (!F.wt2Senders.isEmpty || !F.dupInSenders.isEmpty ||
-      (nid == 0 && participants.length == 7 && F.inMsgs.length == participants.length &&
-        decide (F.voteMsgs.length + 1 < participants.length))) &&
+    (!F.wt2Senders.isEmpty || !F.dupInSenders.isEmpty) &&
     F.voteMsgs.all (fun m => isVoteFor b.2 m.2)
 
 /-- The extra information conveyed by a compact acknowledgment at a
