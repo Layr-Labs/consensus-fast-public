@@ -1147,3 +1147,359 @@ theorem Regular.backers (h : Regular F q x) (f : ℕ) [StandardConfig f]
   exact (h.bound i hi hh (.inr hm)).imp id fun ⟨u, hu, _⟩ => ⟨u, hu⟩
 
 end Das.Strict
+
+namespace Das.Strict
+
+variable {α : Type} [ConsensusParticipant] [ConsensusCommittee] [ConsensusNodeAssump]
+
+/-- A regular roster in a comparison where the primary is faulty. The
+explicit positions are specified by a predicate. An unresolved position
+can be used only for sender 1 in a roster omitting the primary. -/
+structure Shadow (F : Facts α) (q : List ℕ) (p : ℕ → Prop) : Prop where
+  quorum : IsQuorum q
+  support : ∀ i ∈ q, nodeAssump i = .honest →
+    p i ∨ (∃ u, F.row i u ∧
+      Checked F.key i u q (fun j => nodeAssump j = .honest → p j)
+        (fun j => nodeAssump j = .honest)) ∨
+      (i = 1 ∧ 0 ∉ q)
+  origin : ∃ w, IsWeakQuorum w ∧ w ⊆ q ∧ ∀ i ∈ w, nodeAssump i = .honest →
+    p i ∨ (i = 1 ∧ 0 ∉ q)
+
+/-- The first roster interprets the symbol from 1 as a positive.
+The second interprets explicit votes for the backup as positives and
+makes no use of 1 as an explicit voter. If 1 cannot be interpreted
+literally, its actual vote differs from its own advertised backup. -/
+inductive Double (F : Facts α) (q : List ℕ) (x : α) : Prop
+  | direct : Regular F q x → Double F q x
+  | altered (b : α) : x ≠ b → nodeAssump 0 ≠ .honest → nodeAssump 1 = .honest →
+      F.aux 1 b → (∃ v, F.vote 1 v ∧ v ≠ b) →
+      Shadow F q (fun i => i = 1 ∨ F.vote i x) →
+      (∃ r, Shadow F r (fun i => i ≠ 1 ∧ (F.vote i x ∨ F.vote i b))) →
+      Double F q x
+
+variable {F : Facts α} {q r : List ℕ} {x y b : α} {s : ℕ}
+
+theorem Double.quorum (h : Double F q x) : IsQuorum q := by
+  cases h with
+  | direct h => exact h.quorum
+  | altered _ _ _ _ _ _ h _ => exact h.quorum
+
+/-- A comparison can rename the explicit value at each sender. The row
+facts and the auxiliary advertisements stay fixed. The primary-source
+condition is vacuous in the only case where we make this change. -/
+private def relabel (F : Facts α) (h0 : nodeAssump 0 ≠ .honest)
+    (f : ℕ → α → α) : Facts α where
+  vote i x := ∃ v, F.vote i v ∧ f i v = x
+  row := F.row
+  mark i o := ∃ v, F.mark i (some v) ∧ some (f i v) = o
+  advert := F.advert
+  aux := F.aux
+  aux_unique := F.aux_unique
+  key := F.key
+  vote_unique := by
+    rintro i x y hi ⟨v, hv, rfl⟩ ⟨w, hw, rfl⟩
+    exact congrArg (f i) (F.vote_unique i _ _ hi hv hw)
+  row_unique := F.row_unique
+  disjoint := by
+    rintro i x u hi ⟨v, hv, _⟩ hu
+    exact F.disjoint i v u hi hv hu
+  positive := by
+    rintro i x hi ⟨v, hv, e⟩
+    exact ⟨v, F.positive i v hi hv, Option.some.inj e⟩
+  source := fun _ _ _ h => (h0 h).elim
+  unique := F.unique
+
+/-- The two row checks are invariant under any renaming that supplies
+the required positive positions. A deferred origin occupies slot 1. -/
+private theorem Shadow.realize {p : ℕ → Prop} (h : Shadow F q p)
+    (h0 : nodeAssump 0 ≠ .honest) (f : ℕ → α → α)
+    (hp : ∀ i, nodeAssump i = .honest → p i → (relabel F h0 f).vote i x) :
+    Regular (relabel F h0 f) q x := by
+  refine ⟨h.quorum, fun _ hh => (h0 hh).elim, ?_, ?_⟩
+  · intro i hi hh
+    rcases h.support i hi hh with hv | ⟨u, hu, hc⟩ | ⟨he, hm⟩
+    · exact .inl (hp i hh hv)
+    · exact .inr (.inl ⟨u, hu, hc.map (fun j hj hjh => hp j hjh (hj hjh)) (fun _ => id)⟩)
+    · exact .inr (.inr ⟨he, hm, h0⟩)
+  · obtain ⟨w, hw, hs, ho⟩ := h.origin
+    refine ⟨w, hw, hs, ?_⟩
+    intro i hi hh
+    rcases ho i hi hh with hv | ⟨rfl, hm⟩
+    · exact .inl (hp i hh hv)
+    · exact .inr ⟨by simp [auxAt, hs hi], hm, .inl h0⟩
+
+/-- A competing ordinary certificate survives if every genuine positive
+for its value is preserved. This includes positives in row guards. -/
+private theorem Regular.relabelled (h : Regular F q x) (h0 : nodeAssump 0 ≠ .honest)
+    (f : ℕ → α → α) (keep : ∀ i, nodeAssump i = .honest → F.vote i x → f i x = x) :
+    Regular (relabel F h0 f) q x := by
+  have lift : ∀ i, nodeAssump i = .honest → F.vote i x → (relabel F h0 f).vote i x :=
+    fun i hh hv => ⟨x, hv, keep i hh hv⟩
+  refine ⟨h.quorum, h.primary, ?_, ?_⟩
+  · intro i hi hh
+    rcases h.support i hi hh with hv | ⟨u, hu, hc⟩ | he
+    · exact .inl (lift i hh hv)
+    · exact .inr (.inl ⟨u, hu, hc.map (fun j hj hjh => lift j hjh (hj hjh)) (fun _ => id)⟩)
+    · exact .inr (.inr he)
+  · obtain ⟨w, hw, hs, ho⟩ := h.origin
+    exact ⟨w, hw, hs, fun i hi hh => (ho i hi hh).imp (lift i hh) id⟩
+
+omit [ConsensusParticipant] in
+private theorem Switch.relabelled (h : Switch F q s x) (h0 : nodeAssump 0 ≠ .honest)
+    (f : ℕ → α → α) (keep : ∀ i, nodeAssump i = .honest → F.vote i x → f i x = x) :
+    Switch (relabel F h0 f) q s x := by
+  refine ⟨h.quorum, h.absent, h.member, ?_⟩
+  intro i hi he hh
+  have hm := h.support i hi he hh
+  exact ⟨x, hm, congrArg some (keep i hh (F.positive i x hh hm))⟩
+
+/-- For an opponent at the backup value, only sender 1 changes. It
+cannot have voted for the backup. Against another value the second
+roster works after renaming every backup positive to the target. -/
+private theorem comparisonRoster (h0 : nodeAssump 0 ≠ .honest)
+    (hv : ∃ v, F.vote 1 v ∧ v ≠ b)
+    (h : Shadow F q (fun i => i = 1 ∨ F.vote i x))
+    (h' : ∃ r, Shadow F r (fun i => i ≠ 1 ∧ (F.vote i x ∨ F.vote i b))) (y : α) :
+    ∃ (f : ℕ → α → α) (w : List ℕ), Regular (relabel F h0 f) w x ∧
+      ∀ i, nodeAssump i = .honest → F.vote i y → f i y = y := by
+  classical
+  by_cases hy : y = b
+  · subst y
+    obtain ⟨v, hv, hn⟩ := hv
+    let f := fun (i : ℕ) (t : α) => if i = 1 then x else t
+    refine ⟨f, q, h.realize h0 f ?_, ?_⟩
+    · intro i _ hi
+      rcases hi with rfl | hx
+      · exact ⟨v, hv, by simp [f]⟩
+      · exact ⟨x, hx, by simp [f]⟩
+    · intro i hh hb
+      by_cases hi : i = 1
+      · subst i
+        exact (hn (F.vote_unique 1 _ _ hh hv hb)).elim
+      · simp [f, hi]
+  · obtain ⟨w, hw⟩ := h'
+    let f := fun (_ : ℕ) (t : α) => if t = b then x else t
+    refine ⟨f, w, hw.realize h0 f ?_, fun _ _ _ => by simp [f, hy]⟩
+    rintro i _ ⟨_, hx | hb⟩
+    · exact ⟨x, hx, by simp [f]⟩
+    · exact ⟨b, hb, by simp [f]⟩
+
+variable [ca : ConsensusAssump]
+include ca
+
+theorem Double.eq_regular (h : Double F q x) (f : ℕ) [StandardConfig f]
+    (h7 : participants.length = 7) (g : Regular F r y) : x = y := by
+  cases h with
+  | direct h => exact h.eq_regular f h7 g
+  | altered _ _ h0 _ _ hv ha hb =>
+    obtain ⟨u, _, hu, keep⟩ := comparisonRoster h0 hv ha hb y
+    exact hu.eq_regular f h7 (g.relabelled h0 u keep)
+
+theorem Double.eq_switch (h : Double F q x) (f : ℕ) [StandardConfig f]
+    (h7 : participants.length = 7) (g : Switch F r s y) : x = y := by
+  cases h with
+  | direct h => exact h.eq_switch f h7 g
+  | altered _ _ h0 _ _ hv ha hb =>
+    obtain ⟨u, _, hu, keep⟩ := comparisonRoster h0 hv ha hb y
+    exact hu.eq_switch f h7 (g.relabelled h0 u keep)
+
+theorem Regular.eq_double (h : Regular F q x) (f : ℕ) [StandardConfig f]
+    (h7 : participants.length = 7) (g : Double F r y) : x = y :=
+  (g.eq_regular f h7 h).symm
+
+theorem Switch.eq_double (h : Switch F q s x) (f : ℕ) [StandardConfig f]
+    (h7 : participants.length = 7) (g : Double F r y) : x = y :=
+  (g.eq_switch f h7 h).symm
+
+/-- Both certificates can use the same comparison. Preserve the first
+certificate's second roster while realizing the second certificate's
+first roster. The genuine auxiliary advertisement fixes their common
+backup, so the second target is unchanged outside sender 1. -/
+theorem Double.eq_double (h : Double F q x) (f : ℕ) [StandardConfig f]
+    (h7 : participants.length = 7) (g : Double F r y) : x = y := by
+  classical
+  cases h with
+  | direct h => exact h.eq_double f h7 g
+  | altered b hxb h0 h1 had hv ha hb =>
+    cases g with
+    | direct g =>
+      obtain ⟨u, _, hu, keep⟩ := comparisonRoster h0 hv ha hb y
+      exact hu.eq_regular f h7 (g.relabelled h0 u keep)
+    | altered c hyc _ _ hcd _ ga _ =>
+      have e : b = c := F.aux_unique 1 _ _ h1 had hcd
+      subst c
+      obtain ⟨v, hv, _⟩ := hv
+      obtain ⟨w, hw⟩ := hb
+      let u := fun (i : ℕ) (t : α) => if i = 1 then y else if t = b then x else t
+      have left : Regular (relabel F h0 u) w x := by
+        apply hw.realize h0 u
+        rintro i _ ⟨hi, hx | hb⟩
+        · exact ⟨x, hx, by simp [u, hi]⟩
+        · exact ⟨b, hb, by simp [u, hi]⟩
+      have right : Regular (relabel F h0 u) r y := by
+        apply ga.realize h0 u
+        rintro i _ (rfl | hy)
+        · exact ⟨v, hv, by simp [u]⟩
+        · exact ⟨y, hy, by simp [u, hyc]⟩
+      exact left.eq_regular f h7 right
+
+end Das.Strict
+
+namespace Das.Strict
+
+variable {α : Type} [ConsensusParticipant] [ConsensusCommittee] [ConsensusNodeAssump]
+
+/-- With two genuine rows in a competing roster, a single-row exception
+is unavailable. These senders then require their original labels unless
+a designated voter can provide its own matching positive. -/
+def rigidRow (i : ℕ) (u : List ℕ) : Bool :=
+  decide (i = 3 ∨ i = 4 ∨ (i = 2 ∧ 1 ∈ u) ∨ (i = 5 ∧ 0 ∈ u))
+
+def followers : List ℕ := [2, 3, 4, 5, 6]
+
+/-- Only the case of a faulty primary needs this comparison. Every pair
+of genuine reports in the final five has an exclusion in one direction.
+The actual positive follows from two votes and the known fault at 0. -/
+structure Rigid (F : Facts α) (x : α) : Prop where
+  faulty : nodeAssump 0 ≠ .honest
+  origin : ∃ i ∈ followers, nodeAssump i = .honest ∧ F.vote i x
+  cover : ∀ i ∈ followers, nodeAssump i = .honest → F.vote i x ∨ ∃ u, F.row i u
+  apart : ∀ i ∈ followers, ∀ j ∈ followers, i ≠ j →
+    nodeAssump i = .honest → nodeAssump j = .honest →
+    ∀ u v, F.row i u → F.row j v →
+      (rigidRow i u = true ∧ j ∉ u) ∨ (rigidRow j v = true ∧ i ∉ v)
+
+variable {F : Facts α} {x y : α} {q : List ℕ} {s : ℕ}
+
+omit [ConsensusNodeAssump] [ConsensusCommittee] in
+private theorem Allowed.rigid {key : ℕ → List ℕ → ℕ} {i : ℕ} {u : List ℕ} {g : Prop}
+    (ha : Allowed key i u q g) (hr : rigidRow i u = true) : q = u := by
+  rcases of_decide_eq_true hr with rfl | rfl | ⟨rfl, h1⟩ | ⟨rfl, h0⟩
+  · cases ha <;> first | assumption | omega
+  · cases ha <;> first | assumption | omega
+  · cases ha <;> first | assumption | contradiction
+  · cases ha with
+    | same _ he => exact he
+    | five _ _ _ _ _ _ _ _ _ h _ _ => exact (h h0).elim
+    | fiveOne _ hu _ _ _ => subst u; simp at h0
+    | fiveReserve _ he _ _ _ => exact ((reserveKey_spec he).2.2.1 h0).elim
+    | _ => omega
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+private theorem Rigid.rejectVote (h : Rigid F x) (hne : x ≠ y)
+    (i : ℕ) (hi : i ∈ followers) (hh : nodeAssump i = .honest) : ¬ F.vote i y := by
+  intro hy
+  rcases h.cover i hi hh with hx | ⟨u, hu⟩
+  · exact hne (F.vote_unique _ _ _ hh hx hy)
+  · exact F.disjoint i y u hh hy hu
+
+/-- The local alternative needs a genuine explicit vote from 3 or 4.
+The single-row alternative needs one from the other genuine reporter.
+Neither can support a different target. -/
+private theorem Rigid.requirePeer (h : Rigid F x) (hne : x ≠ y)
+    {i j : ℕ} {u : List ℕ} (hj : j ∈ followers) (hh : nodeAssump j = .honest)
+    (hm : j ∈ q) (hd : j ≠ i) (hr : rigidRow i u = true)
+    (hc : Checked F.key i u q (fun k => nodeAssump k = .honest → k = 1 ∨ F.vote k y)
+      (fun k => nodeAssump k = .honest)) : j ∈ u := by
+  have reject : ∀ k ∈ followers, nodeAssump k = .honest → (k = 1 ∨ F.vote k y) → False := by
+    rintro k hk hk' (rfl | hv)
+    · exact (by decide : 1 ∉ followers) hk
+    · exact h.rejectVote hne k hk hk' hv
+  cases hc with
+  | own _ hv hvh =>
+    have hp : localVoter i u ∈ followers := by unfold localVoter; split <;> decide
+    exact (reject _ hp hvh (hv hvh)).elim
+  | ordinary hp _ =>
+    cases hp with
+    | usual ha => exact (ha.rigid hr) ▸ hm
+    | single _ _ _ _ _ _ _ _ _ hv => exact (reject _ hj hh (hv _ hm hd hh)).elim
+
+omit [ConsensusNodeAssump] in
+theorem followers_quorum (f : ℕ) [StandardConfig f] (h7 : participants.length = 7) :
+    IsQuorum followers := by
+  have : StandardConfig 2 := standard2 f h7
+  apply (byzantine_quorum_iff 2 followers ?_ (by decide)).mpr (by decide)
+  rw [StandardConfig.participants_eq (f := 2)]
+  decide
+
+omit [ConsensusNodeAssump] in
+theorem followers_mem (f : ℕ) [StandardConfig f] (h7 : participants.length = 7) {i : ℕ} :
+    i ∈ followers ↔ i ∈ participants ∧ i ≠ 0 ∧ i ≠ 1 := by
+  have : StandardConfig 2 := standard2 f h7
+  rw [StandardConfig.participants_eq (f := 2), List.mem_range]
+  simp only [followers, List.mem_cons, List.not_mem_nil, or_false]
+  omega
+
+variable [ca : ConsensusAssump]
+include ca
+
+/-- A competing quorum contains two honest members of the final five.
+If it has another value, both members must be rows. At least one of the
+two original labels excludes its peer. -/
+private theorem Rigid.agree (h : Rigid F x) (f : ℕ) [StandardConfig f]
+    (h7 : participants.length = 7) (hq : IsQuorum q)
+    (hs : ∀ i ∈ followers, i ∈ q → nodeAssump i = .honest →
+        F.vote i y ∨ (∃ u, F.row i u ∧
+          Checked F.key i u q (fun j => nodeAssump j = .honest → j = 1 ∨ F.vote j y)
+            (fun j => nodeAssump j = .honest))) : x = y := by
+  by_contra hne
+  have : StandardConfig 2 := standard2 f h7
+  have h0 := member7 (by decide : 0 < 7)
+  have he := followers_quorum f h7
+  have hn : 0 ∉ followers := by decide
+  obtain ⟨i, hi, hiq, _, hih, _⟩ := another he hq h0 hn (.inr h.faulty) 0
+  obtain ⟨j, hj, hjq, _, hjh, hd⟩ := another he hq h0 hn (.inr h.faulty) i
+  obtain ⟨u, hu, cu⟩ := (hs i hi hiq hih).resolve_left (h.rejectVote hne _ hi hih)
+  obtain ⟨v, hv, cv⟩ := (hs j hj hjq hjh).resolve_left (h.rejectVote hne _ hj hjh)
+  rcases h.apart i hi j hj (Ne.symm hd) hih hjh u v hu hv with ⟨hr, hm⟩ | ⟨hr, hm⟩
+  · exact hm (h.requirePeer hne hj hjh hjq hd hr cu)
+  · exact hm (h.requirePeer hne hi hih hiq (Ne.symm hd) hr cv)
+
+theorem Rigid.eq_regular (h : Rigid F x) (f : ℕ) [StandardConfig f]
+    (h7 : participants.length = 7) (g : Regular F q y) : x = y := by
+  apply h.agree f h7 g.quorum
+  intro i hi hq hh
+  rcases g.support i hq hh with hv | ⟨u, hu, hc⟩ | ⟨rfl, _⟩
+  · exact .inl hv
+  · exact .inr ⟨u, hu, hc.map (fun _ hl hh => .inr (hl hh)) (fun _ => id)⟩
+  · exact ((by decide : 1 ∉ followers) hi).elim
+
+theorem Rigid.eq_double (h : Rigid F x) (f : ℕ) [StandardConfig f]
+    (h7 : participants.length = 7) (g : Double F q y) : x = y := by
+  cases g with
+  | direct g => exact h.eq_regular f h7 g
+  | altered _ _ _ _ _ _ g _ =>
+    apply h.agree f h7 g.quorum
+    intro i hi hq hh
+    rcases g.support i hq hh with (rfl | hv) | hu | ⟨rfl, _⟩
+    · exact ((by decide : 1 ∉ followers) hi).elim
+    · exact .inl hv
+    · exact .inr hu
+    · exact ((by decide : 1 ∉ followers) hi).elim
+
+theorem Rigid.eq_switch (h : Rigid F x) (f : ℕ) [StandardConfig f]
+    (h7 : participants.length = 7) (g : Switch F q s y) : x = y := by
+  obtain ⟨i, hi, hp, _, h1, hh, _, hv⟩ := g.other f h7 1
+  have h0 : i ≠ 0 := fun e => g.absent (e ▸ hi)
+  by_contra hne
+  exact h.rejectVote hne i ((followers_mem f h7).2 ⟨hp, h0, h1⟩) hh hv
+
+omit ca [ConsensusParticipant] [ConsensusCommittee] in
+theorem Rigid.eq_rigid (h : Rigid F x) (g : Rigid F y) : x = y := by
+  obtain ⟨i, hi, hh, hv⟩ := g.origin
+  by_contra hne
+  exact h.rejectVote hne i hi hh hv
+
+omit ca [ConsensusNodeAssump] in
+theorem followers_valid (f : ℕ) [StandardConfig f] (h7 : participants.length = 7) :
+    followers ⊆ participants :=
+  fun _ hi => ((followers_mem f h7).1 hi).1
+
+omit ca in
+theorem Rigid.backers (h : Rigid F x) (f : ℕ) [StandardConfig f]
+    (h7 : participants.length = 7) :
+    ∃ Q : List ℕ, IsQuorum Q ∧ ∀ i ∈ Q, nodeAssump i = .honest →
+      F.vote i x ∨ ∃ u, F.row i u :=
+  ⟨followers, followers_quorum f h7, h.cover⟩
+
+end Das.Strict

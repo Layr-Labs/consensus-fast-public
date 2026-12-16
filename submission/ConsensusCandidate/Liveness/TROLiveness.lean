@@ -1534,7 +1534,7 @@ theorem xnode_doDeliver (nid : ℕ) (msg : Message) (st : (J.troX f).icgM.State)
       · rfl
       · simp only [MvaImplWithRbcIcg.icgHandleMsg]
         rcases instPayload q with _ | ⟨j, q'⟩
-        · rcases slimPayload q <;> rfl
+        · rcases slimPayload msg.1 q <;> rfl
         · rfl
     · rfl
   · rfl

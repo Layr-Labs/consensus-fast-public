@@ -188,7 +188,7 @@ variable [std : StandardConfig 2]
 include std
 
 /-- A quorum contains an honest participant outside position 1. -/
-private theorem genuine_other {q : List ℕ} (hq : IsQuorum q) :
+theorem genuine_other {q : List ℕ} (hq : IsQuorum q) :
     ∃ j ∈ q, j ∈ participants ∧ j ≠ 1 ∧ nodeAssump j = .honest := by
   obtain ⟨w, ⟨c, hc, hcw⟩, hwq, hh⟩ := quorum_exists_honest_weak_quorum hq
   by_contra hn
@@ -272,7 +272,7 @@ private theorem outside_subset {q : List ℕ} (h : q ⊆ participants) :
   exact h (mem_outside.1 hm).1
 
 /-- A weak quorum missing at least one special role supplies two others. -/
-private theorem two_of_weak {w : List ℕ} (hw : IsWeakQuorum w)
+theorem two_of_weak {w : List ℕ} (hw : IsWeakQuorum w)
     (hn : ¬ (0 ∈ w ∧ 1 ∈ w)) {P : ℕ → Prop}
     (h : ∀ i ∈ w, i ≠ 0 → i ≠ 1 → P i) :
     ∃ q, IsWeakQuorum (0 :: q) ∧ Others P q := by

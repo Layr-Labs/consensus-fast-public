@@ -2888,18 +2888,32 @@ theorem checkedHintKey_spec {v : ConsensusVal} {L : List ConsensusVal} {k : ℕ}
 
 variable [ConsensusValSerial] in
 omit [ConsensusParticipant] [ConsensusCommittee] in
+theorem Fast.revealVote_spec (v : ConsensusVal) (F : Fast) :
+    F.revealVote v = encodeVote (some v) ∨
+      ∃ k, F.rowResent = false ∧ hintVoteAt F.hintOut (transmittedKey k) = some v ∧
+        F.revealVote v = encodeHintVote k := by
+  unfold Fast.revealVote
+  cases hr : F.rowResent with
+  | true => exact .inl rfl
+  | false =>
+    rw [if_neg (by decide : false ≠ true)]
+    cases hk : checkedHintKey v F.hintOut with
+    | none => exact .inl rfl
+    | some k => exact .inr ⟨k, rfl, checkedHintKey_spec hk, rfl⟩
+
+variable [ConsensusValSerial] in
+omit [ConsensusParticipant] [ConsensusCommittee] in
 /-- The vote carries an exact value or a checked reference to that value. -/
 theorem Fast.voteMsg_spec (v : ConsensusVal) (F : Fast) :
     F.voteMsg v = encodeVote (some v) ∨
       ∃ k, F.rowResent = false ∧ F.voteTicks = 0 ∧ hintVoteAt F.hintOut (transmittedKey k) = some v ∧
         F.voteMsg v = encodeHintVote k := by
   unfold Fast.voteMsg
-  split_ifs with hc
-  · cases hi : checkedHintKey v F.hintOut with
-    | none => exact .inl rfl
-    | some k =>
-      simp only [Bool.and_eq_true, Bool.not_eq_true', decide_eq_true_eq] at hc
-      exact .inr ⟨k, hc.1, hc.2, checkedHintKey_spec hi, rfl⟩
+  split
+  · next ht =>
+    rcases F.revealVote_spec v with hv | ⟨k, hr, hk, hv⟩
+    · exact .inl hv
+    · exact .inr ⟨k, hr, ht, hk, hv⟩
   · exact .inl rfl
 
 variable [ConsensusValSerial] in
