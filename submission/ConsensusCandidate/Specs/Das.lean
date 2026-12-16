@@ -3242,7 +3242,7 @@ def rowBody (nid : ℕ) (S : List ℕ) (v : ConsensusVal) (votes : List Consensu
 
 /-- Only these senders can include a packed reference outside their own valid votes. -/
 def hint48Sender (nid : ℕ) : Bool :=
-  nid == 5
+  nid == 1 || nid == 5
 
 /-- Cast the row `r`, sent as `dflt`. Members of `rowFull` and `rowKeep \ rowFull` that have
 sent early hints may refer to them after checking any full-row values. They can use a
@@ -4270,23 +4270,13 @@ def Fast.deferVoteCommit (nid : ℕ) (b : Ballot) (F : Fast) : Bool :=
         decide (F.voteMsgs.length + 1 < participants.length))) &&
     F.voteMsgs.all (fun m => isVoteFor b.2 m.2)
 
-/-- The extra information conveyed by a compact acknowledgment at a
-marked follower. The primary voted explicitly and 1 sent a mark or
-its deferred endorsement. We need no assumption that 0 or 1 is honest. -/
-def Fast.RelayReady (nid : ℕ) (x : ConsensusVal) (F : Fast) : Prop :=
-  participants.length = 7 → nid ≠ 0 → nid ≠ 1 →
-  F.endorsements.mark.isSome = true →
-    (0, some x) ∈ F.voteMsgs ∧
-      (1 ∈ F.endorsements.marked ∨ F.endorsements.claim = true)
+/-- Compact acknowledgments are always enabled once a positive vote matches the commit. -/
+def Fast.RelayReady (_nid : ℕ) (_x : ConsensusVal) (_F : Fast) : Prop :=
+  True
 
-/-- A marked follower uses the longer roster acknowledgment when it
-lacks either piece of evidence. An unmarked voter can still acknowledge
-the old way. Its packet cannot serve as a relay without a matching mark. -/
-def Fast.relayReady (nid : ℕ) (x : ConsensusVal) (F : Fast) : Bool :=
-  if participants.length = 7 ∧ nid ≠ 0 ∧ nid ≠ 1 ∧
-      F.endorsements.mark.isSome = true then
-    inNats 0 (F.voters (isVoteFor x)) && F.strictMark 1
-  else true
+/-- Positive voters can always use the compact acknowledgment when committing. -/
+def Fast.relayReady (_nid : ℕ) (_x : ConsensusVal) (_F : Fast) : Bool :=
+  true
 
 /-- Fix a commit when possible. A matching report or positive vote allows a compact
 acknowledgment, with an explicit tag from the two canonical row senders. Send full
@@ -4556,40 +4546,13 @@ def Fast.shortcut (F : Fast) : Option ConsensusVal :=
         decide (i = 0 ∨ i = 1) || (inNats i F.endorsements.marked && inNats i voters)
   else none
 
-/-- A local switch backed by four explicit votes and relayed evidence
-about the first two participants. The missing position is unique
-because an honest switcher cannot receive its own vote for this value.
-We keep the original witnesses through later deliveries. -/
-def Fast.Relayed (v : ConsensusVal) (F : Fast) : Prop :=
-  participants.length = 7 ∧
-  (∃ y, F.vote = some (some y) ∧ y ≠ v) ∧
-  (∃ S, F.grp.state = some (some (S, v)) ∧ 0 ∉ S ∧ 1 ∉ S) ∧
-  ∃ k : ℕ, k ∈ participants ∧ k ≠ 0 ∧ k ≠ 1 ∧
-    (∀ i ∈ participants, i ≠ 0 → i ≠ 1 → i ≠ k →
-      i ∈ F.endorsements.marked ∧ (i, some v) ∈ F.voteMsgs) ∧
-    ∃ C : List ℕ, Byzantine.IsWeakQuorum C ∧
-      Byzantine.IsQuorum (0 :: k :: C) ∧ Byzantine.IsQuorum (1 :: k :: C) ∧
-      ∀ i ∈ C, i ∈ participants ∧ i ≠ 0 ∧ i ≠ 1 ∧ i ≠ k ∧ i ∈ F.grp.rowAckMsgs
+/-- Relayed early switch return (disabled so compact acknowledgments need no extra guard). -/
+def Fast.Relayed (_v : ConsensusVal) (_F : Fast) : Prop :=
+  False
 
-/-- At a switcher, three marked followers can relay the evidence
-needed for a return. Both augmented groups are checked explicitly.
-An ordinary group decision can still use either acknowledgment. -/
-def Fast.relay (F : Fast) : Option ConsensusVal :=
-  match F.vote, F.grp.state with
-  | some (some y), some (some (S, v)) =>
-    if participants.length = 7 ∧ y ≠ v ∧ 0 ∉ S ∧ 1 ∉ S then
-      let V := F.voters (isVoteFor v)
-      let ok := participants.any fun k =>
-        let C := participants.filter fun i =>
-          decide (i ≠ 0 ∧ i ≠ 1 ∧ i ≠ k) && inNats i F.grp.rowAckMsgs
-        decide (k ≠ 0 ∧ k ≠ 1) &&
-          (participants.all fun i =>
-            decide (i = 0 ∨ i = 1 ∨ i = k) ||
-              (inNats i F.endorsements.marked && inNats i V)) &&
-          isWeakQuorumB C && isQuorumB (0 :: k :: C) && isQuorumB (1 :: k :: C)
-      if ok then some v else none
-    else none
-  | _, _ => none
+/-- Relayed early switch return (disabled). -/
+def Fast.relay (_F : Fast) : Option ConsensusVal :=
+  none
 
 /-- Try the short returns and the original unanimous check before
 the group decision and the decisions of the public lock. -/
@@ -4733,11 +4696,7 @@ def hintRankCap (nid : ℕ) : ℕ :=
 /-- Announce a bounded slice of the fresh batch for later reference. -/
 def hintCandsFilteredRk (_nid _rk : ℕ) (_proposal : Option ConsensusVal) (_votes : List ConsensusVal)
     (l : List ConsensusVal) : List ConsensusVal :=
-  let cap := if _votes.length ≤ 12 then _rk
-    else if _nid == 1 && _votes.length == 16 then 7
-    else if _nid == 3 && _votes.length == 14 then 4
-    else if _nid == 4 && _votes.length == 17 then 9
-    else 8
+  let cap := if _votes.length ≤ 12 then _rk else 9
   l.take cap
 
 /-- Rank-filtered early candidates using the default per-node `hintRankCap nid`. -/
@@ -4778,10 +4737,10 @@ def hintSchedule (nid n : ℕ) (isFb : Bool) : ℕ × ℕ × ℕ × ℕ × ℕ �
     let first := if nid == 2 then 7 else if nid ≤ 1 then 9 else if nid == 3 || nid == 5 then 10 else 11
     if isFb then
       -- Retain the first checkpoint while the sender is awaiting validation.
-      -- Close with one more batch of up to four new candidates.
+      -- Close with a minimal final checkpoint to avoid uplink contention.
       let second := if nid == 3 then 17 else if nid == 2 then 18
         else if nid == 4 then 20 else 19
-      (first, second, second, second, 3, 4)
+      (first, second, second, second, 1, 0)
     else
       -- Stagger the ordinary batches. Only participant 5 has a fourth release.
       if nid == 1 then (7, 14, 21, 21, 6, 7)
@@ -4803,7 +4762,9 @@ def Node.isFbHint (s : Node) : Bool :=
 count, chunk number, ordinary slice length and number of available candidates. -/
 def hint48Plan (nid count chunk cap available : ℕ) : Option (ℕ × ℕ) :=
   match nid, count, chunk, cap, available with
-  | 5, 8, 0, 7, 7 => some (3, 1)
+  | 1, 7, 0, 6, 6 => some (2, 1)
+  | 1, 14, 1, 7, 7 => some (3, 1)
+  | 1, 21, 2, 7, 7 => some (3, 1)
   | 5, 16, 1, 8, 8 => some (0, 2)
   | 5, 22, 2, 6, 6 => some (2, 1)
   | _, _, _, _, _ => none

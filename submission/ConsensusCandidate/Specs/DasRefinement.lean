@@ -77,8 +77,7 @@ theorem das_refine_mva_init [ConsensusAssump] : DasRefineMva f (Das.impl f).init
     change Node.init.Final r v → MvaState.init.value = some v
     rintro (h | hrel | ht | h | ⟨b, -, h⟩ | h | h)
     · simp [Node.init, Node.decision] at h
-    · obtain ⟨y, hy, -⟩ := hrel.2.1
-      simp [Node.init] at hy
+    · exact False.elim hrel
     · have ha := ht.2.1
       simp [Node.init] at ha
     · obtain ⟨n, hn, -⟩ := quorum_exists_honest honest_set_quorum
@@ -454,16 +453,7 @@ theorem das_sure_mono {st st' : (Das.impl f).State} (hval : (Das.impl f).sem.Val
       rw [((das_groupInv (valid_reach_valid hval hr)).row nid b hb).1]
       simp
     rcases ih with hrel | ih
-    · obtain ⟨h7, ⟨y, hy, hne⟩, ⟨S, hst, hs0, hs1⟩, k, hk, hk0, hk1, he,
-        C, hw, hq0, hq1, ha⟩ := hrel
-      refine .inl ⟨h7, ⟨y, step_vote_mono hs hy, hne⟩, ⟨S, M.2.1 _ hst, hs0, hs1⟩,
-        k, hk, hk0, hk1, ?_, C, hw, hq0, hq1, ?_⟩
-      · intro i hi hi0 hi1 hik
-        obtain ⟨hm, hv⟩ := he i hi hi0 hi1 hik
-        exact ⟨signal_marked_mono hs nid hm, step_voteMsgs_mono hs nid hv⟩
-      · intro i hi
-        obtain ⟨hp, hi0, hi1, hik, hack⟩ := ha i hi
-        exact ⟨hp, hi0, hi1, hik, M.2.2.2.2.2.2.2.1 hack⟩
+    · exact False.elim hrel
     right
     rcases ih with ht | ih
     · obtain ⟨hp, ha, hv, hc, he⟩ := ht
@@ -517,9 +507,7 @@ theorem das_final_proposed {st : (Das.impl f).State} (hval : (Das.impl f).sem.Va
     das_val_proposed f st v := by
   rcases h with h | hrel | ht | h | ⟨b, rfl, h⟩ | h
   · exact das_committed_proposed hval r nid v h
-  · obtain ⟨S, hst, -, -⟩ := hrel.2.2.1
-    obtain ⟨j, -, -, hj⟩ := das_commit_report hval hst
-    exact das_fast_proposed (das_report_origin hval hj).2.2
+  · exact False.elim hrel
   · haveI : StandardConfig 2 :=
       (f_eq_two_of_len7 f ht.1) ▸ (inferInstance : StandardConfig f)
     obtain ⟨j, _, _, hv⟩ := (das_symShortcut hval ht).origin
