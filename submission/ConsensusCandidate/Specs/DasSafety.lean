@@ -7861,7 +7861,14 @@ theorem votePackets_mem {nid : ℕ} {s : Node} {F : Fast} {original : List ByteS
       · exact .inl h
     · unfold restorePackets at h
       split at h
-      · exact .inr (.inl (Fast.mem_revote h))
+      · split at h
+        · next v hv =>
+          split at h
+          · next hm =>
+            exact .inr (.inr (.inr (.inl
+              ⟨v, isVoteFor_iff.1 hm, hv, .inl (List.mem_singleton.1 h)⟩)))
+          · exact .inr (.inl (Fast.mem_revote h))
+        · exact .inr (.inl (Fast.mem_revote h))
       · simp at h
   · unfold terminalPackets at h
     split at h
@@ -9765,9 +9772,9 @@ theorem _root_.Das.decodePreNomHint_encodeRowAckFor (nid : ℕ) :
 omit [ConsensusParticipant] [ConsensusCommittee] in
 theorem _root_.Das.isZeroVoteOwn_of_isZeroStubRow {nid : ℕ} (h : isZeroStubRow nid = true) :
     isZeroVoteOwn nid = false ∧ isZeroPreNom nid = false := by
-  have he : nid = 6 := by simpa only [isZeroStubRow, beq_iff_eq] using h
-  subst nid
-  exact ⟨rfl, rfl⟩
+  have he : nid = 5 ∨ nid = 6 := by
+    simpa only [isZeroStubRow, Bool.or_eq_true, beq_iff_eq] using h
+  rcases he with rfl | rfl <;> exact ⟨rfl, rfl⟩
 
 theorem _root_.Das.PreNomMsg.ne_253 {nid : ℕ} {p : ByteString} {F : Fast}
     (h : PreNomMsg nid p F) {sub : UInt8} {q : ByteString} (h23 : sub ≠ 23) :

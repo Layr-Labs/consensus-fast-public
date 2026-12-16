@@ -1625,9 +1625,9 @@ end
 /-- Separate advertisements on a serialized link. The ordinary decoder
 drops the extra bytes and fallback proposals use the unpadded encoding. -/
 def inputPadFor (nid : ℕ) (_ : ConsensusVal) : ℕ :=
-  if nid == 0 then 9 else if nid == 2 then 21
-  else if nid == 3 then 32 else if nid == 4 then 8
-  else if nid == 5 then 2 else if nid == 6 then 5 else 0
+  if nid == 0 then 13 else if nid == 2 then 32
+  else if nid == 3 then 45 else if nid == 4 then 16
+  else if nid == 5 then 4 else if nid == 6 then 12 else 0
 
 /-- The payload carrying the sender's input, with sender-specific zero padding. Even `code = 2 * nid`
 selects paced encoding (`248 :: replicate p 0 ++ e`); odd `code = 2 * nid + 1` selects unpadded
@@ -2616,17 +2616,17 @@ def checkedHintKey (v : ConsensusVal) (L : List ConsensusVal) : Option ℕ :=
 /-- The 0-byte payload acknowledging a commit for the sender's Hop-2 row quorum or voted value. -/
 def encodeRowAck : ByteString := []
 
-/-- The two reserves can vote for their own advertisements using the empty payload. -/
-def isZeroVoteOwn (nid : ℕ) : Bool := nid == 1 || nid == 2
+/-- The first reserve can vote for its own advertisement using the empty payload. -/
+def isZeroVoteOwn (nid : ℕ) : Bool := nid == 1
 
-/-- A reserved empty packet from the final participant carries the
+/-- A reserved empty packet from either late reporter carries the
 fixed roster omitting the two earliest leaders. Keep the two row shapes
 distinct even when they share the same roster. -/
 def zeroRow (nid : ℕ) : Row :=
   if nid = 5 then ([2, 3, 4, 5, 6], .pref []) else ([2, 3, 4, 5, 6], .full [])
 
-/-- Reserve the empty packet for a single authenticated reporter. -/
-def isZeroStubRow (nid : ℕ) : Bool := nid == 6
+/-- The authenticated identity selects the shape of the empty report. -/
+def isZeroStubRow (nid : ℕ) : Bool := nid == 5 || nid == 6
 
 /-- Check the shape before eliding any body. The sender must also have
 the separate reservation for an empty packet. -/
@@ -3656,8 +3656,9 @@ def Fast.remoteOrder (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : L
   (F.inMsgs.map Prod.fst).filter fun j => j != nid && inNats j ids
 
 /-- Participant 6 can report the group omitting the first two
-leaders on an early self delivery. Participants 2 and 5 can name the
-same group when they hear those leaders in reverse order. If the first
+leaders on an early self delivery. Participant 2 can name that group
+when 1 leads before the local checkpoint. Participant 5 can name it
+when the leaders arrive in reverse order. If the first
 remote sender heard by 1 is among 2 through 5, it can name a group
 omitting that sender and 0. When 6 leads the order, 2 and 3 can report
 the group without 0 and 6 while 5 waits to vote on a longer prefix.
@@ -3669,6 +3670,7 @@ def Fast.rowExclusions (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) :
   | [x] =>
     if nid == 6 && x != 0 then (if x == 1 then [1, 2] else [0, x])
     else if nid == 1 && (x == 2 || x == 3 || x == 4 || x == 5) then [0, x]
+    else if nid == 2 && x == 1 && !checkpoint then [0, 1]
     else if (nid == 2 || nid == 3) && x == 6 then [0, 6]
     else if nid == 5 && checkpoint && (x == 2 || x == 4) then [0, 1]
     else []
@@ -3717,8 +3719,11 @@ def Fast.rowTarget (nid : ℕ) (c : List (ℕ × ConsensusVal)) (votes : List Co
 /-- Select a locally validated proposal. The primary has first preference
 when it leads the remote order. Participant 1 can also choose its
 own proposal when 6 leads. A local checkpoint lets the two reserves
-proceed with a short prefix. Participants 3 and 4 can back 1 when
-the next advertisement comes from their immediate predecessor. -/
+proceed with a short prefix. At 2, wait for one remote advertisement
+before using the checkpoint. At 4, the checkpoint can complete either
+a lead by 2 or an ordered prefix of both reserves. Participants 3 and 4
+can also back 1 when the next advertisement comes from their immediate
+predecessor. -/
 def Fast.slotPick (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : Option ℕ :=
   let ids := c.map Prod.fst
   let checkpoint := inNats nid F.hint0Recv
@@ -3726,12 +3731,14 @@ def Fast.slotPick (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : Opti
   else
     match F.remoteOrder nid c with
     | 0 :: _ => some 0
-    | [] => if checkpoint && (nid == 1 || nid == 2) then some nid else none
+    | [] => if checkpoint && nid == 1 then some nid else none
     | [a] =>
       if nid == 1 && a == 6 then some 1
       else if checkpoint && (nid == 2 || nid == 5) && a == 1 then some a
+      else if checkpoint && nid == 2 && a == 6 then some 2
+      else if checkpoint && nid == 4 && a == 2 then some 2
       else none
-    | [1, 2] => if nid == 3 then some 1 else none
+    | [1, 2] => if nid == 3 || (nid == 4 && checkpoint) then some 1 else none
     | [1, 3] => if nid == 4 then some 1 else none
     | a :: 0 :: rest =>
       if nid == 1 then some 1
@@ -4647,6 +4654,7 @@ def hintCandsFilteredRk (_nid _rk : ℕ) (_proposal : Option ConsensusVal) (_vot
   let cap := if _votes.length ≤ 12 then _rk
     else if _nid == 1 && _votes.length == 16 then 7
     else if _nid == 3 && _votes.length == 14 then 4
+    else if _nid == 4 && _votes.length == 17 then 9
     else 8
   l.take cap
 
@@ -4686,20 +4694,21 @@ def hintFinalTake (nid n : ℕ) (fresh : List ConsensusVal) : List ConsensusVal 
 def hintSchedule (nid n : ℕ) (isFb : Bool) : ℕ × ℕ × ℕ × ℕ × ℕ × ℕ :=
   if n = 7 then
     let first := if nid == 2 then 7 else if nid ≤ 1 then 9 else if nid == 3 || nid == 5 then 10 else 11
-    let middle := if nid == 3 then 14 else if nid == 2 then 15
-      else if nid == 4 || (nid == 6 && !isFb) then 17 else 16
-    let last := middle + 7
-    let budget := if isFb then 3 else if nid == 1 then 7 else if nid == 2 then 6 else if nid == 4 then 10 else 8
-    let tail := if isFb then (if nid == 1 then 1 else 3)
-      else if nid == 3 then 5 else if nid == 5 then 6 else 7
-    -- Stagger the second batches while keeping the first marker fixed.
-    -- Participant 5 still sends a fourth ordinary batch.
-    if nid == 1 && !isFb then (7, 14, 21, 21, 6, 7)
-    else if nid == 3 && !isFb then (9, 16, 23, 23, 8, 7)
-    else if nid == 4 && !isFb then (10, 18, 24, 24, 9, 6)
-    else if nid == 5 && !isFb then (8, 16, 22, 27, 7, 5)
-    else if nid == 6 && !isFb then (8, 17, 24, 24, 6, 7)
-    else (first, middle, last, last, budget, tail)
+    if isFb then
+      -- Retain the first checkpoint while the sender is awaiting validation.
+      -- Close with one more batch of up to four new candidates.
+      let second := if nid == 3 then 17 else if nid == 2 then 18
+        else if nid == 4 then 20 else 19
+      (first, second, second, second, 3, 4)
+    else
+      -- Stagger the ordinary batches. Only participant 5 has a fourth release.
+      if nid == 1 then (7, 14, 21, 21, 6, 7)
+      else if nid == 2 then (7, 15, 22, 22, 6, 7)
+      else if nid == 3 then (9, 16, 23, 23, 8, 7)
+      else if nid == 4 then (8, 17, 24, 24, 7, 7)
+      else if nid == 5 then (8, 16, 22, 27, 7, 5)
+      else if nid == 6 then (8, 17, 24, 24, 6, 7)
+      else (first, 16, 23, 23, 8, 7)
   else (hintC1 nid n, hintC2 nid n, hintC3 nid n, hintC4 nid n, hintRankCap nid, hintFinalCapFor nid n)
 
 /-- Whether node `s`'s proposal is currently unvalidated (fallback shadow sender). -/
@@ -4973,7 +4982,13 @@ def Node.firstPackets (nid : ℕ) (F : Fast) (original : List ByteString) (s : N
 /-- Restore the explicit value three sends after omitting it. A full
 resend in recovery remains independent of this extra transmission. -/
 def Node.restorePackets (F : Fast) (s : Node) : List ByteString :=
-  if s.fast.endorsements.symbolic && s.fast.voteTicks == 2 then F.revote else []
+  if s.fast.endorsements.symbolic && s.fast.voteTicks == 2 then
+    match F.vote with
+    | some (some v) =>
+      if isVoteFor v F.endorsements.mark then [markedPacket (encodeVote (some v))]
+      else F.revote
+    | _ => F.revote
+  else []
 
 /-- Transmit the terminal classification on the same transition that
 first makes the full recovery state available. -/
@@ -5039,17 +5054,17 @@ def Node.crhCalls (nid : ℕ) (s : Node) : List ByteString :=
   if participants.length == 7 && fullStateSize == 3 then
     if s.fast.crhPhase == 1 && !s.fast.inSent then
       let copies := if s.isFbHint || nid == 0 then 1
-        else if nid == 1 then 18 else if nid == 2 then 8
-        else if nid == 4 then 12 else if nid == 5 then 10
-        else if nid == 6 then 7 else 1
+        else if nid == 1 then 24 else if nid == 2 then 9
+        else if nid == 4 then 13 else if nid == 5 then 11
+        else if nid == 6 then 4 else 1
       List.replicate copies [1]
     else if s.fast.crhPhase == 2 && s.fast.inSent then
       if nid == 0 && s.isFbHint then []
       else
-        let copies := if nid == 0 then 188 else if s.isFbHint then 240
-          else if nid == 2 then 51 else if nid == 3 || nid == 4 then 53
-          else if nid == 5 then 57 else if nid == 6 then 60
-          else if nid == 1 then 72 else 52
+        let copies := if nid == 0 then 193 else if s.isFbHint then 240
+          else if nid == 2 then 51 else if nid == 3 then 53 else if nid == 4 then 54
+          else if nid == 5 then 60 else if nid == 6 then 66
+          else if nid == 1 then 71 else 52
         List.replicate copies [2]
     else if nid == 0 && s.fast.vote.isSome && s.fast.voteTicks == 0 then
       List.replicate 1080 [3]

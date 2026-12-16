@@ -514,14 +514,14 @@ theorem slimHintSwap_twice (p : ByteString) : slimHintSwap (slimHintSwap p) = p 
     rw [hw, hw]
 
 /-- An ordinary 64-byte frame in one of the ranges we can exchange
-for a high-rank positive vote. Exclude the single-value hint opcodes.
-A short single-value row in this range will receive the extra tag. -/
+for a high-rank positive vote. Reserve the final single-value hint
+opcodes. Other short messages in this range receive the extra tag. -/
 def slimVoteKey (p : ByteString) : Bool :=
   (match p with
    | [] => false
    | b :: _ =>
-     decide (b.toNat = 125 ∨ (127 ≤ b.toNat ∧ b.toNat < 232) ∨
-       (247 ≤ b.toNat ∧ b.toNat < 253))) && decide (p.length = 64)
+     decide (b.toNat = 125 ∨ (127 ≤ b.toNat ∧ b.toNat < 244) ∨
+       (247 ≤ b.toNat ∧ b.toNat < 254))) && decide (p.length = 64)
 
 /-- Exchange these shapes in both directions, including arbitrary
 payloads that do not encode positive votes. -/
@@ -672,21 +672,134 @@ theorem symWire_symUnwire (p : ByteString) : symWire (symUnwire p) = p := by
   simp only [symWire, symUnwire, slimHintSwap_twice, symSymbolSwap_twice,
     symBackupSwap_twice, symMarkedSwap_twice]
 
-def slimFrame (q : ByteString) : ByteString := protoFrame (slimVoteSwap (symWire q))
+/-- Reindex the first byte of a key. Arithmetic is modulo 256. -/
+private def bumpFirst (off : UInt8) : ByteString → ByteString
+  | [] => []
+  | b :: q => (b + off) :: q
 
-def slimPayload (p : ByteString) : Option ByteString :=
-  (protoPayload p).map fun q => symUnwire (slimVoteSwap q)
+private def dropFirstOffset (off : UInt8) : ByteString → ByteString
+  | [] => []
+  | b :: q => (b - off) :: q
 
-@[simp] theorem slimPayload_slimFrame (q : ByteString) :
-    slimPayload (slimFrame q) = some q := by
-  simp [slimPayload, slimFrame, slimVoteSwap_twice, symUnwire_symWire]
+private theorem bumpFirst_length (off : UInt8) (p : ByteString) :
+    (bumpFirst off p).length = p.length := by
+  cases p <;> rfl
 
-@[simp] theorem slimPayload_instFrame (i : ℕ) (q : ByteString) :
-    slimPayload (instFrame i q) = none := by
+private theorem dropFirstOffset_bumpFirst (off : UInt8) (p : ByteString) :
+    dropFirstOffset off (bumpFirst off p) = p := by
+  cases p <;> simp only [bumpFirst, dropFirstOffset, UInt8.add_sub_cancel]
+
+private theorem bumpFirst_dropFirstOffset (off : UInt8) (p : ByteString) :
+    bumpFirst off (dropFirstOffset off p) = p := by
+  cases p <;> simp only [bumpFirst, dropFirstOffset, UInt8.sub_add_cancel]
+
+private def inWindow (lo hi : ℕ) : ByteString → Bool
+  | [] => false
+  | b :: _ => decide (lo ≤ b.toNat ∧ b.toNat < hi)
+
+/-- Trade an opcode window of length-n payloads for a tagged window
+with reindexed opcodes. All payloads, even malformed ones, are reversible. -/
+private def windowSwap (tag off : UInt8) (n lo hi : ℕ) (p : ByteString) : ByteString :=
+  if inWindow lo hi p = true ∧ p.length = n then tag :: bumpFirst off p
+  else if p.take 1 = [tag] ∧ inWindow lo hi (dropFirstOffset off (p.drop 1)) = true ∧
+       (dropFirstOffset off (p.drop 1)).length = n then dropFirstOffset off (p.drop 1)
+  else p
+
+private theorem windowSwap_tagged (tag off : UInt8) (n lo hi : ℕ) {p : ByteString}
+    (h : inWindow lo hi p = true ∧ p.length = n) :
+    windowSwap tag off n lo hi (tag :: bumpFirst off p) = p := by
+  have hn : ¬ (inWindow lo hi (tag :: bumpFirst off p) = true ∧
+      (tag :: bumpFirst off p).length = n) := by
+    intro hh
+    have he := hh.2
+    rw [List.length_cons, bumpFirst_length, h.2] at he
+    exact Nat.succ_ne_self _ he
+  have hd : dropFirstOffset off ((tag :: bumpFirst off p).drop 1) = p :=
+    dropFirstOffset_bumpFirst off p
+  have ht : (tag :: bumpFirst off p).take 1 = [tag] ∧
+      inWindow lo hi (dropFirstOffset off ((tag :: bumpFirst off p).drop 1)) = true ∧
+      (dropFirstOffset off ((tag :: bumpFirst off p).drop 1)).length = n := by
+    rw [hd]
+    exact ⟨rfl, h⟩
+  rw [windowSwap, if_neg hn, if_pos ht, hd]
+
+private theorem windowSwap_twice (tag off : UInt8) (n lo hi : ℕ) (p : ByteString) :
+    windowSwap tag off n lo hi (windowSwap tag off n lo hi p) = p := by
+  by_cases hk : inWindow lo hi p = true ∧ p.length = n
+  · have hw : windowSwap tag off n lo hi p = tag :: bumpFirst off p := by
+      rw [windowSwap, if_pos hk]
+    rw [hw, windowSwap_tagged tag off n lo hi hk]
+  by_cases ht : p.take 1 = [tag] ∧ inWindow lo hi (dropFirstOffset off (p.drop 1)) = true ∧
+      (dropFirstOffset off (p.drop 1)).length = n
+  · have hw : windowSwap tag off n lo hi p = dropFirstOffset off (p.drop 1) := by
+      rw [windowSwap, if_neg hk, if_pos ht]
+    rw [hw, windowSwap, if_pos ht.2, bumpFirst_dropFirstOffset]
+    have hp := List.take_append_drop 1 p
+    rw [ht.1] at hp
+    exact hp
+  · have hw : windowSwap tag off n lo hi p = p := by
+      rw [windowSwap, if_neg hk, if_neg ht]
+    rw [hw, hw]
+
+/-- The backup tag already distinguishes these from marked votes.
+Keep it, and remove the repeated marker on high ranks. -/
+private def highBackupSwap : ByteString → ByteString
+  | [] => []
+  | b :: q => if b = 252 then b :: windowSwap 125 0 64 125 256 q else b :: q
+
+private theorem highBackupSwap_twice (p : ByteString) :
+    highBackupSwap (highBackupSwap p) = p := by
+  cases p with
+  | nil => rfl
+  | cons b q =>
+    by_cases hb : b = 252 <;> simp [highBackupSwap, hb, windowSwap_twice]
+
+/-- Whole references use slots 0..41. Keep the old widths on
+links where a whole reference would contend with other short reports. -/
+private def shortBackupSwap (nid : ℕ) (p : ByteString) : ByteString :=
+  if nid = 2 ∨ nid = 4 ∨ nid = 5 then windowSwap 252 66 1 190 232 p else p
+
+private theorem shortBackupSwap_twice (nid : ℕ) (p : ByteString) :
+    shortBackupSwap nid (shortBackupSwap nid p) = p := by
+  by_cases h : nid = 2 ∨ nid = 4 ∨ nid = 5 <;> simp [shortBackupSwap, h, windowSwap_twice]
+
+/-- Reclaim 40 direct and 40 joined partial opcodes in short frames.
+Each stage reverses itself. Decode by applying the stages backwards. -/
+private def packBackup (nid : ℕ) (p : ByteString) : ByteString :=
+  highBackupSwap (windowSwap 252 120 17 40 80
+    (windowSwap 252 80 17 0 40 (shortBackupSwap nid p)))
+
+private def unpackBackup (nid : ℕ) (p : ByteString) : ByteString :=
+  shortBackupSwap nid (windowSwap 252 80 17 0 40
+    (windowSwap 252 120 17 40 80 (highBackupSwap p)))
+
+private theorem unpackBackup_packBackup (nid : ℕ) (p : ByteString) :
+    unpackBackup nid (packBackup nid p) = p := by
+  simp only [unpackBackup, packBackup, highBackupSwap_twice, windowSwap_twice,
+    shortBackupSwap_twice]
+
+private theorem packBackup_unpackBackup (nid : ℕ) (p : ByteString) :
+    packBackup nid (unpackBackup nid p) = p := by
+  simp only [unpackBackup, packBackup, highBackupSwap_twice, windowSwap_twice,
+    shortBackupSwap_twice]
+
+
+def slimFrame (src : ℕ) (q : ByteString) : ByteString :=
+  protoFrame (packBackup src (slimVoteSwap (symWire q)))
+
+def slimPayload (src : ℕ) (p : ByteString) : Option ByteString :=
+  (protoPayload p).map fun q => symUnwire (slimVoteSwap (unpackBackup src q))
+
+@[simp] theorem slimPayload_slimFrame (src : ℕ) (q : ByteString) :
+    slimPayload src (slimFrame src q) = some q := by
+  simp [slimPayload, slimFrame, unpackBackup_packBackup, slimVoteSwap_twice, symUnwire_symWire]
+
+@[simp] theorem slimPayload_instFrame (src i : ℕ) (q : ByteString) :
+    slimPayload src (instFrame i q) = none := by
   simp [slimPayload]
 
-@[simp] theorem instPayload_slimFrame (q : ByteString) :
-    instPayload (slimFrame q) = none := by
+@[simp] theorem instPayload_slimFrame (src : ℕ) (q : ByteString) :
+    instPayload (slimFrame src q) = none := by
   exact instPayload_protoFrame _
 
 /-- The local states of a node in the instances of a functionality implemented by the node (ICG
@@ -774,7 +887,7 @@ def collectOutputs (nid : ℕ) (s : J.IcgNodeState I) : J.IcgNodeState I :=
 the header does not parse), others are passed to `J`. -/
 def icgHandleMsg (nid : ℕ) (msg : Message) (s : J.IcgNodeState I) :
     J.IcgNodeState I :=
-  match instPayload msg.2, slimPayload msg.2 with
+  match instPayload msg.2, slimPayload msg.1 msg.2 with
   | some (i, q), _ => (s.1, s.2.setInst i (I.handleMsg nid (msg.1, q) (I.instOf nid s.2 i)))
   | none, some q => (J.handleMsg nid (msg.1, q) s.1, s.2)
   | none, none => s
@@ -798,7 +911,7 @@ def icgSend [ConsensusParticipant] (nid : ℕ) (s : J.IcgNodeState I) :
   let w := I.voteAll nid r2.2 (s.2.activateAll r1.2)
   let r3 := I.sendAll nid w
   let r4 := J.send nid r2.1
-  ((r4.1, r3.1), r4.2.map slimFrame ++ r3.2)
+  ((r4.1, r3.1), r4.2.map (slimFrame nid) ++ r3.2)
 
 /-- The implementation of MVA with reliable broadcast obtained by implementing the ICG functionality
 with `I`. -/
@@ -921,8 +1034,8 @@ theorem protoPayload_eq_none_of_instPayload {p : ByteString} {i : ℕ} {q : Byte
     split_ifs at h with hb
     simp [protoPayload, hb]
 
-theorem slimPayload_eq_none_of_instPayload {p : ByteString} {i : ℕ} {q : ByteString}
-    (h : instPayload p = some (i, q)) : slimPayload p = none := by
+theorem slimPayload_eq_none_of_instPayload {src : ℕ} {p : ByteString} {i : ℕ} {q : ByteString}
+    (h : instPayload p = some (i, q)) : slimPayload src p = none := by
   simp [slimPayload, protoPayload_eq_none_of_instPayload h]
 
 theorem instPayload_eq_none_of_protoPayload {p q : ByteString} (h : protoPayload p = some q) :
@@ -1015,7 +1128,7 @@ structure IcgSim {I : IcgImpl} (RI : IcgRefinement I) (st : (J.withIcg I).State)
   asks : st.1.asks = stJ.1.1.asks
   crh : st.1.crh = stJ.1.1.crh
   rbc : st.2 = stJ.1.2
-  proto : ∀ s p q, (s, p) ∈ st.1.sent → slimPayload p = some q → (s, q) ∈ stJ.1.1.sent
+  proto : ∀ s p q, (s, p) ∈ st.1.sent → slimPayload s p = some q → (s, q) ∈ stJ.1.1.sent
   act : ∀ n i, i ∈ ((J.withIcg I).node st n).2.activated ↔ (n, i) ∈ stJ.2.activations
   valid : ∀ i, I.sem.ValidState (σ i)
   refine : ∀ i, RI.refine (σ i) (stJ.2.inst i)
@@ -1074,7 +1187,7 @@ theorem IcgSim.istep {st : (J.withIcg I).State} {stJ : J.State} {σ : IcgId → 
       I.instOf n ((J.withIcg I).node X n).2 j = I.instOf n ((J.withIcg I).node st n).2 j)
     (hσn : ∀ n, I.node σi n = I.instOf n ((J.withIcg I).node X n).2 i)
     (hasks : X.1.asks = st.1.asks) (hcrh : X.1.crh = st.1.crh) (hrbc : X.2 = st.2)
-    (hproto : ∀ s p q, (s, p) ∈ X.1.sent → slimPayload p = some q → (s, q) ∈ stJ.1.1.sent)
+    (hproto : ∀ s p q, (s, p) ∈ X.1.sent → slimPayload s p = some q → (s, q) ∈ stJ.1.1.sent)
     (hisent : ∀ j s p q, (s, p) ∈ X.1.sent → instPayload p = some (j, q) →
       (s, q) ∈ (Function.update σ i σi j).sent)
     (hJ1 : stJ'.1 = stJ.1) (hJact : stJ'.2.activations = stJ.2.activations)
@@ -1631,7 +1744,7 @@ theorem sim_local {st : (J.withIcg I).State} {stJ : J.State} {σ : IcgId → I.S
           · rw [Function.update_of_ne hj]
             exact h.isent j s p q hp hq
       | none =>
-        cases hq : slimPayload msg.2 with
+        cases hq : slimPayload msg.1 msg.2 with
         | some q =>
           refine sim_det_base h (X0 := (J.withIcg I).base.doDeliver nid msg st.1)
             (.deliver (msg := (msg.1, q)) h1 h2 (h.proto _ _ _ hmsg hq))
@@ -1681,7 +1794,7 @@ theorem sim_local {st : (J.withIcg I).State} {stJ : J.State} {σ : IcgId → I.S
             · rw [Function.update_of_ne hj]
               exact h.isent j s p q' hp hq'
       | none =>
-        cases hq : slimPayload payload with
+        cases hq : slimPayload nid payload with
         | some q =>
           refine ⟨_, reach_step (LocalProbStep.base (MvaImplWithRBC.LocalProbStep.base
             (MvaImpl.LocalProbStep.byzSend (payload := q) h1 h2))), ?_⟩
@@ -1888,7 +2001,7 @@ theorem sim_local {st : (J.withIcg I).State} {stJ : J.State} {σ : IcgId → I.S
         · rfl
         · rw [hS3n n hn]
           exact h.node n
-      · change (s', p) ∈ (r4.2.map slimFrame ++ r3.2).map (nid, ·) ++ st.1.sent at hp
+      · change (s', p) ∈ (r4.2.map (slimFrame nid) ++ r3.2).map (nid, ·) ++ st.1.sent at hp
         change (s', q) ∈ (J.base.doSend nid stJ3.1.1).sent
         rw [hsent4]
         rw [List.map_append, List.append_assoc, List.mem_append, List.map_map] at hp
@@ -1908,7 +2021,7 @@ theorem sim_local {st : (J.withIcg I).State} {stJ : J.State} {σ : IcgId → I.S
         rw [node_vst] at this
         rw [hK4]
         split_ifs at this ⊢ <;> exact this
-      · change (s', p) ∈ (r4.2.map slimFrame ++ r3.2).map (nid, ·) ++ st.1.sent at hp
+      · change (s', p) ∈ (r4.2.map (slimFrame nid) ++ r3.2).map (nid, ·) ++ st.1.sent at hp
         rw [List.map_append, List.append_assoc, List.mem_append, List.map_map] at hp
         rcases hp with hp | hp
         · obtain ⟨q', -, he⟩ := List.mem_map.1 hp

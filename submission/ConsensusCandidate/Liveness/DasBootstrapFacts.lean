@@ -131,9 +131,9 @@ theorem handleMsg_votePayload (s : Node) (src : ℕ) {p : ByteString} (hp : Vote
   · exact (handleMsg_vote_rec src s).2.2 S v L hS
   · exact handleMsg_hintRow_rec src s S c isFinal body hmk hS
   · have hzv : isZeroVoteOwn src = false := by
-      have he : src = 6 := by simpa only [isZeroStubRow, beq_iff_eq] using hzs
-      rw [he]
-      rfl
+      have he : src = 5 ∨ src = 6 := by
+        simpa only [isZeroStubRow, Bool.or_eq_true, beq_iff_eq] using hzs
+      rcases he with rfl | rfl <;> rfl
     have hpn : isZeroPreNom src = false := rfl
     simp only [Node.handleMsg, Node.ordinaryMsg, Fast.additional, Fast.readPositive, readMarked, symbolPacket, decodeActivated, Fast.recv, hpn, hzv, hzs, h5,
       decide_true, Bool.false_eq_true, ite_false, ite_true]
