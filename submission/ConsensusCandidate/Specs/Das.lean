@@ -4106,14 +4106,18 @@ def Fast.strictSupports (nid : ℕ) (q V : List ℕ) (x : ConsensusVal) (deferre
 /-- Prefer the direct positive roster. With exactly five reports only their
 union can work. Larger collections may use a row label or another quorum. -/
 def Fast.strictRosters (V : List ℕ) (F : Fast) : List (List ℕ) :=
-  if F.grp.rowMsgs.isEmpty then [V.take 5]
-  else
-    let ids := canonNodes (V ++ F.grp.rowMsgs.map Prod.fst)
-    if ids.length ≤ 5 then [ids]
+  let base :=
+    if F.grp.rowMsgs.isEmpty then [V.take 5]
     else
-      let source := F.grp.rowMsgs.map fun m => m.2.1
-      let rest := source ++ Byzantine.ConsensusCommittee.quorums
-      if 5 ≤ V.length then V.take 5 :: rest else rest
+      let ids := canonNodes (V ++ F.grp.rowMsgs.map Prod.fst)
+      if ids.length ≤ 5 then [ids]
+      else
+        let source := F.grp.rowMsgs.map fun m => m.2.1
+        let rest := source ++ Byzantine.ConsensusCommittee.quorums
+        if 5 ≤ V.length then V.take 5 :: rest else rest
+  match F.grp.row with
+  | some r => r.1 :: base
+  | none => base
 
 /-- Try the ordinary rosters first. The second pass covers the five
 possible ways to include 1, omit 0, and omit one additional follower.
@@ -4970,10 +4974,16 @@ def Node.firstPackets (nid : ℕ) (F : Fast) (original : List ByteString) (s : N
     | _ => original
   else original
 
-/-- Restore the explicit value three sends after omitting it. A full
+/-- Restore the explicit value two sends after omitting it, carrying the
+marked header so the wire codec keeps the compact 64-byte form. A full
 resend in recovery remains independent of this extra transmission. -/
 def Node.restorePackets (F : Fast) (s : Node) : List ByteString :=
-  if s.fast.endorsements.symbolic && s.fast.voteTicks == 2 then F.revote else []
+  if s.fast.endorsements.symbolic && s.fast.voteTicks == 2 then
+    match F.vote with
+    | some (some v) =>
+      if isVoteFor v F.endorsements.mark then [markedPacket (encodeVote (some v))] else []
+    | _ => []
+  else []
 
 /-- Transmit the terminal classification on the same transition that
 first makes the full recovery state available. -/

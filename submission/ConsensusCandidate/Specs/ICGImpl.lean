@@ -520,8 +520,8 @@ def slimVoteKey (p : ByteString) : Bool :=
   (match p with
    | [] => false
    | b :: _ =>
-     decide (b.toNat = 125 ∨ (127 ≤ b.toNat ∧ b.toNat < 232) ∨
-       (247 ≤ b.toNat ∧ b.toNat < 253))) && decide (p.length = 64)
+     decide (b.toNat = 125 ∨ (127 ≤ b.toNat ∧ b.toNat < 244) ∨
+       (247 ≤ b.toNat ∧ b.toNat < 254))) && decide (p.length = 64)
 
 /-- Exchange these shapes in both directions, including arbitrary
 payloads that do not encode positive votes. -/
@@ -645,6 +645,256 @@ theorem symBackupSwap_twice (p : ByteString) : symBackupSwap (symBackupSwap p) =
   · have hw : symBackupSwap p = p := by rw [symBackupSwap, if_neg ht, if_neg hs]
     rw [hw, hw]
 
+private theorem toUInt8_toNat_lt {n : ℕ} (h : n < 256) : n.toUInt8.toNat = n := by
+  simp [Nat.mod_eq_of_lt h]
+
+private theorem ofNat_toNat_eq (b : UInt8) : b.toNat.toUInt8 = b := by
+  change UInt8.ofNat b.toNat = b
+  exact UInt8.ofNat_toNat
+
+/-- Reserve unused 1-byte opcodes `190..231` for unmarked whole-hint positive
+votes (`k < 42`), shrinking them from 2 bytes (`[252, k]`) to 1 byte. -/
+def symUnmarkedHintSwap : ByteString → ByteString
+  | [253, 23, 1, d] =>
+    if d.toNat < 42 then [(190 + d.toNat).toUInt8] else [253, 23, 1, d]
+  | [c] =>
+    if 190 ≤ c.toNat ∧ c.toNat < 232 then [253, 23, 1, (c.toNat - 190).toUInt8] else [c]
+  | p => p
+
+theorem symUnmarkedHintSwap_twice (p : ByteString) :
+    symUnmarkedHintSwap (symUnmarkedHintSwap p) = p := by
+  cases p with
+  | nil => rfl
+  | cons a r =>
+    cases r with
+    | nil =>
+      by_cases h : 190 ≤ a.toNat ∧ a.toNat < 232
+      · have hstep : symUnmarkedHintSwap [a] = [253, 23, 1, (a.toNat - 190).toUInt8] := by
+          simp [symUnmarkedHintSwap, h]
+        rw [hstep]
+        have h2 : (a.toNat - 190).toUInt8.toNat = a.toNat - 190 := toUInt8_toNat_lt (by omega)
+        have hback : symUnmarkedHintSwap [253, 23, 1, (a.toNat - 190).toUInt8] =
+            [(190 + (a.toNat - 190).toUInt8.toNat).toUInt8] := by
+          simp only [symUnmarkedHintSwap, h2]
+          rw [if_pos (by omega)]
+        rw [hback, h2]
+        have heq : 190 + (a.toNat - 190) = a.toNat := by omega
+        rw [heq, ofNat_toNat_eq]
+      · have hstep : symUnmarkedHintSwap [a] = [a] := by simp [symUnmarkedHintSwap, h]
+        rw [hstep, hstep]
+    | cons b r2 =>
+      cases r2 with
+      | nil => simp [symUnmarkedHintSwap]
+      | cons c r3 =>
+        cases r3 with
+        | nil => simp [symUnmarkedHintSwap]
+        | cons d r4 =>
+          cases r4 with
+          | nil =>
+            by_cases hpre : a = 253 ∧ b = 23 ∧ c = 1
+            · rcases hpre with ⟨rfl, rfl, rfl⟩
+              by_cases hd : d.toNat < 42
+              · have hstep : symUnmarkedHintSwap [253, 23, 1, d] = [(190 + d.toNat).toUInt8] := by
+                  simp [symUnmarkedHintSwap, hd]
+                rw [hstep]
+                have h2 : (190 + d.toNat).toUInt8.toNat = 190 + d.toNat := toUInt8_toNat_lt (by omega)
+                have hback : symUnmarkedHintSwap [(190 + d.toNat).toUInt8] =
+                    [253, 23, 1, ((190 + d.toNat).toUInt8.toNat - 190).toUInt8] := by
+                  simp only [symUnmarkedHintSwap, h2]
+                  rw [if_pos (by omega)]
+                rw [hback, h2]
+                have heq : 190 + d.toNat - 190 = d.toNat := by omega
+                rw [heq, ofNat_toNat_eq]
+              · have hstep : symUnmarkedHintSwap [253, 23, 1, d] = [253, 23, 1, d] := by
+                  simp [symUnmarkedHintSwap, hd]
+                rw [hstep, hstep]
+            · have hstep : symUnmarkedHintSwap [a, b, c, d] = [a, b, c, d] := by
+                unfold symUnmarkedHintSwap
+                split <;> simp_all
+              rw [hstep, hstep]
+          | cons e r5 => simp [symUnmarkedHintSwap]
+
+/-- Check whether `p` is an unmarked partial-hint positive vote in the
+compactable range (`80..119` direct or `160..199` joined, 16-byte suffix). -/
+def symUnmarkedPartialLong (p : ByteString) : Bool :=
+  decide (p.take 5 = [253, 23, 1, 253, 19]) && decide (p.length = 22) &&
+    match p.drop 5 with
+    | b :: _ => decide ((80 ≤ b.toNat ∧ b.toNat < 120) ∨ (160 ≤ b.toNat ∧ b.toNat < 200))
+    | [] => false
+
+/-- Check whether `p` is a compact 17-byte unmarked partial-hint payload (`0..79`). -/
+def symUnmarkedPartialShort (p : ByteString) : Bool :=
+  decide (p.length = 17) &&
+    match p with
+    | c :: _ => decide (c.toNat < 80)
+    | [] => false
+
+/-- Reserve unused 17-byte payloads starting with `0..79` for unmarked
+partial-hint positive votes (`80..119` direct and `160..199` joined),
+shrinking them from 18 bytes (`252 :: b :: q`) to 17 bytes. -/
+def symUnmarkedPartialSwap (p : ByteString) : ByteString :=
+  if symUnmarkedPartialLong p = true then
+    match p.drop 5 with
+    | b :: q =>
+      (if b.toNat < 120 then (b.toNat - 80).toUInt8 else (b.toNat - 120).toUInt8) :: q
+    | [] => p
+  else if symUnmarkedPartialShort p = true then
+    match p with
+    | c :: q =>
+      253 :: 23 :: 1 :: 253 :: 19 ::
+        (if c.toNat < 40 then (c.toNat + 80).toUInt8 else (c.toNat + 120).toUInt8) :: q
+    | [] => p
+  else p
+
+theorem symUnmarkedPartialSwap_twice (p : ByteString) :
+    symUnmarkedPartialSwap (symUnmarkedPartialSwap p) = p := by
+  by_cases h1 : symUnmarkedPartialLong p = true
+  · have h1' := h1
+    simp only [symUnmarkedPartialLong, Bool.and_eq_true, decide_eq_true_eq] at h1'
+    rcases h1' with ⟨⟨ht, hl⟩, hm⟩
+    have hd : p = 253 :: 23 :: 1 :: 253 :: 19 :: p.drop 5 := by
+      have hp := List.take_append_drop 5 p
+      rw [ht] at hp
+      exact hp.symm
+    cases hdrop : p.drop 5 with
+    | nil => rw [hdrop] at hm; cases hm
+    | cons b q =>
+      rw [hdrop] at hm hd
+      have hmb : (80 ≤ b.toNat ∧ b.toNat < 120) ∨ (160 ≤ b.toNat ∧ b.toNat < 200) :=
+        of_decide_eq_true hm
+      have hql : q.length = 16 := by
+        have := congrArg List.length hd
+        simp at this; omega
+      have hstep : symUnmarkedPartialSwap p =
+          (if b.toNat < 120 then (b.toNat - 80).toUInt8 else (b.toNat - 120).toUInt8) :: q := by
+        rw [symUnmarkedPartialSwap.eq_def, if_pos h1, hdrop]
+      rw [hstep]
+      rcases hmb with hlo | hhi
+      · rw [if_pos hlo.2]
+        have htn : (b.toNat - 80).toUInt8.toNat = b.toNat - 80 := toUInt8_toNat_lt (by omega)
+        have hn1 : ¬ symUnmarkedPartialLong ((b.toNat - 80).toUInt8 :: q) = true := by
+          simp [symUnmarkedPartialLong, hql]
+        have hs : symUnmarkedPartialShort ((b.toNat - 80).toUInt8 :: q) = true := by
+          simp [symUnmarkedPartialShort, hql, htn]; omega
+        rw [symUnmarkedPartialSwap.eq_def, if_neg hn1, if_pos hs]
+        simp only [htn]
+        rw [if_pos (by omega)]
+        have heq : b.toNat - 80 + 80 = b.toNat := by omega
+        rw [heq, ofNat_toNat_eq, ← hd]
+      · rw [if_neg (by omega)]
+        have htn : (b.toNat - 120).toUInt8.toNat = b.toNat - 120 := toUInt8_toNat_lt (by omega)
+        have hn1 : ¬ symUnmarkedPartialLong ((b.toNat - 120).toUInt8 :: q) = true := by
+          simp [symUnmarkedPartialLong, hql]
+        have hs : symUnmarkedPartialShort ((b.toNat - 120).toUInt8 :: q) = true := by
+          simp [symUnmarkedPartialShort, hql, htn]; omega
+        rw [symUnmarkedPartialSwap.eq_def, if_neg hn1, if_pos hs]
+        simp only [htn]
+        rw [if_neg (by omega)]
+        have heq : b.toNat - 120 + 120 = b.toNat := by omega
+        rw [heq, ofNat_toNat_eq, ← hd]
+  · by_cases h2 : symUnmarkedPartialShort p = true
+    · cases p with
+      | nil => simp [symUnmarkedPartialShort] at h2
+      | cons c q =>
+        have h2' := h2
+        simp only [symUnmarkedPartialShort, Bool.and_eq_true, decide_eq_true_eq] at h2'
+        have hql : q.length = 16 := by simp at h2'; omega
+        have hc80 : c.toNat < 80 := h2'.2
+        have hstep : symUnmarkedPartialSwap (c :: q) =
+            253 :: 23 :: 1 :: 253 :: 19 ::
+              (if c.toNat < 40 then (c.toNat + 80).toUInt8 else (c.toNat + 120).toUInt8) :: q := by
+          rw [symUnmarkedPartialSwap.eq_def, if_neg h1, if_pos h2]
+        rw [hstep]
+        by_cases h40 : c.toNat < 40
+        · rw [if_pos h40]
+          have hbn : (c.toNat + 80).toUInt8.toNat = c.toNat + 80 := toUInt8_toNat_lt (by omega)
+          have hl : symUnmarkedPartialLong
+              (253 :: 23 :: 1 :: 253 :: 19 :: (c.toNat + 80).toUInt8 :: q) = true := by
+            simp [symUnmarkedPartialLong, hql, hbn]; omega
+          rw [symUnmarkedPartialSwap.eq_def, if_pos hl]
+          simp only [List.drop_succ_cons, List.drop_zero, hbn]
+          rw [if_pos (by omega)]
+          have heq : c.toNat + 80 - 80 = c.toNat := by omega
+          rw [heq, ofNat_toNat_eq]
+        · rw [if_neg h40]
+          have hbn : (c.toNat + 120).toUInt8.toNat = c.toNat + 120 := toUInt8_toNat_lt (by omega)
+          have hl : symUnmarkedPartialLong
+              (253 :: 23 :: 1 :: 253 :: 19 :: (c.toNat + 120).toUInt8 :: q) = true := by
+            simp [symUnmarkedPartialLong, hql, hbn]; omega
+          rw [symUnmarkedPartialSwap.eq_def, if_pos hl]
+          simp only [List.drop_succ_cons, List.drop_zero, hbn]
+          rw [if_neg (by omega)]
+          have heq : c.toNat + 120 - 120 = c.toNat := by omega
+          rw [heq, ofNat_toNat_eq]
+    · have hw : symUnmarkedPartialSwap p = p := by
+        rw [symUnmarkedPartialSwap.eq_def, if_neg h1, if_neg h2]
+      rw [hw, hw]
+
+def symUnmarkedHighVoteLong (p : ByteString) : Bool :=
+  decide (p.take 2 = [252, 125]) && decide (p.length = 66) &&
+    match p.drop 2 with
+    | b :: _ => decide (125 ≤ b.toNat)
+    | [] => false
+
+def symUnmarkedHighVoteShort (p : ByteString) : Bool :=
+  decide (p.take 1 = [252]) && decide (p.length = 65) &&
+    match p.drop 1 with
+    | b :: _ => decide (125 ≤ b.toNat)
+    | [] => false
+
+/-- Shrink unmarked high-rank full positive votes (`[252, 125, b] ++ q`, `125 ≤ b`, `q.length = 63`)
+from 66 bytes to 65 bytes (`[252, b] ++ q`), disjoint from low-rank unmarked votes (`b < 125`). -/
+def symUnmarkedHighVoteSwap (p : ByteString) : ByteString :=
+  if symUnmarkedHighVoteLong p = true then 252 :: p.drop 2
+  else if symUnmarkedHighVoteShort p = true then 252 :: 125 :: p.drop 1
+  else p
+
+theorem symUnmarkedHighVoteSwap_twice (p : ByteString) :
+    symUnmarkedHighVoteSwap (symUnmarkedHighVoteSwap p) = p := by
+  by_cases h1 : symUnmarkedHighVoteLong p = true
+  · have h1' := h1
+    simp only [symUnmarkedHighVoteLong, Bool.and_eq_true, decide_eq_true_eq] at h1'
+    rcases h1' with ⟨⟨ht, hl⟩, hm⟩
+    have hd : p = 252 :: 125 :: p.drop 2 := by
+      have hp := List.take_append_drop 2 p
+      rw [ht] at hp
+      exact hp.symm
+    have hstep : symUnmarkedHighVoteSwap p = 252 :: p.drop 2 := by
+      rw [symUnmarkedHighVoteSwap, if_pos h1]
+    rw [hstep]
+    have hdl : (p.drop 2).length = 64 := by simp [hl]
+    have hn1 : ¬ symUnmarkedHighVoteLong (252 :: p.drop 2) = true := by
+      simp [symUnmarkedHighVoteLong, hdl]
+    have hs : symUnmarkedHighVoteShort (252 :: p.drop 2) = true := by
+      simp only [symUnmarkedHighVoteShort, List.take_succ_cons, List.take_zero,
+        List.length_cons, hdl, List.drop_succ_cons, List.drop_zero, decide_true,
+        Bool.true_and]
+      exact hm
+    rw [symUnmarkedHighVoteSwap.eq_def, if_neg hn1, if_pos hs]
+    exact hd.symm
+  · by_cases h2 : symUnmarkedHighVoteShort p = true
+    · have h2' := h2
+      simp only [symUnmarkedHighVoteShort, Bool.and_eq_true, decide_eq_true_eq] at h2'
+      rcases h2' with ⟨⟨ht, hl⟩, hm⟩
+      have hd : p = 252 :: p.drop 1 := by
+        have hp := List.take_append_drop 1 p
+        rw [ht] at hp
+        exact hp.symm
+      have hstep : symUnmarkedHighVoteSwap p = 252 :: 125 :: p.drop 1 := by
+        rw [symUnmarkedHighVoteSwap, if_neg h1, if_pos h2]
+      rw [hstep]
+      have hdl : (p.drop 1).length = 64 := by simp [hl]
+      have hlong : symUnmarkedHighVoteLong (252 :: 125 :: p.drop 1) = true := by
+        simp only [symUnmarkedHighVoteLong, List.take_succ_cons, List.take_zero,
+          List.length_cons, hdl, List.drop_succ_cons, List.drop_zero, decide_true,
+          Bool.true_and]
+        exact hm
+      rw [symUnmarkedHighVoteSwap.eq_def, if_pos hlong]
+      exact hd.symm
+    · have hw : symUnmarkedHighVoteSwap p = p := by
+        rw [symUnmarkedHighVoteSwap.eq_def, if_neg h1, if_neg h2]
+      rw [hw, hw]
+
 /-- Reserve the short symbol and preserve the original singleton payload as
 the long symbol. The two-byte pre-nomination remains unchanged. -/
 def symSymbolSwap (p : ByteString) : ByteString :=
@@ -659,18 +909,22 @@ theorem symSymbolSwap_twice (p : ByteString) : symSymbolSwap (symSymbolSwap p) =
     rw [hw, hw]
 
 def symWire (p : ByteString) : ByteString :=
-  slimHintSwap (symSymbolSwap (symBackupSwap (symMarkedSwap p)))
+  slimHintSwap (symSymbolSwap (symUnmarkedHighVoteSwap (symBackupSwap
+    (symUnmarkedPartialSwap (symUnmarkedHintSwap (symMarkedSwap p))))))
 
 def symUnwire (p : ByteString) : ByteString :=
-  symMarkedSwap (symBackupSwap (symSymbolSwap (slimHintSwap p)))
+  symMarkedSwap (symUnmarkedHintSwap (symUnmarkedPartialSwap (symBackupSwap
+    (symUnmarkedHighVoteSwap (symSymbolSwap (slimHintSwap p))))))
 
 theorem symUnwire_symWire (p : ByteString) : symUnwire (symWire p) = p := by
   simp only [symWire, symUnwire, slimHintSwap_twice, symSymbolSwap_twice,
-    symBackupSwap_twice, symMarkedSwap_twice]
+    symUnmarkedHighVoteSwap_twice, symBackupSwap_twice,
+    symUnmarkedPartialSwap_twice, symUnmarkedHintSwap_twice, symMarkedSwap_twice]
 
 theorem symWire_symUnwire (p : ByteString) : symWire (symUnwire p) = p := by
   simp only [symWire, symUnwire, slimHintSwap_twice, symSymbolSwap_twice,
-    symBackupSwap_twice, symMarkedSwap_twice]
+    symUnmarkedHighVoteSwap_twice, symBackupSwap_twice,
+    symUnmarkedPartialSwap_twice, symUnmarkedHintSwap_twice, symMarkedSwap_twice]
 
 def slimFrame (q : ByteString) : ByteString := protoFrame (slimVoteSwap (symWire q))
 
