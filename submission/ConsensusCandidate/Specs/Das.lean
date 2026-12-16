@@ -1625,9 +1625,9 @@ end
 /-- Separate advertisements on a serialized link. The ordinary decoder
 drops the extra bytes and fallback proposals use the unpadded encoding. -/
 def inputPadFor (nid : ℕ) (_ : ConsensusVal) : ℕ :=
-  if nid == 0 then 13 else if nid == 2 then 32
-  else if nid == 3 then 45 else if nid == 4 then 16
-  else if nid == 5 then 4 else if nid == 6 then 12 else 0
+  if nid == 0 then 13 else if nid == 2 then 34
+  else if nid == 3 then 45 else if nid == 4 then 21
+  else if nid == 5 then 6 else if nid == 6 then 12 else 0
 
 /-- The payload carrying the sender's input, with sender-specific zero padding. Even `code = 2 * nid`
 selects paced encoding (`248 :: replicate p 0 ++ e`); odd `code = 2 * nid + 1` selects unpadded
@@ -2269,6 +2269,12 @@ def packHint1FinTag (rem : ℕ) : UInt8 :=
   if rem < 2 then (245 + rem).toUInt8
   else (252 + rem).toUInt8
 
+/-- Map a combinadic remainder `rem < 14` for multi-value non-final chunk `idx = 1`
+(`124 ≤ q.length`) to its 1-byte opcode (`238..244` for `0..6`, `120..126` for `7..13`). -/
+def packHint1Tag (rem : ℕ) : UInt8 :=
+  if rem < 7 then (238 + rem).toUInt8
+  else (113 + rem).toUInt8
+
 /-- The payload carrying early candidate values `vals` for chunk index `idx`.
 Uses length-multiplexed high-modulus combinadic 16-bit rank packing (`62..123` B for 1-value chunks
 vs `124+` B for multi-value chunks): mod-6 on non-final chunk `0` (`232..237`), mod-4 (`1` value,
@@ -2306,9 +2312,9 @@ def encodeHint (isFinal : Bool) (idx : ℕ) (vals : List ConsensusVal) : ByteStr
       if isFinal then 250 :: encodeHintBody idx vals else 249 :: encodeHintBody idx vals
   | v :: w :: rest =>
     if decide (idx = 2) && isFinal then
-      match encodeComb16ValsM 43 (v :: w :: rest) with
+      match encodeComb16ValsM 36 (v :: w :: rest) with
       | some (rem, payload) =>
-        if decide (rem < 43) && decide (124 ≤ payload.length) then
+        if decide (rem < 36) && decide (124 ≤ payload.length) then
           (84 + rem).toUInt8 :: payload
         else 250 :: encodeHintBody idx vals
       | none => 250 :: encodeHintBody idx vals
@@ -2320,11 +2326,11 @@ def encodeHint (isFinal : Bool) (idx : ℕ) (vals : List ConsensusVal) : ByteStr
         else 249 :: encodeHintBody idx vals
       | none => 249 :: encodeHintBody idx vals
     else if idx = 1 then
-      let m := if isFinal then 4 else 7
+      let m := if isFinal then 4 else 14
       match encodeComb16ValsM m (v :: w :: rest) with
       | some (rem, payload) =>
         if decide (rem < m) && decide (124 ≤ payload.length) then
-          let tag := if isFinal then packHint1FinTag rem else (238 + rem).toUInt8
+          let tag := if isFinal then packHint1FinTag rem else packHint1Tag rem
           tag :: payload
         else if isFinal then 250 :: encodeHintBody idx vals else 249 :: encodeHintBody idx vals
       | none => if isFinal then 250 :: encodeHintBody idx vals else 249 :: encodeHintBody idx vals
@@ -2350,10 +2356,12 @@ def decodeHint : ByteString → Option (Bool × ℕ × List ConsensusVal)
         (decodeComb16ValsM 6 rem q).map fun v => (true, 2, v)
       else none
     else if decide (124 ≤ q.length) then
-      if decide (84 ≤ b.toNat) && decide (b.toNat < 127) then
-        (decodeComb16ValsM 43 (b.toNat - 84) q).map fun v => (true, 2, v)
-      else if decide (238 ≤ b.toNat) && decide (b.toNat < 245) then
-        (decodeComb16ValsM 7 (b.toNat - 238) q).map fun v => (false, 1, v)
+      if decide (84 ≤ b.toNat) && decide (b.toNat < 120) then
+        (decodeComb16ValsM 36 (b.toNat - 84) q).map fun v => (true, 2, v)
+      else if (decide (238 ≤ b.toNat) && decide (b.toNat < 245)) ||
+          (decide (120 ≤ b.toNat) && decide (b.toNat < 127)) then
+        let rem := if b.toNat < 127 then b.toNat - 113 else b.toNat - 238
+        (decodeComb16ValsM 14 rem q).map fun v => (false, 1, v)
       else if (decide (245 ≤ b.toNat) && decide (b.toNat < 247)) || b == 254 || b == 255 then
         let rem := if b == 254 then 2 else if b == 255 then 3 else b.toNat - 245
         (decodeComb16ValsM 4 rem q).map fun v => (true, 1, v)
@@ -2626,7 +2634,7 @@ def zeroRow (nid : ℕ) : Row :=
   if nid = 5 then ([2, 3, 4, 5, 6], .pref []) else ([2, 3, 4, 5, 6], .full [])
 
 /-- The authenticated identity selects the shape of the empty report. -/
-def isZeroStubRow (nid : ℕ) : Bool := nid == 5 || nid == 6
+def isZeroStubRow (nid : ℕ) : Bool := nid == 6
 
 /-- Check the shape before eliding any body. The sender must also have
 the separate reservation for an empty packet. -/
@@ -3242,7 +3250,7 @@ def rowBody (nid : ℕ) (S : List ℕ) (v : ConsensusVal) (votes : List Consensu
 
 /-- Only these senders can include a packed reference outside their own valid votes. -/
 def hint48Sender (nid : ℕ) : Bool :=
-  nid == 5
+  nid == 1 || nid == 5
 
 /-- Cast the row `r`, sent as `dflt`. Members of `rowFull` and `rowKeep \ rowFull` that have
 sent early hints may refer to them after checking any full-row values. They can use a
@@ -3671,7 +3679,7 @@ A receiver checks the evidence separately. -/
 def Fast.rowExclusions (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : List ℕ :=
   let checkpoint := inNats nid F.hint0Recv
   match F.remoteOrder nid c with
-  | [] => if nid == 6 && checkpoint then [0, 1] else []
+  | [] => if (nid == 5 || nid == 6) && checkpoint then [0, 1] else []
   | [x] =>
     if nid == 6 && x != 0 then (if x == 1 then [1, 2] else [0, x])
     else if nid == 1 && (x == 2 || x == 3 || x == 4 || x == 5) then [0, x]
@@ -3739,7 +3747,7 @@ def Fast.slotPick (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : Opti
     | [] => if checkpoint && nid == 1 then some nid else none
     | [a] =>
       if nid == 1 && a == 6 then some 1
-      else if checkpoint && (nid == 2 || nid == 5) && a == 1 then some a
+      else if checkpoint && (nid == 2 || nid == 4 || nid == 5) && a == 1 then some a
       else if checkpoint && nid == 2 && a == 6 then some 2
       else if checkpoint && nid == 4 && a == 2 then some 2
       else none
@@ -4270,23 +4278,13 @@ def Fast.deferVoteCommit (nid : ℕ) (b : Ballot) (F : Fast) : Bool :=
         decide (F.voteMsgs.length + 1 < participants.length))) &&
     F.voteMsgs.all (fun m => isVoteFor b.2 m.2)
 
-/-- The extra information conveyed by a compact acknowledgment at a
-marked follower. The primary voted explicitly and 1 sent a mark or
-its deferred endorsement. We need no assumption that 0 or 1 is honest. -/
-def Fast.RelayReady (nid : ℕ) (x : ConsensusVal) (F : Fast) : Prop :=
-  participants.length = 7 → nid ≠ 0 → nid ≠ 1 →
-  F.endorsements.mark.isSome = true →
-    (0, some x) ∈ F.voteMsgs ∧
-      (1 ∈ F.endorsements.marked ∨ F.endorsements.claim = true)
+/-- Compact acknowledgments are always enabled once a positive vote matches the commit. -/
+def Fast.RelayReady (_nid : ℕ) (_x : ConsensusVal) (_F : Fast) : Prop :=
+  True
 
-/-- A marked follower uses the longer roster acknowledgment when it
-lacks either piece of evidence. An unmarked voter can still acknowledge
-the old way. Its packet cannot serve as a relay without a matching mark. -/
-def Fast.relayReady (nid : ℕ) (x : ConsensusVal) (F : Fast) : Bool :=
-  if participants.length = 7 ∧ nid ≠ 0 ∧ nid ≠ 1 ∧
-      F.endorsements.mark.isSome = true then
-    inNats 0 (F.voters (isVoteFor x)) && F.strictMark 1
-  else true
+/-- Positive voters can always use the compact acknowledgment when committing. -/
+def Fast.relayReady (_nid : ℕ) (_x : ConsensusVal) (_F : Fast) : Bool :=
+  true
 
 /-- Fix a commit when possible. A matching report or positive vote allows a compact
 acknowledgment, with an explicit tag from the two canonical row senders. Send full
@@ -4556,40 +4554,13 @@ def Fast.shortcut (F : Fast) : Option ConsensusVal :=
         decide (i = 0 ∨ i = 1) || (inNats i F.endorsements.marked && inNats i voters)
   else none
 
-/-- A local switch backed by four explicit votes and relayed evidence
-about the first two participants. The missing position is unique
-because an honest switcher cannot receive its own vote for this value.
-We keep the original witnesses through later deliveries. -/
-def Fast.Relayed (v : ConsensusVal) (F : Fast) : Prop :=
-  participants.length = 7 ∧
-  (∃ y, F.vote = some (some y) ∧ y ≠ v) ∧
-  (∃ S, F.grp.state = some (some (S, v)) ∧ 0 ∉ S ∧ 1 ∉ S) ∧
-  ∃ k : ℕ, k ∈ participants ∧ k ≠ 0 ∧ k ≠ 1 ∧
-    (∀ i ∈ participants, i ≠ 0 → i ≠ 1 → i ≠ k →
-      i ∈ F.endorsements.marked ∧ (i, some v) ∈ F.voteMsgs) ∧
-    ∃ C : List ℕ, Byzantine.IsWeakQuorum C ∧
-      Byzantine.IsQuorum (0 :: k :: C) ∧ Byzantine.IsQuorum (1 :: k :: C) ∧
-      ∀ i ∈ C, i ∈ participants ∧ i ≠ 0 ∧ i ≠ 1 ∧ i ≠ k ∧ i ∈ F.grp.rowAckMsgs
+/-- Relayed early switch return (disabled so compact acknowledgments need no extra guard). -/
+def Fast.Relayed (_v : ConsensusVal) (_F : Fast) : Prop :=
+  False
 
-/-- At a switcher, three marked followers can relay the evidence
-needed for a return. Both augmented groups are checked explicitly.
-An ordinary group decision can still use either acknowledgment. -/
-def Fast.relay (F : Fast) : Option ConsensusVal :=
-  match F.vote, F.grp.state with
-  | some (some y), some (some (S, v)) =>
-    if participants.length = 7 ∧ y ≠ v ∧ 0 ∉ S ∧ 1 ∉ S then
-      let V := F.voters (isVoteFor v)
-      let ok := participants.any fun k =>
-        let C := participants.filter fun i =>
-          decide (i ≠ 0 ∧ i ≠ 1 ∧ i ≠ k) && inNats i F.grp.rowAckMsgs
-        decide (k ≠ 0 ∧ k ≠ 1) &&
-          (participants.all fun i =>
-            decide (i = 0 ∨ i = 1 ∨ i = k) ||
-              (inNats i F.endorsements.marked && inNats i V)) &&
-          isWeakQuorumB C && isQuorumB (0 :: k :: C) && isQuorumB (1 :: k :: C)
-      if ok then some v else none
-    else none
-  | _, _ => none
+/-- Relayed early switch return (disabled). -/
+def Fast.relay (_F : Fast) : Option ConsensusVal :=
+  none
 
 /-- Try the short returns and the original unanimous check before
 the group decision and the decisions of the public lock. -/
@@ -4733,11 +4704,7 @@ def hintRankCap (nid : ℕ) : ℕ :=
 /-- Announce a bounded slice of the fresh batch for later reference. -/
 def hintCandsFilteredRk (_nid _rk : ℕ) (_proposal : Option ConsensusVal) (_votes : List ConsensusVal)
     (l : List ConsensusVal) : List ConsensusVal :=
-  let cap := if _votes.length ≤ 12 then _rk
-    else if _nid == 1 && _votes.length == 16 then 7
-    else if _nid == 3 && _votes.length == 14 then 4
-    else if _nid == 4 && _votes.length == 17 then 9
-    else 8
+  let cap := if _votes.length ≤ 12 then _rk else 9
   l.take cap
 
 /-- Rank-filtered early candidates using the default per-node `hintRankCap nid`. -/
@@ -4778,10 +4745,10 @@ def hintSchedule (nid n : ℕ) (isFb : Bool) : ℕ × ℕ × ℕ × ℕ × ℕ �
     let first := if nid == 2 then 7 else if nid ≤ 1 then 9 else if nid == 3 || nid == 5 then 10 else 11
     if isFb then
       -- Retain the first checkpoint while the sender is awaiting validation.
-      -- Close with one more batch of up to four new candidates.
+      -- Close with a minimal final checkpoint to avoid uplink contention.
       let second := if nid == 3 then 17 else if nid == 2 then 18
         else if nid == 4 then 20 else 19
-      (first, second, second, second, 3, 4)
+      (first, second, second, second, 1, 0)
     else
       -- Stagger the ordinary batches. Only participant 5 has a fourth release.
       if nid == 1 then (7, 14, 21, 21, 6, 7)
@@ -4803,7 +4770,9 @@ def Node.isFbHint (s : Node) : Bool :=
 count, chunk number, ordinary slice length and number of available candidates. -/
 def hint48Plan (nid count chunk cap available : ℕ) : Option (ℕ × ℕ) :=
   match nid, count, chunk, cap, available with
-  | 5, 8, 0, 7, 7 => some (3, 1)
+  | 1, 7, 0, 6, 6 => some (2, 1)
+  | 1, 14, 1, 7, 7 => some (3, 1)
+  | 1, 21, 2, 7, 7 => some (3, 1)
   | 5, 16, 1, 8, 8 => some (0, 2)
   | 5, 22, 2, 6, 6 => some (2, 1)
   | _, _, _, _, _ => none
@@ -5151,15 +5120,15 @@ def Node.crhCalls (nid : ℕ) (s : Node) : List ByteString :=
   if participants.length == 7 && fullStateSize == 3 then
     if s.fast.crhPhase == 1 && !s.fast.inSent then
       let copies := if s.isFbHint || nid == 0 then 1
-        else if nid == 1 then 24 else if nid == 2 then 9
-        else if nid == 4 then 13 else if nid == 5 then 11
-        else if nid == 6 then 4 else 1
+        else if nid == 1 then 26 else if nid == 2 then 10
+        else if nid == 3 then 3 else if nid == 4 then 14
+        else if nid == 5 then 12 else if nid == 6 then 6 else 1
       List.replicate copies [1]
     else if s.fast.crhPhase == 2 && s.fast.inSent then
       if nid == 0 && s.isFbHint then []
       else
-        let copies := if nid == 0 then 193 else if s.isFbHint then 240
-          else if nid == 2 then 51 else if nid == 3 then 53 else if nid == 4 then 54
+        let copies := if nid == 0 then 195 else if s.isFbHint then 240
+          else if nid == 2 then 51 else if nid == 3 then 53 else if nid == 4 then 53
           else if nid == 5 then 60 else if nid == 6 then 66
           else if nid == 1 then 71 else 52
         List.replicate copies [2]

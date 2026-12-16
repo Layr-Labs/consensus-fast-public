@@ -1551,18 +1551,16 @@ theorem encodeHint_cases (isFinal : Bool) (idx : ℕ) (vals : List ConsensusVal)
       dsimp only
       by_cases h2 : (decide (idx = 2) && isFinal) = true
       · rw [ite_cond_eq_true _ _ (eq_true h2)]
-        cases hc : encodeComb16ValsM 43 (v :: w :: rest2) with
+        cases hc : encodeComb16ValsM 36 (v :: w :: rest2) with
         | none => exact hfb 250 (.inr rfl)
         | some rp =>
           rcases rp with ⟨rem, payload⟩
           dsimp only
-          by_cases hg : (decide (rem < 43) && decide (124 ≤ payload.length)) = true
+          by_cases hg : (decide (rem < 36) && decide (124 ≤ payload.length)) = true
           · rw [ite_cond_eq_true _ _ (eq_true hg)]
             simp only [Bool.and_eq_true, decide_eq_true_eq] at hg
-            by_cases h42 : rem = 42
-            · subst h42; exact .inr (.inl ⟨payload, by omega, rfl⟩)
-            · have hto := toUInt8_toNat_lt (show 84 + rem < 256 by omega)
-              exact .inr (.inr ⟨_, payload, by omega, by omega, hg.2, rfl⟩)
+            have hto := toUInt8_toNat_lt (show 84 + rem < 256 by omega)
+            exact .inr (.inr ⟨_, payload, by omega, by omega, hg.2, rfl⟩)
           · rw [ite_cond_eq_false _ _ (eq_false hg)]
             exact hfb 250 (.inr rfl)
       · rw [ite_cond_eq_false _ _ (eq_false h2)]
@@ -1586,12 +1584,12 @@ theorem encodeHint_cases (isFinal : Bool) (idx : ℕ) (vals : List ConsensusVal)
         · rw [ite_cond_eq_false _ _ (eq_false h0)]
           by_cases h1 : idx = 1
           · rw [if_pos h1]
-            cases hc : encodeComb16ValsM (if isFinal then 4 else 7) (v :: w :: rest2) with
+            cases hc : encodeComb16ValsM (if isFinal then 4 else 14) (v :: w :: rest2) with
             | none => cases isFinal <;> [exact hfb 249 (.inl rfl); exact hfb 250 (.inr rfl)]
             | some rp =>
               rcases rp with ⟨rem, payload⟩
               dsimp only
-              by_cases hg : (decide (rem < (if isFinal then 4 else 7)) && decide (124 ≤ payload.length)) = true
+              by_cases hg : (decide (rem < (if isFinal then 4 else 14)) && decide (124 ≤ payload.length)) = true
               · rw [ite_cond_eq_true _ _ (eq_true hg)]
                 simp only [Bool.and_eq_true, decide_eq_true_eq] at hg
                 cases isFinal with
@@ -1600,11 +1598,17 @@ theorem encodeHint_cases (isFinal : Bool) (idx : ℕ) (vals : List ConsensusVal)
                   exact packHint1FinTag_shape4 hg.2 hg.1
                 | false =>
                   simp only [Bool.false_eq_true, ite_false] at hg ⊢
-                  cases payload with
-                  | nil => simp at hg
-                  | cons a as =>
-                    have hto := toUInt8_toNat_lt (show 238 + rem < 256 by omega)
-                    exact .inl ⟨_, a, as, .inl ⟨by omega, by omega⟩, rfl⟩
+                  unfold packHint1Tag
+                  split_ifs with hlt7
+                  · cases payload with
+                    | nil => simp at hg
+                    | cons a as =>
+                      have hto := toUInt8_toNat_lt (show 238 + rem < 256 by omega)
+                      exact .inl ⟨_, a, as, .inl ⟨by omega, by omega⟩, rfl⟩
+                  · by_cases h13 : rem = 13
+                    · subst h13; exact .inr (.inl ⟨payload, by omega, rfl⟩)
+                    · have hto := toUInt8_toNat_lt (show 113 + rem < 256 by omega)
+                      exact .inr (.inr ⟨_, payload, by omega, by omega, hg.2, rfl⟩)
               · rw [ite_cond_eq_false _ _ (eq_false hg)]
                 cases isFinal <;> [exact hfb 249 (.inl rfl); exact hfb 250 (.inr rfl)]
           · rw [if_neg h1]
@@ -1667,20 +1671,23 @@ theorem decodeHint_some {p : ByteString} {h : Bool × ℕ × List ConsensusVal}
         by_cases hlen2 : decide (124 ≤ q.length) = true
         · simp only [hlen2, ite_true] at hd
           simp only [decide_eq_true_eq] at hlen2
-          by_cases h4 : (decide (84 ≤ b.toNat) && decide (b.toNat < 127)) = true
+          by_cases h4 : (decide (84 ≤ b.toNat) && decide (b.toNat < 120)) = true
           · simp only [Bool.and_eq_true, decide_eq_true_eq] at h4
-            by_cases hb126 : b = 126
-            · subst hb126; exact .inr (.inl ⟨q, by omega, rfl⟩)
-            · have hlt126 : b.toNat < 126 := by
-                have hne : b.toNat ≠ 126 := fun he => hb126 (UInt8.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq he))
-                omega
-              exact .inr (.inr ⟨b, q, h4.1, hlt126, hlen2, rfl⟩)
+            exact .inr (.inr ⟨b, q, h4.1, by omega, hlen2, rfl⟩)
           · rw [ite_cond_eq_false _ _ (eq_false h4)] at hd
-            by_cases h5 : (decide (238 ≤ b.toNat) && decide (b.toNat < 245)) = true
-            · simp only [Bool.and_eq_true, decide_eq_true_eq] at h5
-              cases q with
-              | nil => simp at hlen2
-              | cons a as => exact .inl ⟨b, a, as, .inl ⟨by omega, by omega⟩, rfl⟩
+            by_cases h5 : ((decide (238 ≤ b.toNat) && decide (b.toNat < 245)) ||
+                (decide (120 ≤ b.toNat) && decide (b.toNat < 127))) = true
+            · simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq] at h5
+              rcases h5 with hb | hb
+              · cases q with
+                | nil => simp at hlen2
+                | cons a as => exact .inl ⟨b, a, as, .inl ⟨by omega, by omega⟩, rfl⟩
+              · by_cases hb126 : b = 126
+                · subst hb126; exact .inr (.inl ⟨q, by omega, rfl⟩)
+                · have hlt126 : b.toNat < 126 := by
+                    have hne : b.toNat ≠ 126 := fun he => hb126 (UInt8.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq he))
+                    omega
+                  exact .inr (.inr ⟨b, q, by omega, hlt126, hlen2, rfl⟩)
             · rw [ite_cond_eq_false _ _ (eq_false h5)] at hd
               by_cases h6 : ((decide (245 ≤ b.toNat) && decide (b.toNat < 247)) || b == 254 || b == 255) = true
               · simp only [Bool.or_eq_true, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at h6
@@ -1729,11 +1736,13 @@ theorem decodeHint_of_lt {b : UInt8} {r : ByteString}
     · have h126 : (b == 126) = false :=
         beq_eq_false_iff_ne.2 (fun heq => by rw [heq] at h84; simp at h84)
       have hn84 : ¬ 84 ≤ b.toNat := by omega
-      simp [h3, h4, h4b, h5, h5b, h254, h255, h126, hn84]
+      have hn120 : ¬ 120 ≤ b.toNat := by omega
+      simp [h3, h4, h4b, h5, h5b, h254, h255, h126, hn84, hn120]
     · have h126 : (b == 126) = false :=
         beq_eq_false_iff_ne.2 (fun heq => by rw [heq] at h127; simp at h127)
+      have hn120 : ¬ b.toNat < 120 := by omega
       have hn127 : ¬ b.toNat < 127 := by omega
-      simp [h3, h4, h4b, h5, h5b, h254, h255, h126, hn127]
+      simp [h3, h4, h4b, h5, h5b, h254, h255, h126, hn120, hn127]
     · have h126 : (b == 126) = false :=
         beq_eq_false_iff_ne.2 (fun heq => by rw [heq] at h126lt; simp at h126lt)
       have hn124 : ¬ 124 ≤ r.length := by omega
