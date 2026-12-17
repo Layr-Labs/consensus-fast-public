@@ -4363,9 +4363,13 @@ private theorem decodeHint_packHint1FinTag4 {rem : ℕ} {payload : ByteString}
       beq_eq_false_iff_ne.2 (toUInt8_ne_const (by omega) (by simp; omega))
     have hne255 : ((245 + rem).toUInt8 == 255) = false :=
       beq_eq_false_iff_ne.2 (toUInt8_ne_const (by omega) (by simp; omega))
-    have hlt238 : ¬ (245 + rem).toUInt8.toNat < 238 := by omega
+    have hlt97 : ¬ (245 + rem).toUInt8.toNat < 97 := by omega
+    have hlt108 : ¬ (245 + rem).toUInt8.toNat < 108 := by omega
+    have hlt111 : ¬ (245 + rem).toUInt8.toNat < 111 := by omega
     have hlt120 : ¬ (245 + rem).toUInt8.toNat < 120 := by omega
     have hlt127 : ¬ (245 + rem).toUInt8.toNat < 127 := by omega
+    have hlt232 : ¬ (245 + rem).toUInt8.toNat < 232 := by omega
+    have hlt238 : ¬ (245 + rem).toUInt8.toNat < 238 := by omega
     have hlt245 : ¬ (245 + rem).toUInt8.toNat < 245 := by omega
     have hc1 : 245 ≤ (245 + rem).toUInt8.toNat := by omega
     have hc2 : (245 + rem).toUInt8.toNat < 247 := by omega
@@ -4376,9 +4380,10 @@ private theorem decodeHint_packHint1FinTag4 {rem : ℕ} {payload : ByteString}
     · next he => exact absurd (List.cons.inj he).1 hne250
     · next b' q' _ _ he =>
       obtain ⟨rfl, rfl⟩ := List.cons.inj he
-      simp only [hlt238, hlt120, hlt127, hlt245, hnlt124, h124, hc1, hc2, decide_true, decide_false,
-        Bool.and_false, Bool.and_self, Bool.or_false, Bool.true_or, Bool.false_eq_true, ite_true, ite_false,
-        hne254, hne255, hsub, hdec, Option.map_some]
+      simp only [hlt97, hlt108, hlt111, hlt120, hlt127, hlt232, hlt238, hlt245, hnlt124, h124,
+        hc1, hc2, decide_true, decide_false, Bool.and_false, Bool.and_self, Bool.or_false,
+        Bool.true_or, Bool.false_eq_true, ite_true, ite_false, hne254, hne255, hsub, hdec,
+        Option.map_some]
     · next he => cases he
   · have h23 : rem = 2 ∨ rem = 3 := by omega
     rcases h23 with rfl | rfl
@@ -4386,6 +4391,57 @@ private theorem decodeHint_packHint1FinTag4 {rem : ℕ} {payload : ByteString}
       simpa [decodeHint, h124, hnlt124] using hdec
     · change decodeHint (255 :: payload) = some (true, 1, vals)
       simpa [decodeHint, h124, hnlt124] using hdec
+
+omit [ConsensusParticipant] [ConsensusCommittee] in
+variable [ConsensusValSerial] in
+private theorem decodeHint_packHint0Tag15 {rem : ℕ} {payload : ByteString}
+    {vals : List ConsensusVal}
+    (h124 : 124 ≤ payload.length) (hrem : rem < 15)
+    (hdec : decodeComb16ValsM 15 rem payload = some vals) :
+    decodeHint (packHint0Tag rem :: payload) = some (false, 0, vals) := by
+  have hnlt124 : ¬ payload.length < 124 := by omega
+  unfold packHint0Tag
+  split_ifs with h1
+  · have hto := toUInt8_toNat_of_lt (show 232 + rem < 256 by omega)
+    have hne249 : (232 + rem).toUInt8 ≠ 249 := toUInt8_ne_const (by omega) (by simp; omega)
+    have hne250 : (232 + rem).toUInt8 ≠ 250 := toUInt8_ne_const (by omega) (by simp; omega)
+    have hlt97 : ¬ (232 + rem).toUInt8.toNat < 97 := by omega
+    have hlt108 : ¬ (232 + rem).toUInt8.toNat < 108 := by omega
+    have hlt111 : ¬ (232 + rem).toUInt8.toNat < 111 := by omega
+    have hlt120 : ¬ (232 + rem).toUInt8.toNat < 120 := by omega
+    have hc1 : 232 ≤ (232 + rem).toUInt8.toNat := by omega
+    have hc2 : (232 + rem).toUInt8.toNat < 238 := by omega
+    have hsub : (232 + rem).toUInt8.toNat - 232 = rem := by omega
+    unfold decodeHint
+    split
+    · next he => exact absurd (List.cons.inj he).1 hne249
+    · next he => exact absurd (List.cons.inj he).1 hne250
+    · next b' q' _ _ he =>
+      obtain ⟨rfl, rfl⟩ := List.cons.inj he
+      simp only [hlt97, hlt108, hlt111, hlt120, hnlt124, h124, hc1, hc2, decide_true,
+        decide_false, Bool.and_false, Bool.and_self, Bool.true_or, Bool.false_eq_true,
+        ite_true, ite_false, hsub, hdec, Option.map_some]
+    · next he => cases he
+  · have hto := toUInt8_toNat_of_lt (show 105 + rem < 256 by omega)
+    have hne249 : (105 + rem).toUInt8 ≠ 249 := toUInt8_ne_const (by omega) (by simp; omega)
+    have hne250 : (105 + rem).toUInt8 ≠ 250 := toUInt8_ne_const (by omega) (by simp; omega)
+    have hn232 : ¬ 232 ≤ (105 + rem).toUInt8.toNat := by omega
+    have hlt97 : ¬ (105 + rem).toUInt8.toNat < 97 := by omega
+    have hlt108 : ¬ (105 + rem).toUInt8.toNat < 108 := by omega
+    have hlt111 : ¬ (105 + rem).toUInt8.toNat < 111 := by omega
+    have hc111 : 111 ≤ (105 + rem).toUInt8.toNat := by omega
+    have hc120 : (105 + rem).toUInt8.toNat < 120 := by omega
+    have hsub : (105 + rem).toUInt8.toNat - 105 = rem := by omega
+    unfold decodeHint
+    split
+    · next he => exact absurd (List.cons.inj he).1 hne249
+    · next he => exact absurd (List.cons.inj he).1 hne250
+    · next b' q' _ _ he =>
+      obtain ⟨rfl, rfl⟩ := List.cons.inj he
+      simp only [hn232, hlt97, hlt108, hlt111, hnlt124, h124, hc111, hc120, decide_true,
+        decide_false, Bool.and_false, Bool.false_and, Bool.and_self, Bool.false_or,
+        Bool.false_eq_true, ite_true, ite_false, hsub, hdec, Option.map_some]
+    · next he => cases he
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in
@@ -4400,9 +4456,12 @@ private theorem decodeHint_packHint1Tag14 {rem : ℕ} {payload : ByteString}
   · have hto := toUInt8_toNat_of_lt (show 238 + rem < 256 by omega)
     have hne249 : (238 + rem).toUInt8 ≠ 249 := toUInt8_ne_const (by omega) (by simp; omega)
     have hne250 : (238 + rem).toUInt8 ≠ 250 := toUInt8_ne_const (by omega) (by simp; omega)
-    have hlt238 : ¬ (238 + rem).toUInt8.toNat < 238 := by omega
+    have hlt97 : ¬ (238 + rem).toUInt8.toNat < 97 := by omega
+    have hlt108 : ¬ (238 + rem).toUInt8.toNat < 108 := by omega
+    have hlt111 : ¬ (238 + rem).toUInt8.toNat < 111 := by omega
     have hlt120 : ¬ (238 + rem).toUInt8.toNat < 120 := by omega
     have hlt127 : ¬ (238 + rem).toUInt8.toNat < 127 := by omega
+    have hlt238 : ¬ (238 + rem).toUInt8.toNat < 238 := by omega
     have hc1 : 238 ≤ (238 + rem).toUInt8.toNat := by omega
     have hc2 : (238 + rem).toUInt8.toNat < 245 := by omega
     have hsub : (238 + rem).toUInt8.toNat - 238 = rem := by omega
@@ -4412,15 +4471,18 @@ private theorem decodeHint_packHint1Tag14 {rem : ℕ} {payload : ByteString}
     · next he => exact absurd (List.cons.inj he).1 hne250
     · next b' q' _ _ he =>
       obtain ⟨rfl, rfl⟩ := List.cons.inj he
-      simp only [hlt238, hlt120, hlt127, hnlt124, h124, hc1, hc2, decide_true, decide_false,
-        Bool.and_false, Bool.and_self, Bool.true_or, Bool.false_eq_true, ite_true, ite_false,
-        hsub, hdec, Option.map_some]
+      simp only [hlt97, hlt108, hlt111, hlt120, hlt127, hlt238, hnlt124, h124, hc1, hc2,
+        decide_true, decide_false, Bool.and_false, Bool.and_self, Bool.false_or, Bool.true_or,
+        Bool.false_eq_true, ite_true, ite_false, hsub, hdec, Option.map_some]
     · next he => cases he
   · have hto := toUInt8_toNat_of_lt (show 113 + rem < 256 by omega)
     have hne249 : (113 + rem).toUInt8 ≠ 249 := toUInt8_ne_const (by omega) (by simp; omega)
     have hne250 : (113 + rem).toUInt8 ≠ 250 := toUInt8_ne_const (by omega) (by simp; omega)
     have hn232 : ¬ 232 ≤ (113 + rem).toUInt8.toNat := by omega
     have hn238 : ¬ 238 ≤ (113 + rem).toUInt8.toNat := by omega
+    have hlt97 : ¬ (113 + rem).toUInt8.toNat < 97 := by omega
+    have hlt108 : ¬ (113 + rem).toUInt8.toNat < 108 := by omega
+    have hlt111 : ¬ (113 + rem).toUInt8.toNat < 111 := by omega
     have hlt120 : ¬ (113 + rem).toUInt8.toNat < 120 := by omega
     have hc120 : 120 ≤ (113 + rem).toUInt8.toNat := by omega
     have hc127 : (113 + rem).toUInt8.toNat < 127 := by omega
@@ -4431,9 +4493,9 @@ private theorem decodeHint_packHint1Tag14 {rem : ℕ} {payload : ByteString}
     · next he => exact absurd (List.cons.inj he).1 hne250
     · next b' q' _ _ he =>
       obtain ⟨rfl, rfl⟩ := List.cons.inj he
-      simp only [hn232, hn238, hlt120, hnlt124, h124, hc120, hc127, decide_true, decide_false,
-        Bool.and_false, Bool.false_and, Bool.and_self, Bool.false_or, Bool.false_eq_true,
-        ite_true, ite_false, hsub, hdec, Option.map_some]
+      simp only [hn232, hn238, hlt97, hlt108, hlt111, hlt120, hnlt124, h124, hc120, hc127,
+        decide_true, decide_false, Bool.and_false, Bool.false_and, Bool.and_self, Bool.false_or,
+        Bool.false_eq_true, ite_true, ite_false, hsub, hdec, Option.map_some]
     · next he => cases he
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
@@ -4447,9 +4509,9 @@ theorem _root_.Das.decodeHint_encodeHint (isFinal : Bool) (idx : ℕ) (vals : Li
       simp only [ite_true, ite_false, Bool.false_eq_true, decodeHint,
         decodeHintBody_encodeHintBody, Option.map_some]
   have hidx0 : ∀ (rem : ℕ) (payload : ByteString),
-      rem < 6 → payload.isEmpty = false → decodeComb16ValsM 6 rem payload = some vals →
+      rem < 6 → 62 ≤ payload.length → payload.length < 124 → decodeComb16ValsM 6 rem payload = some vals →
       decodeHint ((232 + rem).toUInt8 :: payload) = some (false, 0, vals) := by
-    intro rem payload hrem hne_nil hdec
+    intro rem payload hrem h62 h124 hdec
     have hto := toUInt8_toNat_of_lt (show 232 + rem < 256 by omega)
     have hne249 : (232 + rem).toUInt8 ≠ 249 := toUInt8_ne_const (by omega) (by simp; omega)
     have hne250 : (232 + rem).toUInt8 ≠ 250 := toUInt8_ne_const (by omega) (by simp; omega)
@@ -4462,7 +4524,7 @@ theorem _root_.Das.decodeHint_encodeHint (isFinal : Bool) (idx : ℕ) (vals : Li
     · next he => exact absurd (List.cons.inj he).1 hne250
     · next b' q' _ _ he =>
       obtain ⟨rfl, rfl⟩ := List.cons.inj he
-      simp only [hne_nil, Bool.not_false, hc1, hc2, decide_true, Bool.true_and, ite_true,
+      simp only [h62, h124, hc1, hc2, decide_true, Bool.and_self, ite_true,
         hsub, hdec, Option.map_some]
     · next he => cases he
   unfold encodeHint
@@ -4505,10 +4567,8 @@ theorem _root_.Das.decodeHint_encodeHint (isFinal : Bool) (idx : ℕ) (vals : Li
             simp only [List.length_singleton] at hlo hhi
             have h62 : 62 ≤ payload.length := by omega
             have h124 : payload.length < 124 := by omega
-            have hne_nil : payload.isEmpty = false :=
-              List.isEmpty_eq_false_iff.2 (fun he => by rw [he] at h62; simp at h62)
             simp only [hrem, h62, h124, decide_true, Bool.and_self, ite_true]
-            exact hidx0 rem payload hrem hne_nil hdec
+            exact hidx0 rem payload hrem h62 h124 hdec
         · rw [ite_cond_eq_false _ _ (eq_false h0)]
           by_cases h1 : idx = 1
           · subst h1
@@ -4581,7 +4641,7 @@ theorem _root_.Das.decodeHint_encodeHint (isFinal : Bool) (idx : ℕ) (vals : Li
       · rw [ite_cond_eq_true _ _ (eq_true h2)]
         simp only [Bool.and_eq_true, decide_eq_true_eq] at h2
         obtain ⟨rfl, rfl⟩ := h2
-        cases hc : encodeComb16ValsM 36 (v :: w :: rest2) with
+        cases hc : encodeComb16ValsM 13 (v :: w :: rest2) with
         | none => exact hfb 250 rfl
         | some rp =>
           rcases rp with ⟨rem, payload⟩
@@ -4594,9 +4654,8 @@ theorem _root_.Das.decodeHint_encodeHint (isFinal : Bool) (idx : ℕ) (vals : Li
           have hto := toUInt8_toNat_of_lt (show 84 + rem < 256 by omega)
           have hne249 : (84 + rem).toUInt8 ≠ 249 := toUInt8_ne_const (by omega) (by simp; omega)
           have hne250 : (84 + rem).toUInt8 ≠ 250 := toUInt8_ne_const (by omega) (by simp; omega)
-          have hn232 : ¬ 232 ≤ (84 + rem).toUInt8.toNat := by omega
           have hc84 : 84 ≤ (84 + rem).toUInt8.toNat := by omega
-          have hc120 : (84 + rem).toUInt8.toNat < 120 := by omega
+          have hc97 : (84 + rem).toUInt8.toNat < 97 := by omega
           have hsub : (84 + rem).toUInt8.toNat - 84 = rem := by omega
           unfold decodeHint
           split
@@ -4604,35 +4663,81 @@ theorem _root_.Das.decodeHint_encodeHint (isFinal : Bool) (idx : ℕ) (vals : Li
           · next he => exact absurd (List.cons.inj he).1 hne250
           · next b' q' _ _ he =>
             obtain ⟨rfl, rfl⟩ := List.cons.inj he
-            simp only [hn232, hnlt124, h124, hc84, hc120, decide_true, decide_false,
+            simp only [hnlt124, h124, hc84, hc97, decide_true, decide_false,
               Bool.and_false, Bool.false_and, Bool.and_self, Bool.false_eq_true,
               ite_true, ite_false, hsub, hdec, Option.map_some]
           · next he => cases he
       · rw [ite_cond_eq_false _ _ (eq_false h2)]
-        by_cases h0 : (decide (idx = 0) && !isFinal) = true
-        · rw [ite_cond_eq_true _ _ (eq_true h0)]
-          simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at h0
-          obtain ⟨rfl, rfl⟩ := h0
-          cases hc : encodeComb16ValsM 6 (v :: w :: rest2) with
-          | none => exact hfb 249 rfl
+        by_cases h3 : (decide (idx = 3) && isFinal) = true
+        · rw [ite_cond_eq_true _ _ (eq_true h3)]
+          simp only [Bool.and_eq_true, decide_eq_true_eq] at h3
+          obtain ⟨rfl, rfl⟩ := h3
+          cases hc : encodeComb16ValsM 11 (v :: w :: rest2) with
+          | none => exact hfb 250 rfl
           | some rp =>
             rcases rp with ⟨rem, payload⟩
             dsimp only
             obtain ⟨hrem, hlo, -, hdec⟩ := decodeComb16ValsM_encodeComb16ValsM hc
             simp only [List.length_cons] at hlo
             have h124 : 124 ≤ payload.length := by omega
-            have hne_nil : payload.isEmpty = false :=
-              List.isEmpty_eq_false_iff.2 (fun he => by rw [he] at h124; simp at h124)
+            have hnlt124 : ¬ payload.length < 124 := by omega
             simp only [hrem, h124, decide_true, Bool.and_self, ite_true]
-            exact hidx0 rem payload hrem hne_nil hdec
-        · rw [ite_cond_eq_false _ _ (eq_false h0)]
-          by_cases h1 : idx = 1
-          · subst h1
-            rw [if_pos rfl]
-            cases isFinal with
-            | false =>
-              simp only [Bool.false_eq_true, ite_false]
-              cases hc : encodeComb16ValsM 14 (v :: w :: rest2) with
+            have hto := toUInt8_toNat_of_lt (show 97 + rem < 256 by omega)
+            have hne249 : (97 + rem).toUInt8 ≠ 249 := toUInt8_ne_const (by omega) (by simp; omega)
+            have hne250 : (97 + rem).toUInt8 ≠ 250 := toUInt8_ne_const (by omega) (by simp; omega)
+            have hn97 : ¬ (97 + rem).toUInt8.toNat < 97 := by omega
+            have hc97 : 97 ≤ (97 + rem).toUInt8.toNat := by omega
+            have hc108 : (97 + rem).toUInt8.toNat < 108 := by omega
+            have hsub : (97 + rem).toUInt8.toNat - 97 = rem := by omega
+            unfold decodeHint
+            split
+            · next he => exact absurd (List.cons.inj he).1 hne249
+            · next he => exact absurd (List.cons.inj he).1 hne250
+            · next b' q' _ _ he =>
+              obtain ⟨rfl, rfl⟩ := List.cons.inj he
+              simp only [hnlt124, h124, hn97, hc97, hc108, decide_true, decide_false,
+                Bool.and_false, Bool.false_and, Bool.and_self, Bool.false_eq_true,
+                ite_true, ite_false, hsub, hdec, Option.map_some]
+            · next he => cases he
+        · rw [ite_cond_eq_false _ _ (eq_false h3)]
+          by_cases h2n : (decide (idx = 2) && !isFinal) = true
+          · rw [ite_cond_eq_true _ _ (eq_true h2n)]
+            simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at h2n
+            obtain ⟨rfl, rfl⟩ := h2n
+            cases hc : encodeComb16ValsM 3 (v :: w :: rest2) with
+            | none => exact hfb 249 rfl
+            | some rp =>
+              rcases rp with ⟨rem, payload⟩
+              dsimp only
+              obtain ⟨hrem, hlo, -, hdec⟩ := decodeComb16ValsM_encodeComb16ValsM hc
+              simp only [List.length_cons] at hlo
+              have h124 : 124 ≤ payload.length := by omega
+              have hnlt124 : ¬ payload.length < 124 := by omega
+              simp only [hrem, h124, decide_true, Bool.and_self, ite_true]
+              have hto := toUInt8_toNat_of_lt (show 108 + rem < 256 by omega)
+              have hne249 : (108 + rem).toUInt8 ≠ 249 := toUInt8_ne_const (by omega) (by simp; omega)
+              have hne250 : (108 + rem).toUInt8 ≠ 250 := toUInt8_ne_const (by omega) (by simp; omega)
+              have hn97 : ¬ (108 + rem).toUInt8.toNat < 97 := by omega
+              have hn108 : ¬ (108 + rem).toUInt8.toNat < 108 := by omega
+              have hc108 : 108 ≤ (108 + rem).toUInt8.toNat := by omega
+              have hc111 : (108 + rem).toUInt8.toNat < 111 := by omega
+              have hsub : (108 + rem).toUInt8.toNat - 108 = rem := by omega
+              unfold decodeHint
+              split
+              · next he => exact absurd (List.cons.inj he).1 hne249
+              · next he => exact absurd (List.cons.inj he).1 hne250
+              · next b' q' _ _ he =>
+                obtain ⟨rfl, rfl⟩ := List.cons.inj he
+                simp only [hnlt124, h124, hn97, hn108, hc108, hc111, decide_true, decide_false,
+                  Bool.and_false, Bool.false_and, Bool.and_self, Bool.false_eq_true,
+                  ite_true, ite_false, hsub, hdec, Option.map_some]
+              · next he => cases he
+          · rw [ite_cond_eq_false _ _ (eq_false h2n)]
+            by_cases h0 : (decide (idx = 0) && !isFinal) = true
+            · rw [ite_cond_eq_true _ _ (eq_true h0)]
+              simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at h0
+              obtain ⟨rfl, rfl⟩ := h0
+              cases hc : encodeComb16ValsM 15 (v :: w :: rest2) with
               | none => exact hfb 249 rfl
               | some rp =>
                 rcases rp with ⟨rem, payload⟩
@@ -4641,21 +4746,38 @@ theorem _root_.Das.decodeHint_encodeHint (isFinal : Bool) (idx : ℕ) (vals : Li
                 simp only [List.length_cons] at hlo
                 have h124 : 124 ≤ payload.length := by omega
                 simp only [hrem, h124, decide_true, Bool.and_self, ite_true]
-                exact decodeHint_packHint1Tag14 h124 hrem hdec
-            | true =>
-              simp only [ite_true]
-              cases hc : encodeComb16ValsM 4 (v :: w :: rest2) with
-              | none => exact hfb 250 rfl
-              | some rp =>
-                rcases rp with ⟨rem, payload⟩
-                dsimp only
-                obtain ⟨hrem, hlo, -, hdec⟩ := decodeComb16ValsM_encodeComb16ValsM hc
-                simp only [List.length_cons] at hlo
-                have h124 : 124 ≤ payload.length := by omega
-                simp only [hrem, h124, decide_true, Bool.and_self, ite_true]
-                exact decodeHint_packHint1FinTag4 h124 hrem hdec
-          · rw [if_neg h1]
-            cases isFinal <;> [exact hfb 249 rfl; exact hfb 250 rfl]
+                exact decodeHint_packHint0Tag15 h124 hrem hdec
+            · rw [ite_cond_eq_false _ _ (eq_false h0)]
+              by_cases h1 : idx = 1
+              · subst h1
+                rw [if_pos rfl]
+                cases isFinal with
+                | false =>
+                  simp only [Bool.false_eq_true, ite_false]
+                  cases hc : encodeComb16ValsM 14 (v :: w :: rest2) with
+                  | none => exact hfb 249 rfl
+                  | some rp =>
+                    rcases rp with ⟨rem, payload⟩
+                    dsimp only
+                    obtain ⟨hrem, hlo, -, hdec⟩ := decodeComb16ValsM_encodeComb16ValsM hc
+                    simp only [List.length_cons] at hlo
+                    have h124 : 124 ≤ payload.length := by omega
+                    simp only [hrem, h124, decide_true, Bool.and_self, ite_true]
+                    exact decodeHint_packHint1Tag14 h124 hrem hdec
+                | true =>
+                  simp only [ite_true]
+                  cases hc : encodeComb16ValsM 4 (v :: w :: rest2) with
+                  | none => exact hfb 250 rfl
+                  | some rp =>
+                    rcases rp with ⟨rem, payload⟩
+                    dsimp only
+                    obtain ⟨hrem, hlo, -, hdec⟩ := decodeComb16ValsM_encodeComb16ValsM hc
+                    simp only [List.length_cons] at hlo
+                    have h124 : 124 ≤ payload.length := by omega
+                    simp only [hrem, h124, decide_true, Bool.and_self, ite_true]
+                    exact decodeHint_packHint1FinTag4 h124 hrem hdec
+              · rw [if_neg h1]
+                cases isFinal <;> [exact hfb 249 rfl; exact hfb 250 rfl]
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 variable [ConsensusValSerial] in

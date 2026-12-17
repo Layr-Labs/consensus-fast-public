@@ -479,7 +479,10 @@ def instPayload : ByteString → Option (ℕ × ByteString)
 /-- A hint slot and the sixteen bytes that finish its prefix. -/
 def slimHintKey : ByteString → Bool
   | [] => false
-  | b :: q => decide (b.toNat < 240) && decide (80 ≤ b.toNat) && decide (q.length = 16)
+  | b :: q =>
+    (decide (80 ≤ b.toNat) && decide (b.toNat < 240) && decide (q.length = 16)) ||
+    ((decide (125 ≤ b.toNat && b.toNat < 160) || decide (200 ≤ b.toNat && b.toNat < 235)) &&
+      decide (17 ≤ q.length && q.length ≤ 32))
 
 /-- Trade the short key for its tagged field in both directions. Ordinary
 messages occupying the short shape acquire the tag and still round trip.
@@ -519,9 +522,7 @@ opcodes. Other short messages in this range receive the extra tag. -/
 def slimVoteKey (p : ByteString) : Bool :=
   (match p with
    | [] => false
-   | b :: _ =>
-     decide (b.toNat = 125 ∨ (127 ≤ b.toNat ∧ b.toNat < 244) ∨
-       (247 ≤ b.toNat ∧ b.toNat < 254))) && decide (p.length = 64)
+   | b :: _ => decide (125 ≤ b.toNat ∧ b.toNat < 254)) && decide (p.length = 64)
 
 /-- Exchange these shapes in both directions, including arbitrary
 payloads that do not encode positive votes. -/
@@ -754,24 +755,24 @@ private theorem highBackupSwap_twice (p : ByteString) :
   | cons b q =>
     by_cases hb : b = 252 <;> simp [highBackupSwap, hb, windowSwap_twice]
 
-/-- Whole references use slots 0..41. All four middle followers
-can use a single opcode for a reference to one of these slots. -/
-private def shortBackupSwap (nid : ℕ) (p : ByteString) : ByteString :=
-  if nid = 2 ∨ nid = 3 ∨ nid = 4 ∨ nid = 5 then windowSwap 252 66 1 190 232 p else p
+/-- Whole references use slots 0..39. Every participant can use a single
+opcode in `[40..80)` for an unmarked whole-hint reference. -/
+private def shortBackupSwap (_nid : ℕ) (p : ByteString) : ByteString :=
+  windowSwap 252 216 1 40 80 p
 
 private theorem shortBackupSwap_twice (nid : ℕ) (p : ByteString) :
-    shortBackupSwap nid (shortBackupSwap nid p) = p := by
-  by_cases h : nid = 2 ∨ nid = 3 ∨ nid = 4 ∨ nid = 5 <;> simp [shortBackupSwap, h, windowSwap_twice]
+    shortBackupSwap nid (shortBackupSwap nid p) = p :=
+  windowSwap_twice 252 216 1 40 80 p
 
-/-- Reclaim 40 direct and 40 joined partial opcodes in short frames.
+/-- Reclaim direct, joined P48, and P32 unmarked backup opcodes in short frames.
 Each stage reverses itself. Decode by applying the stages backwards. -/
 private def packBackup (nid : ℕ) (p : ByteString) : ByteString :=
-  highBackupSwap (windowSwap 252 120 17 40 80
-    (windowSwap 252 80 17 0 40 (shortBackupSwap nid p)))
+  highBackupSwap (windowSwap 252 165 33 35 70 (windowSwap 252 125 33 0 35
+    (windowSwap 252 120 17 40 80 (windowSwap 252 80 17 0 40 (shortBackupSwap nid p)))))
 
 private def unpackBackup (nid : ℕ) (p : ByteString) : ByteString :=
-  shortBackupSwap nid (windowSwap 252 80 17 0 40
-    (windowSwap 252 120 17 40 80 (highBackupSwap p)))
+  shortBackupSwap nid (windowSwap 252 80 17 0 40 (windowSwap 252 120 17 40 80
+    (windowSwap 252 125 33 0 35 (windowSwap 252 165 33 35 70 (highBackupSwap p)))))
 
 private theorem unpackBackup_packBackup (nid : ℕ) (p : ByteString) :
     unpackBackup nid (packBackup nid p) = p := by
