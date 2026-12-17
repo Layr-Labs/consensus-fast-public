@@ -476,10 +476,15 @@ def instPayload : ByteString → Option (ℕ × ByteString)
     · have hb : b ≠ 254 := fun h0 => h (.inl h0)
       simp [instPayload, hb]
 
-/-- A hint slot and the sixteen bytes that finish its prefix. -/
+/-- A hint slot and the suffix bytes that finish its 48-byte or 32-byte prefix. -/
 def slimHintKey : ByteString → Bool
   | [] => false
-  | b :: q => decide (b.toNat < 240) && decide (80 ≤ b.toNat) && decide (q.length = 16)
+  | b :: q =>
+    (((decide (80 ≤ b.toNat) && decide (b.toNat < 120)) ||
+      (decide (160 ≤ b.toNat) && decide (b.toNat < 200))) && decide (q.length = 16)) ||
+    (((decide (125 ≤ b.toNat) && decide (b.toNat < 160)) ||
+      (decide (200 ≤ b.toNat) && decide (b.toNat < 235))) &&
+      decide (17 ≤ q.length) && decide (q.length ≤ 32))
 
 /-- Trade the short key for its tagged field in both directions. Ordinary
 messages occupying the short shape acquire the tag and still round trip.
@@ -514,14 +519,12 @@ theorem slimHintSwap_twice (p : ByteString) : slimHintSwap (slimHintSwap p) = p 
     rw [hw, hw]
 
 /-- An ordinary 64-byte frame in one of the ranges we can exchange
-for a high-rank positive vote. Reserve the final single-value hint
-opcodes. Other short messages in this range receive the extra tag. -/
+for a high-rank positive vote. Other short messages in this range receive
+the extra tag. -/
 def slimVoteKey (p : ByteString) : Bool :=
   (match p with
    | [] => false
-   | b :: _ =>
-     decide (b.toNat = 125 ∨ (127 ≤ b.toNat ∧ b.toNat < 244) ∨
-       (247 ≤ b.toNat ∧ b.toNat < 254))) && decide (p.length = 64)
+   | b :: _ => decide (125 ≤ b.toNat ∧ b.toNat < 254)) && decide (p.length = 64)
 
 /-- Exchange these shapes in both directions, including arbitrary
 payloads that do not encode positive votes. -/

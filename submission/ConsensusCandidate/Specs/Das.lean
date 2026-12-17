@@ -2269,6 +2269,12 @@ def packHint1FinTag (rem : ℕ) : UInt8 :=
   if rem < 2 then (245 + rem).toUInt8
   else (252 + rem).toUInt8
 
+/-- Map a combinadic remainder `rem < 15` for multi-value non-final chunk `idx = 0`
+(`124 ≤ q.length`) to its 1-byte opcode (`232..237` for `0..5`, `111..119` for `6..14`). -/
+def packHint0Tag (rem : ℕ) : UInt8 :=
+  if rem < 6 then (232 + rem).toUInt8
+  else (105 + rem).toUInt8
+
 /-- Map a combinadic remainder `rem < 14` for multi-value non-final chunk `idx = 1`
 (`124 ≤ q.length`) to its 1-byte opcode (`238..244` for `0..6`, `120..126` for `7..13`). -/
 def packHint1Tag (rem : ℕ) : UInt8 :=
@@ -2277,10 +2283,12 @@ def packHint1Tag (rem : ℕ) : UInt8 :=
 
 /-- The payload carrying early candidate values `vals` for chunk index `idx`.
 Uses length-multiplexed high-modulus combinadic 16-bit rank packing (`62..123` B for 1-value chunks
-vs `124+` B for multi-value chunks): mod-6 on non-final chunk `0` (`232..237`), mod-4 (`1` value,
-`!isFinal`: `238..241`) / mod-2 (`1` value, `isFinal`: `242..243`) / mod-7 (`2+` values, `!isFinal`:
-`238..244`) / mod-4 (`2+` values, `isFinal`: `245..246, 254..255`) on chunk `1`, and mod-6 (`1` value:
-`244..246, 254..255, 126`) / mod-43 (`2+` values: `84..126`) on final chunk `2` (`isFinal = true`);
+vs `124+` B for multi-value chunks): mod-6 (`1` value) / mod-15 (`2+` values: `232..237, 111..119`)
+on non-final chunk `0`, mod-4 (`1` value, `!isFinal`: `238..241`) / mod-2 (`1` value, `isFinal`:
+`242..243`) / mod-14 (`2+` values, `!isFinal`: `238..244, 120..126`) / mod-4 (`2+` values, `isFinal`:
+`245..246, 254..255`) on chunk `1`, mod-6 (`1` value, `isFinal`: `244..246, 254..255, 126`) /
+mod-13 (`2+` values, `isFinal`: `84..96`) / mod-3 (`2+` values, `!isFinal`: `108..110`) on chunk `2`,
+and mod-11 (`2+` values, `isFinal`: `97..107`) on chunk `3`;
 falls back to `249`/`250 :: encodeHintBody idx vals` otherwise. -/
 def encodeHint (isFinal : Bool) (idx : ℕ) (vals : List ConsensusVal) : ByteString :=
   match vals with
@@ -2312,17 +2320,31 @@ def encodeHint (isFinal : Bool) (idx : ℕ) (vals : List ConsensusVal) : ByteStr
       if isFinal then 250 :: encodeHintBody idx vals else 249 :: encodeHintBody idx vals
   | v :: w :: rest =>
     if decide (idx = 2) && isFinal then
-      match encodeComb16ValsM 36 (v :: w :: rest) with
+      match encodeComb16ValsM 13 (v :: w :: rest) with
       | some (rem, payload) =>
-        if decide (rem < 36) && decide (124 ≤ payload.length) then
+        if decide (rem < 13) && decide (124 ≤ payload.length) then
           (84 + rem).toUInt8 :: payload
         else 250 :: encodeHintBody idx vals
       | none => 250 :: encodeHintBody idx vals
-    else if decide (idx = 0) && !isFinal then
-      match encodeComb16ValsM 6 (v :: w :: rest) with
+    else if decide (idx = 3) && isFinal then
+      match encodeComb16ValsM 11 (v :: w :: rest) with
       | some (rem, payload) =>
-        if decide (rem < 6) && decide (124 ≤ payload.length) then
-          (232 + rem).toUInt8 :: payload
+        if decide (rem < 11) && decide (124 ≤ payload.length) then
+          (97 + rem).toUInt8 :: payload
+        else 250 :: encodeHintBody idx vals
+      | none => 250 :: encodeHintBody idx vals
+    else if decide (idx = 2) && !isFinal then
+      match encodeComb16ValsM 3 (v :: w :: rest) with
+      | some (rem, payload) =>
+        if decide (rem < 3) && decide (124 ≤ payload.length) then
+          (108 + rem).toUInt8 :: payload
+        else 249 :: encodeHintBody idx vals
+      | none => 249 :: encodeHintBody idx vals
+    else if decide (idx = 0) && !isFinal then
+      match encodeComb16ValsM 15 (v :: w :: rest) with
+      | some (rem, payload) =>
+        if decide (rem < 15) && decide (124 ≤ payload.length) then
+          packHint0Tag rem :: payload
         else 249 :: encodeHintBody idx vals
       | none => 249 :: encodeHintBody idx vals
     else if idx = 1 then
@@ -2344,10 +2366,10 @@ def decodeHint : ByteString → Option (Bool × ℕ × List ConsensusVal)
   | 249 :: q => (decodeHintBody q.length q).map fun p => (false, p.1, p.2)
   | 250 :: q => (decodeHintBody q.length q).map fun p => (true, p.1, p.2)
   | b :: q =>
-    if !q.isEmpty && decide (232 ≤ b.toNat) && decide (b.toNat < 238) then
-      (decodeComb16ValsM 6 (b.toNat - 232) q).map fun v => (false, 0, v)
-    else if decide (62 ≤ q.length) && decide (q.length < 124) then
-      if decide (238 ≤ b.toNat) && decide (b.toNat < 242) then
+    if decide (62 ≤ q.length) && decide (q.length < 124) then
+      if decide (232 ≤ b.toNat) && decide (b.toNat < 238) then
+        (decodeComb16ValsM 6 (b.toNat - 232) q).map fun v => (false, 0, v)
+      else if decide (238 ≤ b.toNat) && decide (b.toNat < 242) then
         (decodeComb16ValsM 4 (b.toNat - 238) q).map fun v => (false, 1, v)
       else if decide (242 ≤ b.toNat) && decide (b.toNat < 244) then
         (decodeComb16ValsM 2 (b.toNat - 242) q).map fun v => (true, 1, v)
@@ -2356,8 +2378,16 @@ def decodeHint : ByteString → Option (Bool × ℕ × List ConsensusVal)
         (decodeComb16ValsM 6 rem q).map fun v => (true, 2, v)
       else none
     else if decide (124 ≤ q.length) then
-      if decide (84 ≤ b.toNat) && decide (b.toNat < 120) then
-        (decodeComb16ValsM 36 (b.toNat - 84) q).map fun v => (true, 2, v)
+      if decide (84 ≤ b.toNat) && decide (b.toNat < 97) then
+        (decodeComb16ValsM 13 (b.toNat - 84) q).map fun v => (true, 2, v)
+      else if decide (97 ≤ b.toNat) && decide (b.toNat < 108) then
+        (decodeComb16ValsM 11 (b.toNat - 97) q).map fun v => (true, 3, v)
+      else if decide (108 ≤ b.toNat) && decide (b.toNat < 111) then
+        (decodeComb16ValsM 3 (b.toNat - 108) q).map fun v => (false, 2, v)
+      else if (decide (232 ≤ b.toNat) && decide (b.toNat < 238)) ||
+          (decide (111 ≤ b.toNat) && decide (b.toNat < 120)) then
+        let rem := if b.toNat < 120 then b.toNat - 105 else b.toNat - 232
+        (decodeComb16ValsM 15 rem q).map fun v => (false, 0, v)
       else if (decide (238 ≤ b.toNat) && decide (b.toNat < 245)) ||
           (decide (120 ≤ b.toNat) && decide (b.toNat < 127)) then
         let rem := if b.toNat < 127 then b.toNat - 113 else b.toNat - 238
@@ -2554,7 +2584,12 @@ def hintSuffix : ℕ → ℕ → ByteString
   | n+1, k => (k % 256).toUInt8 :: hintSuffix n (k / 256)
 
 def hintSlot (k : ℕ) : ℕ :=
-  if k < 80 then k else if k % 256 < 160 then k % 256 - 80 else k % 256 - 160
+  let b := k % 256
+  if k < 80 then k
+  else if b < 120 then b - 80
+  else if b < 160 then b - 125
+  else if b < 200 then b - 160
+  else b - 200
 
 /-- The last 16 bytes of each of three consecutive frames give a
 second 48-byte prefix. The order is the order of the authenticated
@@ -2563,21 +2598,33 @@ def joinedPrefix (a b c : ConsensusVal) : ByteString :=
   let part := fun v => ((rankFrame (ConsensusValSerial.encode v)).drop 48).take 16
   part a ++ part b ++ part c
 
-/-- A short key addresses a full value. A partial one names either a
-48-byte frame prefix in a single entry or three 16-byte fragments. -/
+/-- A short key addresses a full value. A partial one names a 48-byte prefix
+(direct `80..119` or joined `160..199`) with a 16-byte suffix, or a 32-byte
+half-frame prefix (first half `125..159` or second half `200..234`) with a
+32-byte suffix. -/
 def hintVoteAt (L : List ConsensusVal) (k : ℕ) : Option ConsensusVal :=
-  if k % 256 < 160 then
-    (L[hintSlot k]?).bind fun w =>
-      if k < 80 then some w
-      else
-        let part := (rankFrame (ConsensusValSerial.encode w)).take 48
-        ConsensusValSerial.decode (unrankFrame (part ++ hintSuffix 16 (k / 256)))
-  else
-    (L[hintSlot k + 2]?).bind fun c =>
-      (L[hintSlot k + 1]?).bind fun b =>
-        (L[hintSlot k]?).bind fun a =>
+  let b := k % 256
+  if k < 80 then
+    L[k]?
+  else if decide (80 ≤ b) && decide (b < 120) then
+    (L[b - 80]?).bind fun w =>
+      let part := (rankFrame (ConsensusValSerial.encode w)).take 48
+      ConsensusValSerial.decode (unrankFrame (part ++ hintSuffix 16 (k / 256)))
+  else if decide (125 ≤ b) && decide (b < 160) then
+    (L[b - 125]?).bind fun w =>
+      let part := (rankFrame (ConsensusValSerial.encode w)).take 32
+      ConsensusValSerial.decode (unrankFrame (part ++ hintSuffix 32 (k / 256)))
+  else if decide (160 ≤ b) && decide (b < 200) then
+    (L[b - 160 + 2]?).bind fun c =>
+      (L[b - 160 + 1]?).bind fun b' =>
+        (L[b - 160]?).bind fun a =>
           ConsensusValSerial.decode
-            (unrankFrame (joinedPrefix a b c ++ hintSuffix 16 (k / 256)))
+            (unrankFrame (joinedPrefix a b' c ++ hintSuffix 16 (k / 256)))
+  else if decide (200 ≤ b) && decide (b < 235) then
+    (L[b - 200]?).bind fun w =>
+      let part := ((rankFrame (ConsensusValSerial.encode w)).drop 32).take 32
+      ConsensusValSerial.decode (unrankFrame (part ++ hintSuffix 32 (k / 256)))
+  else none
 
 /-- The index of the first value of `l` that is `v`. -/
 def hintIndex (v : ConsensusVal) : List ConsensusVal → Option ℕ
@@ -2586,13 +2633,12 @@ def hintIndex (v : ConsensusVal) : List ConsensusVal → Option ℕ
     if bytesEqual (ConsensusValSerial.encode w) (ConsensusValSerial.encode v) then some 0
     else (hintIndex v l).map fun k => k + 1
 
-/-- Try both positions in the stream at each slot. A direct prefix
-uses low byte 80 through 159. Three fragments use 160 through 239.
-The remaining bytes are always the suffix of the original ranked frame. -/
+/-- Try both 48-byte prefix positions at each slot `i < 40`. A direct prefix
+uses low byte `80..119`. Three joined fragments use `160..199`. -/
 def partialHintKey (front back : ByteString) : ℕ → List ConsensusVal → Option ℕ
   | _, [] => none
   | i, w :: rest =>
-    if 80 ≤ i then none
+    if 40 ≤ i then none
     else if bytesEqual ((rankFrame (ConsensusValSerial.encode w)).take 48) front then
       some (bytes256ToNat ((80 + i).toUInt8 :: back))
     else
@@ -2602,12 +2648,30 @@ def partialHintKey (front back : ByteString) : ℕ → List ConsensusVal → Opt
       if aligned then some (bytes256ToNat ((160 + i).toUInt8 :: back))
       else partialHintKey front back (i + 1) rest
 
+/-- Try both 32-byte half-frame positions at each slot `i < 35`. First half
+uses low byte `125..159`. Second half uses `200..234`. -/
+def partialHint32Key (front back : ByteString) : ℕ → List ConsensusVal → Option ℕ
+  | _, [] => none
+  | i, w :: rest =>
+    if 35 ≤ i then none
+    else
+      let wf := rankFrame (ConsensusValSerial.encode w)
+      if bytesEqual (wf.take 32) front then
+        some (bytes256ToNat ((125 + i).toUInt8 :: back))
+      else if bytesEqual ((wf.drop 32).take 32) front then
+        some (bytes256ToNat ((200 + i).toUInt8 :: back))
+      else partialHint32Key front back (i + 1) rest
+
 def proposedHintKey (v : ConsensusVal) (L : List ConsensusVal) : Option ℕ :=
   match hintIndex v L with
   | some k => if k < 80 then some k else none
   | none =>
     let frame := rankFrame (ConsensusValSerial.encode v)
-    if frame.length = 64 then partialHintKey (frame.take 48) (frame.drop 48) 0 L else none
+    if frame.length = 64 then
+      match partialHintKey (frame.take 48) (frame.drop 48) 0 L with
+      | some k => some k
+      | none => partialHint32Key (frame.take 32) (frame.drop 32) 0 L
+    else none
 
 /-- Check the full result at the sender, including on an application
 codec that cannot represent an arbitrary combination of two halves. -/
@@ -4702,9 +4766,9 @@ def hintRankCap (nid : ℕ) : ℕ :=
   if nid = 4 || nid = 5 then 10 else 14
 
 /-- Announce a bounded slice of the fresh batch for later reference. -/
-def hintCandsFilteredRk (_nid _rk : ℕ) (_proposal : Option ConsensusVal) (_votes : List ConsensusVal)
+def hintCandsFilteredRk (nid _rk : ℕ) (_proposal : Option ConsensusVal) (_votes : List ConsensusVal)
     (l : List ConsensusVal) : List ConsensusVal :=
-  let cap := if _votes.length ≤ 12 then _rk else 9
+  let cap := if _votes.length ≤ 12 then _rk else if nid == 1 then 12 else 9
   l.take cap
 
 /-- Rank-filtered early candidates using the default per-node `hintRankCap nid`. -/
@@ -4750,12 +4814,13 @@ def hintSchedule (nid n : ℕ) (isFb : Bool) : ℕ × ℕ × ℕ × ℕ × ℕ �
         else if nid == 4 then 20 else 19
       (first, second, second, second, 1, 0)
     else
-      -- Stagger the ordinary batches. Only participant 5 has a fourth release.
-      if nid == 1 then (7, 14, 21, 21, 6, 7)
+      -- Stagger the ordinary batches. Participant 1 uses 2 chunks (freeing 40us CPU on peers);
+      -- participant 5 uses a fourth release to reach 27/30 pure-P48 coverage.
+      if nid == 1 then (7, 17, 17, 17, 6, 10)
       else if nid == 2 then (7, 15, 22, 22, 6, 7)
-      else if nid == 3 then (9, 16, 23, 23, 8, 7)
+      else if nid == 3 then (9, 17, 23, 23, 8, 6)
       else if nid == 4 then (8, 17, 24, 24, 7, 7)
-      else if nid == 5 then (8, 16, 22, 27, 7, 5)
+      else if nid == 5 then (8, 17, 23, 28, 7, 5)
       else if nid == 6 then (8, 16, 24, 24, 7, 8)
       else (first, 16, 23, 23, 8, 7)
   else (hintC1 nid n, hintC2 nid n, hintC3 nid n, hintC4 nid n, hintRankCap nid, hintFinalCapFor nid n)
@@ -4771,10 +4836,9 @@ count, chunk number, ordinary slice length and number of available candidates. -
 def hint48Plan (nid count chunk cap available : ℕ) : Option (ℕ × ℕ) :=
   match nid, count, chunk, cap, available with
   | 1, 7, 0, 6, 6 => some (2, 1)
-  | 1, 14, 1, 7, 7 => some (3, 1)
-  | 1, 21, 2, 7, 7 => some (3, 1)
-  | 5, 16, 1, 8, 8 => some (0, 2)
-  | 5, 22, 2, 6, 6 => some (2, 1)
+  | 5, 17, 1, 9, 9 => some (1, 2)
+  | 5, 23, 2, 6, 6 => some (2, 1)
+  | 5, 28, 3, 5, 5 => some (1, 1)
   | _, _, _, _, _ => none
 
 /-- Preserve the compact rank of the original value while using its last
@@ -4787,6 +4851,28 @@ def hint48Carrier (v : ConsensusVal) (piece : ByteString) : Option ConsensusVal 
     let carrier ← ConsensusValSerial.decode packed
     if bytesEqual (ConsensusValSerial.encode carrier) packed then some carrier else none
   else none
+
+/-- Pack two 32-byte ranked frame prefixes into a single carrier while preserving
+the compact rank of the first value. Check both codec directions. -/
+def hint32Carrier (a b : ConsensusVal) : Option ConsensusVal := do
+  let ea := ConsensusValSerial.encode a
+  let eb := ConsensusValSerial.encode b
+  if ea.length == 64 && eb.length == 64 then
+    let frame := (rankFrame ea).take 32 ++ (rankFrame eb).take 32
+    let packed := unrankFrame frame
+    let carrier ← ConsensusValSerial.decode packed
+    if bytesEqual (ConsensusValSerial.encode carrier) packed then some carrier else none
+  else none
+
+/-- Pair each member of the first half with the corresponding member of the second half
+so the resulting carriers remain sorted by the first half's 16-bit rank. -/
+def hint32Pairs : List ConsensusVal → List ConsensusVal → Option (List ConsensusVal)
+  | [], [] => some []
+  | a :: more, b :: bs => do
+    let carrier ← hint32Carrier a b
+    let rest ← hint32Pairs more bs
+    some (carrier :: rest)
+  | _, _ => none
 
 /-- Three consecutive carriers contain the first 48 bytes of four ranked
 frames. For multiple groups the last value of each group comes from the tail
@@ -4805,18 +4891,23 @@ def hint48Triples : List ConsensusVal → List ConsensusVal → Option (List Con
     else none
   | _, _ => none
 
-/-- Use sorted, exact references for the smallest members of the
-batch, then groups of three carriers for every four remaining members.
-Keep a complete ordinary slice when packing is inapplicable. -/
+/-- Use sorted, exact references for the smallest members of the batch, then
+groups of three 48-byte carriers for every four remaining members, or 2-for-1
+32-byte pairs on participant 1's final restore-only batch. Keep a complete
+ordinary slice when packing is inapplicable. -/
 def hint48Pack (nid n seen chunk _first _budget cap : ℕ) (isFb : Bool)
     (votes : List ConsensusVal) : Option (List ConsensusVal) := do
   if n == 7 && !isFb then
     let fresh := votes.take (votes.length - max 1 seen)
-    let (whole, groups) ← hint48Plan nid votes.length chunk cap fresh.length
-    let ranked := (sortByHead16 fresh).take (whole + 4 * groups)
-    let toPack := ranked.drop whole
-    let carriers ← hint48Triples (toPack.take (3 * groups)) (toPack.drop (3 * groups))
-    some (ranked.take whole ++ carriers)
+    if nid == 1 && votes.length == 17 && chunk == 1 && cap == 10 && fresh.length == 10 then
+      let ranked := sortByHead16 fresh
+      hint32Pairs (ranked.take 5) (ranked.drop 5)
+    else
+      let (whole, groups) ← hint48Plan nid votes.length chunk cap fresh.length
+      let ranked := (sortByHead16 fresh).take (whole + 4 * groups)
+      let toPack := ranked.drop whole
+      let carriers ← hint48Triples (toPack.take (3 * groups)) (toPack.drop (3 * groups))
+      some (ranked.take whole ++ carriers)
   else none
 
 def hint48Cap (count last fcap len : ℕ) : ℕ :=
