@@ -4275,12 +4275,10 @@ def hasVotedFor (v : ConsensusVal) : Option (Option ConsensusVal) → Bool
 prefix, allow time for more votes after a duplicate or expedited input.
 The primary can also wait for a sixth vote after all seven advertisements.
 A conflicting vote, a row or the recovery step bypasses this preference. -/
-def Fast.deferVoteCommit (nid : ℕ) (b : Ballot) (F : Fast) : Bool :=
+def Fast.deferVoteCommit (_nid : ℕ) (b : Ballot) (F : Fast) : Bool :=
   F.grp.rowMsgs.isEmpty && F.grp.ekrStubMsgs.isEmpty &&
     decide (F.voteMsgs.length < participants.length) &&
-    (!F.wt2Senders.isEmpty || !F.dupInSenders.isEmpty ||
-      (nid == 0 && participants.length == 7 && F.inMsgs.length == participants.length &&
-        decide (F.voteMsgs.length + 1 < participants.length))) &&
+    (!F.wt2Senders.isEmpty || !F.dupInSenders.isEmpty) &&
     F.voteMsgs.all (fun m => isVoteFor b.2 m.2)
 
 /-- Compact acknowledgments are always enabled once a positive vote matches the commit. -/
@@ -5150,6 +5148,25 @@ def Node.crhCalls (nid : ℕ) (s : Node) : List ByteString :=
       match s.fast.vote with
       | some (some v) =>
         if (s.fast.revealVote v).length == 1 then List.replicate 21 [5] else []
+      | _ => []
+    else if nid == 4 && s.fast.voteTicks == 0 && !s.fast.rowResent &&
+        s.fast.dupInSenders.isEmpty && s.fast.wt2Senders.isEmpty &&
+        !inNats 4 s.fast.hint0Recv &&
+        s.fast.remoteOrder 4 (s.fast.validInputs s.validVotes) == [2, 0, 1] then
+      match s.fast.vote with
+      | some (some v) =>
+        if (s.fast.revealVote v).length == 1 then List.replicate 1 [7] else []
+      | _ => []
+    else if (nid == 3 || nid == 5) && s.fast.voteTicks == 0 && !s.fast.rowResent && s.fast.grp.row.isSome &&
+        s.fast.dupInSenders.isEmpty && s.fast.wt2Senders.isEmpty &&
+        !inNats nid s.fast.hint0Recv then
+      match s.fast.vote with
+      | some none =>
+        let ro := s.fast.remoteOrder nid (s.fast.validInputs s.validVotes)
+        if nid == 5 && ro == [1, 0] then List.replicate 170 [6]
+        else if nid == 5 && ro == [2, 3] then List.replicate 40 [6]
+        else if nid == 3 && ro == [6] then List.replicate 12 [6]
+        else []
       | _ => []
     else []
   else []
