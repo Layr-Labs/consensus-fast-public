@@ -1,3 +1,4 @@
+import ConsensusCandidate.RawThree
 import Consensus.Model.Serialization
 import Consensus.Model.ConfigByzantineStandard
 import ConsensusCandidate.Specs.MvaImplWithTRO
@@ -3729,21 +3730,19 @@ def Fast.rowTarget (nid : ℕ) (c : List (ℕ × ConsensusVal)) (votes : List Co
         F.inMsgs.any fun m => !isValid votes m.2
     if F.ready votes && rowGate then some (c.map Prod.fst) else none
 
-/-- Select a locally validated proposal. The primary has first preference
-when it leads the remote order. Participant 1 can also choose its
-own proposal when 6 leads. A local checkpoint lets the two reserves
-proceed with a short prefix. At 2, wait for one remote advertisement
-before using the checkpoint. At 4, the checkpoint can complete either
-a lead by 2 or an ordered prefix of both reserves. Participants 3 and 4
-can also back 1 when the next advertisement comes from their immediate
-predecessor. -/
+/-- Select the least validated sender at quorum. Before then a leading
+primary is irrevocably minimal. Provisional backup choices can also
+trigger a ballot, subject to the same strict support and recovery
+rules as the quorum choice. -/
 def Fast.slotPick (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : Option ℕ :=
   let ids := c.map Prod.fst
   let checkpoint := inNats nid F.hint0Recv
-  if nid == 0 then some 0
+  if 5 ≤ ids.length then RawThree.pick false ids
+  else if nid == 0 then RawThree.pick true ids
   else
     match F.remoteOrder nid c with
-    | 0 :: _ => some 0
+    | 0 :: _ => RawThree.pick true ids
+
     | [] => if checkpoint && nid == 1 then some nid else none
     | [a] =>
       if nid == 1 && a == 6 then some 1
@@ -3751,7 +3750,7 @@ def Fast.slotPick (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : Opti
       else if checkpoint && nid == 2 && a == 6 then some 2
       else if checkpoint && nid == 4 && a == 2 then some 2
       else none
-    | [1, 2] => if nid == 3 || (nid == 4 && checkpoint) then some 1 else none
+    | [1, 2] => if nid == 3 || nid == 4 then some 1 else none
     | [1, 3] => if nid == 4 then some 1 else none
     | a :: 0 :: rest =>
       if nid == 1 then some 1
