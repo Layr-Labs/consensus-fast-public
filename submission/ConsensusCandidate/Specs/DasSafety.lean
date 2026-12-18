@@ -1937,6 +1937,7 @@ theorem _root_.Das.Fast.castVote_row_mono {nid : ℕ} {proposal : Option Consens
   · exact h
   · next h0 => exact absurd h0 (hv b h)
 
+variable [ConsensusValSerial] in
 /-- Scheduling can only discard candidates. -/
 theorem _root_.Das.Fast.slotChoices_sub (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) :
     F.slotChoices nid c ⊆ c := by
@@ -8065,6 +8066,7 @@ theorem votePackets_mem {nid : ℕ} {s : Node} {F : Fast} {original : List ByteS
           · exact .inr ⟨k, hk, congrArg markedPacket he⟩
       · exact .inl h
     · unfold restorePackets at h
+      dsimp only at h
       split at h
       · split at h
         · next v hv =>

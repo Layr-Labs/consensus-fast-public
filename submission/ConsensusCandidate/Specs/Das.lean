@@ -3740,9 +3740,14 @@ predecessor. -/
 def Fast.slotPick (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : Option ℕ :=
   let ids := c.map Prod.fst
   let checkpoint := inNats nid F.hint0Recv
+  let noEquiv := F.dupInSenders.isEmpty && F.wt2Senders.isEmpty
+  let v0OneByte := match c.lookup 0 with
+    | some v => (F.revealVote v).length == 1
+    | none => false
   if nid == 0 then some 0
   else
     match F.remoteOrder nid c with
+    | [0] => if nid == 4 && noEquiv && v0OneByte then none else some 0
     | 0 :: _ => some 0
     | [] => if checkpoint && nid == 1 then some nid else none
     | [a] =>
@@ -5032,7 +5037,9 @@ def Node.firstPackets (nid : ℕ) (F : Fast) (original : List ByteString) (s : N
 /-- Name the marked value three sends after omitting it. A full
 resend in recovery remains independent of this extra transmission. -/
 def Node.restorePackets (F : Fast) (s : Node) : List ByteString :=
-  if s.fast.endorsements.symbolic && s.fast.voteTicks == 2 then
+  let noEquiv := s.fast.dupInSenders.isEmpty && s.fast.wt2Senders.isEmpty
+  if s.fast.endorsements.symbolic &&
+      ((noEquiv && s.fast.voteTicks == 2) || (!noEquiv && s.fast.voteTicks == 3)) then
     match F.vote with
     | some (some v) =>
       if isVoteFor v F.endorsements.mark then [markedPacket (F.revealVote v)]
@@ -5136,6 +5143,14 @@ def Node.crhCalls (nid : ℕ) (s : Node) : List ByteString :=
       List.replicate 1080 [3]
     else if s.spaceReserveReference nid then
       List.replicate 11 [4]
+    else if nid == 4 && s.fast.voteTicks == 0 && !s.fast.rowResent &&
+        s.fast.dupInSenders.isEmpty && s.fast.wt2Senders.isEmpty &&
+        !inNats 4 s.fast.hint0Recv &&
+        s.fast.remoteOrder 4 (s.fast.validInputs s.validVotes) == [0, 1] then
+      match s.fast.vote with
+      | some (some v) =>
+        if (s.fast.revealVote v).length == 1 then List.replicate 21 [5] else []
+      | _ => []
     else []
   else []
 
