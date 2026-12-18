@@ -1625,9 +1625,9 @@ end
 /-- Separate advertisements on a serialized link. The ordinary decoder
 drops the extra bytes and fallback proposals use the unpadded encoding. -/
 def inputPadFor (nid : ℕ) (_ : ConsensusVal) : ℕ :=
-  if nid == 0 then 13 else if nid == 2 then 34
-  else if nid == 3 then 45 else if nid == 4 then 21
-  else if nid == 5 then 6 else if nid == 6 then 12 else 0
+  if nid == 0 then 16 else if nid == 1 then 1 else if nid == 2 then 37
+  else if nid == 3 then 48 else if nid == 4 then 22
+  else if nid == 5 then 9 else if nid == 6 then 17 else 0
 
 /-- The payload carrying the sender's input, with sender-specific zero padding. Even `code = 2 * nid`
 selects paced encoding (`248 :: replicate p 0 ++ e`); odd `code = 2 * nid + 1` selects unpadded
@@ -5032,12 +5032,22 @@ def Node.firstPackets (nid : ℕ) (F : Fast) (original : List ByteString) (s : N
     | _ => original
   else original
 
-/-- Name the marked value three sends after omitting it. A full
-resend in recovery remains independent of this extra transmission. -/
+/-- A checkpoint with a short remote prefix leaves some peers
+waiting for the value behind the symbolic vote. Send a paced copy on
+that prefix before the regular disclosure. -/
+def Node.earlyDisclosure (s : Node) : Bool :=
+  s.fast.endorsements.symbolic && s.fast.dupInSenders.isEmpty && s.fast.wt2Senders.isEmpty &&
+    inNats 1 s.fast.hint0Recv &&
+    match s.fast.remoteOrder 1 (s.fast.validInputs s.validVotes) with
+    | [0, j] => j == 5 || j == 3
+    | _ => false
+
+/-- The extra copy does not replace the ordinary or recovery resend. -/
 def Node.restorePackets (F : Fast) (s : Node) : List ByteString :=
   let noEquiv := s.fast.dupInSenders.isEmpty && s.fast.wt2Senders.isEmpty
   if s.fast.endorsements.symbolic &&
-      ((noEquiv && s.fast.voteTicks == 2) || (!noEquiv && s.fast.voteTicks == 3)) then
+      ((s.fast.voteTicks == 1 && s.earlyDisclosure) ||
+       (noEquiv && s.fast.voteTicks == 2) || (!noEquiv && s.fast.voteTicks == 3)) then
     match F.vote with
     | some (some v) =>
       if isVoteFor v F.endorsements.mark then [markedPacket (F.revealVote v)]
@@ -5125,20 +5135,22 @@ def Node.crhCalls (nid : ℕ) (s : Node) : List ByteString :=
   if participants.length == 7 && fullStateSize == 3 then
     if s.fast.crhPhase == 1 && !s.fast.inSent then
       let copies := if s.isFbHint || nid == 0 then 1
-        else if nid == 1 then 26 else if nid == 2 then 10
-        else if nid == 3 then 3 else if nid == 4 then 14
-        else if nid == 5 then 12 else if nid == 6 then 6 else 1
+        else if nid == 1 then 27 else if nid == 2 then 10
+        else if nid == 3 then 3 else if nid == 4 then 15
+        else if nid == 5 then 11 else if nid == 6 then 4 else 1
       List.replicate copies [1]
     else if s.fast.crhPhase == 2 && s.fast.inSent then
       if nid == 0 && s.isFbHint then []
       else
         let copies := if nid == 0 then 195 else if s.isFbHint then 240
-          else if nid == 2 then 51 else if nid == 3 then 53 else if nid == 4 then 53
-          else if nid == 5 then 60 else if nid == 6 then 66
+          else if nid == 2 then 51 else if nid == 3 then 53 else if nid == 4 then 52
+          else if nid == 5 then 61 else if nid == 6 then 67
           else if nid == 1 then 71 else 52
         List.replicate copies [2]
     else if nid == 0 && s.fast.vote.isSome && s.fast.voteTicks == 0 then
       List.replicate 1080 [3]
+    else if nid == 1 && s.fast.voteTicks == 2 && s.earlyDisclosure then
+      List.replicate 17 [8]
     else if s.spaceReserveReference nid then
       List.replicate 11 [4]
     else if nid == 4 && s.fast.voteTicks == 0 && !s.fast.rowResent &&
