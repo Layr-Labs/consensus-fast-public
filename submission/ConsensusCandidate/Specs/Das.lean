@@ -1625,8 +1625,8 @@ end
 /-- Separate advertisements on a serialized link. The ordinary decoder
 drops the extra bytes and fallback proposals use the unpadded encoding. -/
 def inputPadFor (nid : ℕ) (_ : ConsensusVal) : ℕ :=
-  if nid == 0 then 13 else if nid == 2 then 34
-  else if nid == 3 then 45 else if nid == 4 then 21
+  if nid == 0 then 16 else if nid == 2 then 42
+  else if nid == 3 then 49 else if nid == 4 then 21
   else if nid == 5 then 6 else if nid == 6 then 12 else 0
 
 /-- The payload carrying the sender's input, with sender-specific zero padding. Even `code = 2 * nid`
@@ -3673,8 +3673,9 @@ leaders on an early self delivery. Participant 2 can name that group
 when 1 leads before the local checkpoint. Participant 5 can name it
 when the leaders arrive in reverse order. If the first
 remote sender heard by 1 is among 2 through 5, it can name a group
-omitting that sender and 0. When 6 leads the order, 2 and 3 can report
-the group without 0 and 6 while 5 waits to vote on a longer prefix.
+omitting that sender and 0. When 6 leads, participant 3 can report
+immediately. Participant 2 waits for the next advertisement and
+can omit the pair if it includes the primary or participant 3.
 A receiver checks the evidence separately. -/
 def Fast.rowExclusions (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : List ℕ :=
   let checkpoint := inNats nid F.hint0Recv
@@ -3684,9 +3685,12 @@ def Fast.rowExclusions (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) :
     if nid == 6 && x != 0 then (if x == 1 then [1, 2] else [0, x])
     else if nid == 1 && (x == 2 || x == 3 || x == 4 || x == 5) then [0, x]
     else if nid == 2 && x == 1 && !checkpoint then [0, 1]
-    else if (nid == 2 || nid == 3) && x == 6 then [0, 6]
+    else if nid == 3 && x == 6 then [0, 6]
     else if nid == 5 && checkpoint && (x == 2 || x == 4) then [0, 1]
     else []
+  | [6, x] =>
+    if nid == 2 && (x == 0 || x == 3) then [x, 6]
+    else if nid == 4 && x == 5 && !checkpoint then [6, 5] else []
   | [1, 0] =>
     if nid == 2 || nid == 5 then [0, 1] else []
   | [a, b] =>
@@ -4273,14 +4277,12 @@ def hasVotedFor (v : ConsensusVal) : Option (Option ConsensusVal) → Bool
 
 /-- The acknowledgement also creates a local delivery. On a unanimous
 prefix, allow time for more votes after a duplicate or expedited input.
-The primary can also wait for a sixth vote after all seven advertisements.
+An ordinary positive quorum can send its acknowledgment immediately.
 A conflicting vote, a row or the recovery step bypasses this preference. -/
-def Fast.deferVoteCommit (nid : ℕ) (b : Ballot) (F : Fast) : Bool :=
+def Fast.deferVoteCommit (_nid : ℕ) (b : Ballot) (F : Fast) : Bool :=
   F.grp.rowMsgs.isEmpty && F.grp.ekrStubMsgs.isEmpty &&
     decide (F.voteMsgs.length < participants.length) &&
-    (!F.wt2Senders.isEmpty || !F.dupInSenders.isEmpty ||
-      (nid == 0 && participants.length == 7 && F.inMsgs.length == participants.length &&
-        decide (F.voteMsgs.length + 1 < participants.length))) &&
+    (!F.wt2Senders.isEmpty || !F.dupInSenders.isEmpty) &&
     F.voteMsgs.all (fun m => isVoteFor b.2 m.2)
 
 /-- Compact acknowledgments are always enabled once a positive vote matches the commit. -/
@@ -5127,17 +5129,17 @@ def Node.crhCalls (nid : ℕ) (s : Node) : List ByteString :=
   if participants.length == 7 && fullStateSize == 3 then
     if s.fast.crhPhase == 1 && !s.fast.inSent then
       let copies := if s.isFbHint || nid == 0 then 1
-        else if nid == 1 then 26 else if nid == 2 then 10
+        else if nid == 1 then 27 else if nid == 2 then 7
         else if nid == 3 then 3 else if nid == 4 then 14
-        else if nid == 5 then 12 else if nid == 6 then 6 else 1
+        else if nid == 5 then 11 else if nid == 6 then 4 else 1
       List.replicate copies [1]
     else if s.fast.crhPhase == 2 && s.fast.inSent then
       if nid == 0 && s.isFbHint then []
       else
         let copies := if nid == 0 then 195 else if s.isFbHint then 240
-          else if nid == 2 then 51 else if nid == 3 then 53 else if nid == 4 then 53
-          else if nid == 5 then 60 else if nid == 6 then 66
-          else if nid == 1 then 71 else 52
+          else if nid == 2 then 51 else if nid == 3 then 52 else if nid == 4 then 53
+          else if nid == 5 then 61 else if nid == 6 then 68
+          else if nid == 1 then 70 else 52
         List.replicate copies [2]
     else if nid == 0 && s.fast.vote.isSome && s.fast.voteTicks == 0 then
       List.replicate 1080 [3]
