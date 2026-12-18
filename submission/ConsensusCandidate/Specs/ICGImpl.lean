@@ -757,11 +757,11 @@ private theorem highBackupSwap_twice (p : ByteString) :
 /-- Whole references use slots 0..41. All four middle followers
 can use a single opcode for a reference to one of these slots. -/
 private def shortBackupSwap (nid : ℕ) (p : ByteString) : ByteString :=
-  if nid = 2 ∨ nid = 3 ∨ nid = 4 ∨ nid = 5 then windowSwap 252 66 1 190 232 p else p
+  if nid = 1 ∨ nid = 2 ∨ nid = 3 ∨ nid = 4 ∨ nid = 5 then windowSwap 252 66 1 190 232 p else p
 
 private theorem shortBackupSwap_twice (nid : ℕ) (p : ByteString) :
     shortBackupSwap nid (shortBackupSwap nid p) = p := by
-  by_cases h : nid = 2 ∨ nid = 3 ∨ nid = 4 ∨ nid = 5 <;> simp [shortBackupSwap, h, windowSwap_twice]
+  by_cases h : nid = 1 ∨ nid = 2 ∨ nid = 3 ∨ nid = 4 ∨ nid = 5 <;> simp [shortBackupSwap, h, windowSwap_twice]
 
 /-- Reclaim 40 direct and 40 joined partial opcodes in short frames.
 Each stage reverses itself. Decode by applying the stages backwards. -/
@@ -789,6 +789,8 @@ uses the vacated byte instead. This exchange fixes every other payload. -/
 private def claimSwap (src : ℕ) (p : ByteString) : ByteString :=
   if src = 1 then
     if p = [80] then [] else if p = [] then [80] else p
+  else if src = 4 then
+    if p = [81] then [] else if p = [] then [81] else p
   else p
 
 private theorem claimSwap_twice (src : ℕ) (p : ByteString) :
@@ -800,7 +802,14 @@ private theorem claimSwap_twice (src : ℕ) (p : ByteString) :
     by_cases e : p = []
     · rw [e]; rfl
     simp [claimSwap, h, e]
-  · simp [claimSwap, hs]
+  · by_cases h4 : src = 4
+    · subst h4
+      by_cases h : p = [81]
+      · rw [h]; rfl
+      by_cases e : p = []
+      · rw [e]; rfl
+      simp [claimSwap, h, e]
+    · simp [claimSwap, hs, h4]
 
 def slimFrame (src : ℕ) (q : ByteString) : ByteString :=
   protoFrame (claimSwap src (packBackup src (slimVoteSwap (symWire q))))
