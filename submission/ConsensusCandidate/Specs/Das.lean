@@ -1625,9 +1625,9 @@ end
 /-- Separate advertisements on a serialized link. The ordinary decoder
 drops the extra bytes and fallback proposals use the unpadded encoding. -/
 def inputPadFor (nid : ℕ) (_ : ConsensusVal) : ℕ :=
-  if nid == 0 then 16 else if nid == 1 then 1 else if nid == 2 then 37
-  else if nid == 3 then 48 else if nid == 4 then 22
-  else if nid == 5 then 9 else if nid == 6 then 17 else 0
+  if nid == 0 then 13 else if nid == 2 then 34
+  else if nid == 3 then 45 else if nid == 4 then 21
+  else if nid == 5 then 6 else if nid == 6 then 12 else 0
 
 /-- The payload carrying the sender's input, with sender-specific zero padding. Even `code = 2 * nid`
 selects paced encoding (`248 :: replicate p 0 ++ e`); odd `code = 2 * nid + 1` selects unpadded
@@ -3740,14 +3740,9 @@ predecessor. -/
 def Fast.slotPick (nid : ℕ) (c : List (ℕ × ConsensusVal)) (F : Fast) : Option ℕ :=
   let ids := c.map Prod.fst
   let checkpoint := inNats nid F.hint0Recv
-  let noEquiv := F.dupInSenders.isEmpty && F.wt2Senders.isEmpty
-  let v0OneByte := match c.lookup 0 with
-    | some v => (F.revealVote v).length == 1
-    | none => false
   if nid == 0 then some 0
   else
     match F.remoteOrder nid c with
-    | [0] => if nid == 4 && noEquiv && v0OneByte then none else some 0
     | 0 :: _ => some 0
     | [] => if checkpoint && nid == 1 then some nid else none
     | [a] =>
@@ -4275,10 +4270,12 @@ def hasVotedFor (v : ConsensusVal) : Option (Option ConsensusVal) → Bool
 prefix, allow time for more votes after a duplicate or expedited input.
 The primary can also wait for a sixth vote after all seven advertisements.
 A conflicting vote, a row or the recovery step bypasses this preference. -/
-def Fast.deferVoteCommit (_nid : ℕ) (b : Ballot) (F : Fast) : Bool :=
+def Fast.deferVoteCommit (nid : ℕ) (b : Ballot) (F : Fast) : Bool :=
   F.grp.rowMsgs.isEmpty && F.grp.ekrStubMsgs.isEmpty &&
     decide (F.voteMsgs.length < participants.length) &&
-    (!F.wt2Senders.isEmpty || !F.dupInSenders.isEmpty) &&
+    (!F.wt2Senders.isEmpty || !F.dupInSenders.isEmpty ||
+      (nid == 0 && participants.length == 7 && F.inMsgs.length == participants.length &&
+        decide (F.voteMsgs.length + 1 < participants.length))) &&
     F.voteMsgs.all (fun m => isVoteFor b.2 m.2)
 
 /-- Compact acknowledgments are always enabled once a positive vote matches the commit. -/
@@ -5032,22 +5029,10 @@ def Node.firstPackets (nid : ℕ) (F : Fast) (original : List ByteString) (s : N
     | _ => original
   else original
 
-/-- A checkpoint with a short remote prefix leaves some peers
-waiting for the value behind the symbolic vote. Send a paced copy on
-that prefix before the regular disclosure. -/
-def Node.earlyDisclosure (s : Node) : Bool :=
-  s.fast.endorsements.symbolic && s.fast.dupInSenders.isEmpty && s.fast.wt2Senders.isEmpty &&
-    inNats 1 s.fast.hint0Recv &&
-    match s.fast.remoteOrder 1 (s.fast.validInputs s.validVotes) with
-    | [0, j] => j == 5 || j == 3
-    | _ => false
-
-/-- The extra copy does not replace the ordinary or recovery resend. -/
+/-- Name the marked value three sends after omitting it. A full
+resend in recovery remains independent of this extra transmission. -/
 def Node.restorePackets (F : Fast) (s : Node) : List ByteString :=
-  let noEquiv := s.fast.dupInSenders.isEmpty && s.fast.wt2Senders.isEmpty
-  if s.fast.endorsements.symbolic &&
-      ((s.fast.voteTicks == 1 && s.earlyDisclosure) ||
-       (noEquiv && s.fast.voteTicks == 2) || (!noEquiv && s.fast.voteTicks == 3)) then
+  if s.fast.endorsements.symbolic && s.fast.voteTicks == 2 then
     match F.vote with
     | some (some v) =>
       if isVoteFor v F.endorsements.mark then [markedPacket (F.revealVote v)]
@@ -5135,51 +5120,22 @@ def Node.crhCalls (nid : ℕ) (s : Node) : List ByteString :=
   if participants.length == 7 && fullStateSize == 3 then
     if s.fast.crhPhase == 1 && !s.fast.inSent then
       let copies := if s.isFbHint || nid == 0 then 1
-        else if nid == 1 then 27 else if nid == 2 then 10
-        else if nid == 3 then 3 else if nid == 4 then 15
-        else if nid == 5 then 11 else if nid == 6 then 4 else 1
+        else if nid == 1 then 26 else if nid == 2 then 10
+        else if nid == 3 then 3 else if nid == 4 then 14
+        else if nid == 5 then 12 else if nid == 6 then 6 else 1
       List.replicate copies [1]
     else if s.fast.crhPhase == 2 && s.fast.inSent then
       if nid == 0 && s.isFbHint then []
       else
         let copies := if nid == 0 then 195 else if s.isFbHint then 240
-          else if nid == 2 then 51 else if nid == 3 then 53 else if nid == 4 then 52
-          else if nid == 5 then 61 else if nid == 6 then 67
+          else if nid == 2 then 51 else if nid == 3 then 53 else if nid == 4 then 53
+          else if nid == 5 then 60 else if nid == 6 then 66
           else if nid == 1 then 71 else 52
         List.replicate copies [2]
     else if nid == 0 && s.fast.vote.isSome && s.fast.voteTicks == 0 then
       List.replicate 1080 [3]
-    else if nid == 1 && s.fast.voteTicks == 2 && s.earlyDisclosure then
-      List.replicate 17 [8]
     else if s.spaceReserveReference nid then
       List.replicate 11 [4]
-    else if nid == 4 && s.fast.voteTicks == 0 && !s.fast.rowResent &&
-        s.fast.dupInSenders.isEmpty && s.fast.wt2Senders.isEmpty &&
-        !inNats 4 s.fast.hint0Recv &&
-        s.fast.remoteOrder 4 (s.fast.validInputs s.validVotes) == [0, 1] then
-      match s.fast.vote with
-      | some (some v) =>
-        if (s.fast.revealVote v).length == 1 then List.replicate 21 [5] else []
-      | _ => []
-    else if nid == 4 && s.fast.voteTicks == 0 && !s.fast.rowResent &&
-        s.fast.dupInSenders.isEmpty && s.fast.wt2Senders.isEmpty &&
-        !inNats 4 s.fast.hint0Recv &&
-        s.fast.remoteOrder 4 (s.fast.validInputs s.validVotes) == [2, 0, 1] then
-      match s.fast.vote with
-      | some (some v) =>
-        if (s.fast.revealVote v).length == 1 then List.replicate 1 [7] else []
-      | _ => []
-    else if (nid == 3 || nid == 5) && s.fast.voteTicks == 0 && !s.fast.rowResent && s.fast.grp.row.isSome &&
-        s.fast.dupInSenders.isEmpty && s.fast.wt2Senders.isEmpty &&
-        !inNats nid s.fast.hint0Recv then
-      match s.fast.vote with
-      | some none =>
-        let ro := s.fast.remoteOrder nid (s.fast.validInputs s.validVotes)
-        if nid == 5 && ro == [1, 0] then List.replicate 170 [6]
-        else if nid == 5 && ro == [2, 3] then List.replicate 40 [6]
-        else if nid == 3 && ro == [6] then List.replicate 12 [6]
-        else []
-      | _ => []
     else []
   else []
 

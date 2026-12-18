@@ -1,9 +1,11 @@
 import Consensus.Protocol
-import ConsensusCandidate.Specs.DasProtocol
+import ConsensusCandidate.Bundle
 
 namespace ConsensusCandidate
 
-/-- The full upstream protocol. Its handlers receive only public parameters. -/
+/-- The full upstream protocol, with the payloads of each `send` step bundled
+into a single datagram (`Bundle.impl`). Its handlers receive only public
+parameters. -/
 def protocol (p : Consensus.Parameters) : @MvaImpl p.input :=
   letI : ConsensusInputConfig := p.input
   letI : ConsensusValSerial := p.serialization
@@ -11,6 +13,6 @@ def protocol (p : Consensus.Parameters) : @MvaImpl p.input :=
   letI : Byzantine.ConsensusCommittee := Byzantine.standardCommittee p.f
   letI : Byzantine.ConsensusNodeAssump := ⟨fun _ => .honest⟩
   letI : AsksConfig := p.asks
-  Das.fullImpl p.f
+  Bundle.impl (Das.fullImpl p.f)
 
 end ConsensusCandidate
