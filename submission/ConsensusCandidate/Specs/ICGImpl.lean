@@ -788,14 +788,14 @@ private theorem packBackup_unpackBackup (nid : ℕ) (p : ByteString) :
 uses the vacated byte instead. This exchange fixes every other payload. -/
 private def claimSwap (src : ℕ) (p : ByteString) : ByteString :=
   if src = 1 then
-    if p = [80] then [] else if p = [] then [80] else p
+    if p = [81] then [] else if p = [] then [81] else p
   else p
 
 private theorem claimSwap_twice (src : ℕ) (p : ByteString) :
     claimSwap src (claimSwap src p) = p := by
   by_cases hs : src = 1
   · subst src
-    by_cases h : p = [80]
+    by_cases h : p = [81]
     · rw [h]; rfl
     by_cases e : p = []
     · rw [e]; rfl
