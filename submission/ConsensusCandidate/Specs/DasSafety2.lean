@@ -1047,8 +1047,8 @@ def das_symFacts {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
     ∃ r, ((impl f).node st i).fast.grp.row = some r
   mark i o := ((impl f).node st i).fast.vote.isSome = true ∧
     ((impl f).node st i).fast.endorsements.mark = o
-  symbol x := ((impl f).node st 1).fast.endorsements.symbolic = true ∧
-    ((impl f).node st 1).fast.vote = some (some x)
+  symbol x := ((impl f).node st 5).fast.endorsements.symbolic = true ∧
+    ((impl f).node st 5).fast.vote = some (some x)
   advert x := ((impl f).node st 0).fast.endorsements.advertised = some x
   vote_back := by
     intro i x y _ hx hb
@@ -1064,8 +1064,8 @@ def das_symFacts {st : (impl f).State} (hval : (impl f).sem.ValidState st) :
     cases he
   issued := by
     intro x _ h
-    obtain ⟨_, v, hv⟩ := (das_signals hval).symbol 1 h.1
-    have hvote := ((das_signals hval).positive 1 v hv).1
+    obtain ⟨_, v, hv⟩ := (das_signals hval).symbol 5 h.1
+    have hvote := ((das_signals hval).positive 5 v hv).1
     have he : v = x := Option.some.inj (Option.some.inj (hvote.symm.trans h.2))
     subst v
     exact ⟨by simp [h.2], hv⟩
@@ -1126,23 +1126,23 @@ theorem das_strict_regular {st : (impl f).State} (hval : (impl f).sem.ValidState
   have S := das_signals hval
   let F := ((impl f).node st n).fast
   have resolve : ∀ i, nodeAssump i = .honest →
-      i = 1 ∧ 0 ∉ b.1 ∧ F.endorsements.claim = true ∧ (0, b.2) ∈ F.inMsgs →
-      (das_strictFacts hval).vote i b.2 ∨ (i = 1 ∧ 0 ∉ b.1 ∧ nodeAssump 0 ≠ .honest) := by
+      i = 5 ∧ 0 ∉ b.1 ∧ F.endorsements.claim = true ∧ (0, b.2) ∈ F.inMsgs →
+      (das_strictFacts hval).vote i b.2 ∨ (i = 5 ∧ 0 ∉ b.1 ∧ nodeAssump 0 ≠ .honest) := by
     rintro _ hh ⟨rfl, absent, claim, advertised⟩
     by_cases h0 : nodeAssump 0 = .honest
-    · obtain ⟨_, v, mv⟩ := S.symbol 1 (S.claim n claim ((node_is_byz_false 1).2 hh))
-      obtain ⟨hv, hin⟩ := S.positive 1 v mv
+    · obtain ⟨_, v, mv⟩ := S.symbol 5 (S.claim n claim ((node_is_byz_false 5).2 hh))
+      obtain ⟨hv, hin⟩ := S.positive 5 v mv
       have ok := (node_is_byz_false 0).2 h0
-      have ev := das_advertised hval 1 hin ok
+      have ev := das_advertised hval 5 hin ok
       have ex := das_advertised hval n advertised ok
       have e : v = b.2 := Option.some.inj (ev.symm.trans ex)
       rw [e] at hv
       exact .inl hv
     · exact .inr ⟨rfl, absent, h0⟩
-  obtain ⟨self, primary, rows, w, hw, hsub, vote⟩ := h
+  obtain ⟨self, primary, rows, w, hw, hsub, k, vote⟩ := h
   have honest := strict_receiver_honest hval self
   refine ⟨hq, fun h0 hh => das_advertised hval n (primary h0) ((node_is_byz_false 0).2 hh),
-    fun i hi hh => ?_, w, hw, hsub, fun i hi hh => ?_⟩
+    fun i hi hh => ?_, w, hw, hsub, k, fun i hi hh => ?_⟩
   · have hb := (node_is_byz_false i).2 hh
     rcases rows i hi with hv | ⟨u, d, hr, ha⟩ | hs
     · exact .inl (V.voteRecv n _ hv hb)
@@ -1150,26 +1150,24 @@ theorem das_strict_regular {st : (impl f).State} (hval : (impl f).sem.ValidState
         ha.map (fun j hv hh' => V.voteRecv n _ hv ((node_is_byz_false j).2 hh'))
           (fun _ e => e.symm ▸ honest)⟩)
     · exact (resolve i hh hs).imp_right (.inr ·)
-  · rcases vote i hi with hv | hs | ⟨haux, h0, had, ⟨u, d⟩, hm⟩
+  · rcases vote i hi with hv | ⟨hk, hs⟩ | ⟨hk, haux, h0, had, ⟨u, d⟩, hm⟩
     · exact .inl (V.voteRecv n _ hv ((node_is_byz_false i).2 hh))
-    · refine (resolve i hh hs).imp_right (fun e => ⟨?_, e.2.1, .inl e.2.2⟩)
-      have h1 : 1 ∈ b.1 := e.1 ▸ hsub hi
-      simpa only [Strict.auxAt, if_pos h1] using e.1
+    · exact (resolve i hh hs).imp_right (fun e => ⟨hk, e.2.1, .inl e.2.2⟩)
     · have hb := (node_is_byz_false i).2 hh
       have hy := (das_advertInv hval).recv n (i, b.2) had hb
       have hvalid := V.recv n (i, b.2) had hb
-      exact .inr ⟨haux, h0, .inr ⟨⟨hy.1, hvalid.1⟩, u, d, G.rowRecv n _ hm hb⟩⟩
+      exact .inr ⟨hk, h0, .inr ⟨haux, ⟨hy.1, hvalid.1⟩, u, d, G.rowRecv n _ hm hb⟩⟩
 
 /-- When the symbol cannot be read literally, the two checked lists
-leave two genuine supporting members apart from 1. For recovery the
+leave two genuine supporting members apart from 5. For recovery the
 substitute voter must be known by name as well. -/
 def AlternativeSupport {st : (impl f).State} (hval : (impl f).sem.ValidState st)
     (x : ConsensusVal) : Prop :=
-  ∃ q d y z, IsQuorum q ∧ 0 ∈ q ∧ 1 ∈ q ∧ d ∉ q ∧ d ∈ participants ∧
-    IsQuorum (replaceOne q d) ∧ nodeAssump 0 ≠ .honest ∧ nodeAssump 1 = .honest ∧
-    (das_symFacts hval).vote 1 y ∧ y ≠ z ∧
+  ∃ q d y z, IsQuorum q ∧ 0 ∈ q ∧ 5 ∈ q ∧ d ∉ q ∧ d ∈ participants ∧
+    IsQuorum (replaceOne q d) ∧ nodeAssump 0 ≠ .honest ∧ nodeAssump 5 = .honest ∧
+    (das_symFacts hval).vote 5 y ∧ y ≠ z ∧
     (nodeAssump d = .honest → (das_symFacts hval).vote d z) ∧
-    ∀ i ∈ q, i ≠ 1 → nodeAssump i = .honest → (das_symFacts hval).back i x
+    ∀ i ∈ q, i ≠ 5 → nodeAssump i = .honest → (das_symFacts hval).back i x
 
 private theorem projectMask {st : (impl f).State} (hval : (impl f).sem.ValidState st)
     {n : ℕ} {q : List ℕ} {P T : ℕ → Prop} (h : ((impl f).node st n).fast.WithMask n q P)
@@ -1190,7 +1188,7 @@ private theorem projectRigid {st : (impl f).State} (hval : (impl f).sem.ValidSta
     {n : ℕ} {x : ConsensusVal} (h7 : participants.length = 7)
     (h0 : nodeAssump 0 ≠ .honest)
     (src : ∃ w, IsWeakQuorum w ∧ ∀ i ∈ w,
-      i ≠ 1 ∧ (i, some x) ∈ ((impl f).node st n).fast.voteMsgs)
+      i ≠ 5 ∧ (i, some x) ∈ ((impl f).node st n).fast.voteMsgs)
     (h : ((impl f).node st n).fast.PairCover x) :
     Strict.Rigid (das_strictFacts hval) x := by
   have V := das_fastInv hval
@@ -1237,51 +1235,51 @@ private theorem projectDouble {st : (impl f).State} (hval : (impl f).sem.ValidSt
     fun i hi hh => V.voteRecv n _ (actual i hi).2 ((node_is_byz_false i).2 hh)
   have prim : nodeAssump 0 = .honest → (das_strictFacts hval).advert b.2 :=
     fun h0 => das_advertised hval n h.primary ((node_is_byz_false 0).2 h0)
-  have read : nodeAssump 0 = .honest ∨ nodeAssump 1 ≠ .honest →
+  have read : nodeAssump 0 = .honest ∨ nodeAssump 5 ≠ .honest →
       Strict.Regular (das_strictFacts hval) b.1 b.2 := by
     intro e
-    refine ⟨hq, fun _ h0 => prim h0, fun i hi hh => ?_, w, hw, hsub,
+    refine ⟨hq, fun _ h0 => prim h0, fun i hi hh => ?_, w, hw, hsub, 5,
       fun i hi hh => .inl (literal i hi hh)⟩
     refine (projectMask hval (T := fun j => (das_strictFacts hval).vote j b.2)
       h.firstMask honest ?_ i hi hh).imp_right Or.inl
     rintro j (rfl | hv) hj
     · have h0 := e.resolve_right (fun hn => hn hj)
-      obtain ⟨_, y, hy⟩ := S.symbol 1 (S.claim n h.claim ((node_is_byz_false 1).2 hj))
-      obtain ⟨hv, hin⟩ := S.positive 1 y hy
-      have ey := das_advertised hval 1 hin ((node_is_byz_false 0).2 h0)
+      obtain ⟨_, y, hy⟩ := S.symbol 5 (S.claim n h.claim ((node_is_byz_false 5).2 hj))
+      obtain ⟨hv, hin⟩ := S.positive 5 y hy
+      have ey := das_advertised hval 5 hin ((node_is_byz_false 0).2 h0)
       have ex : y = b.2 := Option.some.inj (ey.symm.trans (prim h0))
       subst y
       exact hv
     · exact V.voteRecv n _ hv ((node_is_byz_false j).2 hj)
   by_cases h0 : nodeAssump 0 = .honest
   · exact .inl ⟨.direct (read (.inl h0)), .inl (read (.inl h0))⟩
-  by_cases h1 : nodeAssump 1 = .honest
+  by_cases h1 : nodeAssump 5 = .honest
   swap
   · exact .inl ⟨.direct (read (.inr h1)), .inl (read (.inr h1))⟩
   rcases h.extra with ⟨d, member, outvote, outside, second, otherMask⟩ | he
   swap
   · exact .inr (projectRigid hval h7 h0 ⟨w, hw, actual⟩ he)
   left
-  have hb := (node_is_byz_false 1).2 h1
+  have hb := (node_is_byz_false 5).2 h1
   have hsym := S.claim n h.claim hb
-  obtain ⟨_, y, hy⟩ := S.symbol 1 hsym
-  have aux := (das_advertInv hval).recv n (1, z) h.backup hb
-  have valid := V.recv n (1, z) h.backup hb
+  obtain ⟨_, y, hy⟩ := S.symbol 5 hsym
+  have aux := (das_advertInv hval).recv n (5, z) h.backup hb
+  have valid := V.recv n (5, z) h.backup hb
   have hne : y ≠ z := by
     intro he
     subst z
     exact (symbol_different hval hsym).2 y hy aux.1
-  have vy := (S.positive 1 y hy).1
+  have vy := (S.positive 5 y hy).1
   have orig : Strict.Shadow (das_strictFacts hval) b.1
-      (fun i => i = 1 ∨ (das_strictFacts hval).vote i b.2) := by
+      (fun i => i = 5 ∨ (das_strictFacts hval).vote i b.2) := by
     refine ⟨hq, fun i hi hh => ?_, w, hw, hsub, fun i hi hh => .inl (.inr (literal i hi hh))⟩
-    refine (projectMask hval (T := fun j => j = 1 ∨ (das_strictFacts hval).vote j b.2)
+    refine (projectMask hval (T := fun j => j = 5 ∨ (das_strictFacts hval).vote j b.2)
       h.firstMask honest ?_ i hi hh).imp_right Or.inl
     exact fun j hv hj => hv.imp_right (fun e => V.voteRecv n (j, some b.2) e ((node_is_byz_false j).2 hj))
   constructor
   · refine .altered z h.distinct h0 h1 ⟨aux.1, valid.1⟩ ⟨y, vy, hne⟩ orig
       ⟨_, second, fun i hi hh => ?_, w, hw, ?_, fun i hi hh => ?_⟩
-    · refine (projectMask hval (T := fun j => j ≠ 1 ∧ ((das_strictFacts hval).vote j b.2 ∨ (das_strictFacts hval).vote j z))
+    · refine (projectMask hval (T := fun j => j ≠ 5 ∧ ((das_strictFacts hval).vote j b.2 ∨ (das_strictFacts hval).vote j z))
       otherMask honest ?_ i hi hh).imp_right Or.inl
       intro j hv hj
       have hjb := (node_is_byz_false j).2 hj
@@ -1313,7 +1311,7 @@ private theorem projectSwitch {st : (impl f).State} (hval : (impl f).sem.ValidSt
   have mark : ∃ x, ((impl f).node st i).fast.endorsements.mark = some x := by
     rcases hm with m | ⟨rfl, claim⟩
     · exact S.marked n i m hb
-    · exact (S.symbol 1 (S.claim n claim hb)).2
+    · exact (S.symbol 5 (S.claim n claim hb)).2
   obtain ⟨v, mv⟩ := mark
   have vx := (S.positive i v mv).1
   have vy := V.voteRecv n _ hv hb
@@ -1364,10 +1362,10 @@ theorem das_short_back {st : (impl f).State} (hval : (impl f).sem.ValidState st)
     (h : PossibleBack hval i y) : (das_symFacts hval).back i y := by
   rcases h with h | ⟨h0, hn⟩
   · exact h
-  by_cases h1 : i = 1
+  by_cases h1 : i = 5
   · subst i
     obtain ⟨z, hz⟩ := hs.symbolic hh
-    exact ((das_symFacts hval).exclusive 1 z hh ((das_symFacts hval).issued z hh hz) hn).elim
+    exact ((das_symFacts hval).exclusive 5 z hh ((das_symFacts hval).issued z hh hz) hn).elim
   · exact ((das_symFacts hval).exclusive i x hh (hs.explicit i hi h0 h1 hh) hn).elim
 
 
@@ -1520,9 +1518,9 @@ theorem das_symShortcut {st : (impl f).State} (hval : (impl f).sem.ValidState st
     have h0 := (node_is_byz_false 0).2 hh
     exact ⟨V.voteRecv m _ hv h0, das_advertised hval m ha h0⟩
   · intro hh
-    have hs := S.claim m hc ((node_is_byz_false 1).2 hh)
-    obtain ⟨_, y, hy⟩ := S.symbol 1 hs
-    exact ⟨y, hs, (S.positive 1 y hy).1⟩
+    have hs := S.claim m hc ((node_is_byz_false 5).2 hh)
+    obtain ⟨_, y, hy⟩ := S.symbol 5 hs
+    exact ⟨y, hs, (S.positive 5 y hy).1⟩
   · intro i hi h0 h1 hh
     have hb := (node_is_byz_false i).2 hh
     obtain ⟨hm, hvi⟩ := he i hi h0 h1
@@ -1551,14 +1549,14 @@ theorem das_symBack {st : (impl f).State} (hval : (impl f).sem.ValidState st)
 /-- The split case has its own consistency argument. Either a genuine
 ordinary backer lies outside the two anchors or both anchors and the
 named substitute are genuine. In the latter case the substitute has
-irrevocably declined to commit and disagrees with sender 1. -/
+irrevocably declined to commit and disagrees with sender 5. -/
 theorem split_conflict {st : (impl f).State} (hval : (impl f).sem.ValidState st)
     {n : ℕ} {v : ConsensusVal} (h : ((impl f).node st n).fast.SplitSupport v) :
-    (∃ i ∈ ((impl f).node st n).fast.backers v, i ≠ 1 ∧ nodeAssump i = .honest) ∨
-    (nodeAssump 0 = .honest ∧ nodeAssump 1 = .honest ∧
-      ∃ d y z, d ∈ participants ∧ d ≠ 1 ∧ nodeAssump d = .honest ∧
+    (∃ i ∈ ((impl f).node st n).fast.backers v, i ≠ 5 ∧ nodeAssump i = .honest) ∨
+    (nodeAssump 0 = .honest ∧ nodeAssump 5 = .honest ∧
+      ∃ d y z, d ∈ participants ∧ d ≠ 5 ∧ nodeAssump d = .honest ∧
         ((impl f).node st d).fast.grp.state = some none ∧
-        ((impl f).node st 1).fast.vote = some (some y) ∧
+        ((impl f).node st 5).fast.vote = some (some y) ∧
         ((impl f).node st d).fast.vote = some (some z) ∧ y ≠ z) := by
   obtain ⟨_, h0, h1, d, y, z, hp, _, hd, hy, hz, hn, hs, hw⟩ := h
   apply or_iff_not_imp_left.mpr
@@ -1571,7 +1569,7 @@ theorem split_conflict {st : (impl f).State} (hval : (impl f).sem.ValidState st)
     · exact hh
     obtain ⟨hb, he⟩ := List.mem_filter.mp e
     exact (hnone ⟨i, hb, (of_decide_eq_true he).2, hh⟩).elim
-  have b1 := (node_is_byz_false 1).2 (trueHead _ h1)
+  have b1 := (node_is_byz_false 5).2 (trueHead _ h1)
   have bd := (node_is_byz_false d).2 (trueHead _ hw)
   exact ⟨trueHead _ h0, trueHead _ h1, d, y, z, hp, hd, trueHead _ hw,
     (das_groupInv hval).stateRecv n _ hs bd, (das_fastInv hval).voteRecv n _ hy b1,
@@ -1713,8 +1711,8 @@ theorem das_cand_of_votes {st : (impl f).State} (hval : (impl f).sem.ValidState 
     rcases split_conflict hval hb with ⟨j, hj, _, hjh⟩ |
       ⟨_, h1, d, y, z, hp, _, hd, _, hy, hz, hne⟩
     · exact key _ (das_backer_report hval hj hjh)
-    have py := ((das_fastInv hval).vote 1 y hy).1
-    have ey : y = v := Option.some.inj (Option.some.inj (hy.symm.trans (hvote 1 py h1)))
+    have py := ((das_fastInv hval).vote 5 y hy).1
+    have ey : y = v := Option.some.inj (Option.some.inj (hy.symm.trans (hvote 5 py h1)))
     have ez : z = v := Option.some.inj (Option.some.inj (hz.symm.trans (hvote d hp hd)))
     exact (hne (ey.trans ez.symm)).elim
   · exact key _ ⟨n, hn, hh, .inl hc⟩
@@ -2878,19 +2876,19 @@ theorem das_cand_of_short {st : (impl f).State} (hval : (impl f).sem.ValidState 
       have ey : y = u := Option.some.inj (Option.some.inj (hy.symm.trans hu.2))
       have ez : z = v := Option.some.inj (Option.some.inj (hz.symm.trans (hs.other_vote hp hd1 hd)))
       exact (hne ((ey.trans eu).trans ez.symm)).elim
-  · by_cases hn1 : n = 1
+  · by_cases hn1 : n = 5
     · subst n
       obtain ⟨u, hu⟩ := hs.symbolic hh
-      have ht : ((impl f).node st 1).fast.endorsements.symbolic = true := hu.1
+      have ht : ((impl f).node st 5).fast.endorsements.symbolic = true := hu.1
       rcases hk with hf | hk
       · rw [hf] at ht
         cases ht
-      · exact hs.eq_kept (das_symSound hval 1) hh ⟨ht, hv⟩ hk
+      · exact hs.eq_kept (das_symSound hval 5) hh ⟨ht, hv⟩ hk
     · exact hs.eq_nonSymbol hn hh (fun he => (hn1 he).elim) (.inl hv)
-  · by_cases hn1 : n = 1
+  · by_cases hn1 : n = 5
     · subst n
       obtain ⟨u, hu⟩ := hs.symbolic hh
-      have hvu : ((impl f).node st 1).fast.vote = some (some u) := hu.2
+      have hvu : ((impl f).node st 5).fast.vote = some (some u) := hu.2
       rw [hv] at hvu
       cases hvu
     · have hvv : ((impl f).node st n).fast.vote = some (some v) :=
@@ -3108,16 +3106,16 @@ private theorem open_witness {st : (impl f).State} (hval : (impl f).sem.ValidSta
           (hQrep i hi ((node_is_byz_false i).2 hih)).imp id (fun e => e.2.2))
   haveI : StandardConfig 2 := (f_eq_two_of_len7 f h7) ▸ (inferInstance : StandardConfig f)
   obtain ⟨w, hw, hsub, hh⟩ := quorum_exists_honest_weak_quorum hq
-  have apart : ¬ (0 ∈ w ∧ 1 ∈ w) := fun e => h0 (hh 0 e.1).2
-  have member : ∀ i ∈ q, i ≠ 1 → i ∈ participants → nodeAssump i = .honest →
+  have apart : ¬ (0 ∈ w ∧ 5 ∈ w) := fun e => h0 (hh 0 e.1).2
+  have member : ∀ i ∈ q, i ≠ 5 → i ∈ participants → nodeAssump i = .honest →
       i ∈ F.otherBacks b.2 := by
     intro i hi hi1 hp ih
     have hi0 : i ≠ 0 := by rintro rfl; exact h0 ih
     exact List.mem_filter.mpr ⟨counts i hp ih (.inl (hback i hi hi1 ih)), decide_eq_true ⟨hi0, hi1⟩⟩
   constructor
-  · have weak1 : IsWeakQuorum (1 :: F.otherBacks b.2) := by
+  · have weak1 : IsWeakQuorum (5 :: F.otherBacks b.2) := by
       refine is_weak_quorum_superset hw fun i hi => List.mem_cons.mpr ?_
-      by_cases hi1 : i = 1
+      by_cases hi1 : i = 5
       · exact .inl hi1
       exact .inr (member i (hsub hi) hi1 (hh i hi).1 (hh i hi).2)
     have weak0 : IsWeakQuorum (0 :: F.otherBacks b.2) := by
@@ -3146,9 +3144,9 @@ private theorem open_witness {st : (impl f).State} (hval : (impl f).sem.ValidSta
       exact (List.mem_filter.mp (peers i hi he)).1
     | none =>
       have hd0 : d ≠ 0 := by rintro rfl; exact hout hzero
-      have hd1 : d ≠ 1 := by rintro rfl; exact hout hone
+      have hd1 : d ≠ 5 := by rintro rfl; exact hout hone
       refine .inr ⟨h7, weak0, weak1, d, y, z, hdp, hd0, hd1,
-        delivered 1 (V.vote 1 _ hy).1 h1 y hy, delivered d hdp dh z (hz dh), hn, ho,
+        delivered 5 (V.vote 5 _ hy).1 h1 y hy, delivered d hdp dh z (hz dh), hn, ho,
         is_weak_quorum_superset hu fun i hi => List.mem_cons.mpr ?_⟩
       by_cases he : i = d
       · exact .inl he
@@ -3227,8 +3225,8 @@ theorem das_candInput_ne_none {st : (impl f).State} (hval : (impl f).sem.ValidSt
           have hn := ((das_signals hval).symbol n hg.1).1
           subst n
           haveI : StandardConfig 2 := (f_eq_two_of_len7 f h7) ▸ (inferInstance : StandardConfig f)
-          rcases Symbolic.sender_gate (das_symSound hval 1) (hterminal h7)
-            ((node_is_byz_false 1).1 hh) (z := v) ⟨hg.1, hv⟩ with hk | ⟨y, hy⟩
+          rcases Symbolic.sender_gate (das_symSound hval 5) (hterminal h7)
+            ((node_is_byz_false 5).1 hh) (z := v) ⟨hg.1, hv⟩ with hk | ⟨y, hy⟩
           · exact (hg.2 (Fast.keepGate_iff.2 hk)).elim
           · obtain ⟨u, hu⟩ := Fast.triple_exists hy
             rw [hu]

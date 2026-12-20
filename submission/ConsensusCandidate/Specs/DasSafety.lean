@@ -5657,10 +5657,10 @@ def _root_.Das.Fast.StrictRegular (nid : ℕ) (b : Ballot) (F : Fast) : Prop :=
       (∃ u body, (i, (u, body)) ∈ F.grp.rowMsgs ∧
         Strict.Checked strictKey i u b.1 (fun j => (j, some b.2) ∈ F.voteMsgs)
           (fun j => j = nid)) ∨
-      (i = 1 ∧ 0 ∉ b.1 ∧ F.endorsements.claim = true ∧ (0, b.2) ∈ F.inMsgs)) ∧
-    ∃ w, IsWeakQuorum w ∧ w ⊆ b.1 ∧ ∀ i ∈ w, (i, some b.2) ∈ F.voteMsgs ∨
-      (i = 1 ∧ 0 ∉ b.1 ∧ F.endorsements.claim = true ∧ (0, b.2) ∈ F.inMsgs) ∨
-      (i = Strict.auxAt b.1 ∧ 0 ∉ b.1 ∧ (i, b.2) ∈ F.inMsgs ∧ ∃ r, (i, r) ∈ F.grp.rowMsgs)
+      (i = 5 ∧ 0 ∉ b.1 ∧ F.endorsements.claim = true ∧ (0, b.2) ∈ F.inMsgs)) ∧
+    ∃ w, IsWeakQuorum w ∧ w ⊆ b.1 ∧ ∃ k : ℕ, ∀ i ∈ w, (i, some b.2) ∈ F.voteMsgs ∨
+      (i = k ∧ i = 5 ∧ 0 ∉ b.1 ∧ F.endorsements.claim = true ∧ (0, b.2) ∈ F.inMsgs) ∨
+      (i = k ∧ i = Strict.auxAt b.1 ∧ 0 ∉ b.1 ∧ (i, b.2) ∈ F.inMsgs ∧ ∃ r, (i, r) ∈ F.grp.rowMsgs)
 
 /-- The switching sender supplies its own unmarked positive. Other
 supporters must supply both a marked header and the positive vote. -/
@@ -5668,7 +5668,7 @@ def _root_.Das.Fast.StrictSwitch (nid : ℕ) (b : Ballot) (F : Fast) : Prop :=
   nid ∈ b.1 ∧ 0 ∉ b.1 ∧ (∃ x, F.vote = some (some x)) ∧
     F.endorsements.mark = none ∧
     ∀ i ∈ b.1, i ≠ nid → (i, some b.2) ∈ F.voteMsgs ∧
-      (i ∈ F.endorsements.marked ∨ i = 1 ∧ F.endorsements.claim = true)
+      (i ∈ F.endorsements.marked ∨ i = 5 ∧ F.endorsements.claim = true)
 
 omit [ConsensusInputConfig] [ConsensusCommittee] in
 private theorem strictAllowed_spec {i : ℕ} {u q V : List ℕ}
@@ -5838,15 +5838,20 @@ private theorem strictRegular_spec {F : Fast} {x : ConsensusVal} {nid : ℕ} {q 
         (strictPermit_spec he.2).map (fun _ hh => strictVote_spec hh) (fun _ e => e)⟩)
     · simp only [Bool.and_eq_true, decide_eq_true_eq] at he
       exact .inr (.inr ⟨he.1.1.1.2, he.1.1.2, he.1.2, strictPrimary_spec he.2⟩)
-  · refine ⟨_, hs.2, fun i hi => (List.mem_filter.mp hi).1, fun i hi => ?_⟩
+  · refine ⟨_, hs.2, fun i hi => (List.mem_filter.mp hi).1,
+      if deferred then 5 else Strict.auxAt q, fun i hi => ?_⟩
     have h := (List.mem_filter.mp hi).2
     rw [Bool.or_eq_true, Bool.or_eq_true, inNats_iff] at h
     rcases h with (hv | he) | ha
     · exact .inl (strictVote_spec hv)
     · simp only [Bool.and_eq_true, decide_eq_true_eq] at he
-      exact .inr (.inl ⟨he.1.1.1.2, he.1.1.2, he.1.2, strictPrimary_spec he.2⟩)
-    · simp only [Bool.and_eq_true, decide_eq_true_eq] at ha
-      exact .inr (.inr ⟨ha.1.1.1, ha.1.1.2, strictAux_spec ha.2, originRow_spec ha.1.2⟩)
+      have hd := he.1.1.1.1
+      exact .inr (.inl ⟨by simpa only [hd, if_true] using he.1.1.1.2,
+        he.1.1.1.2, he.1.1.2, he.1.2, strictPrimary_spec he.2⟩)
+    · simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at ha
+      have hd := ha.1.1.1.1
+      exact .inr (.inr ⟨by simpa [hd, Strict.auxAt] using ha.1.1.1.2,
+        ha.1.1.1.2, ha.1.1.2, strictAux_spec ha.2, originRow_spec ha.1.2⟩)
 
 omit [ConsensusParticipant] [ConsensusCommittee] in
 private theorem strictSome_spec {F : Fast} (h : F.vote.join.isSome = true) :
@@ -5936,23 +5941,23 @@ private theorem pairFits_spec {x : ConsensusVal} {F : Fast}
 def _root_.Das.Fast.Replacement (nid : ℕ) (b : Ballot) (y : ConsensusVal) (F : Fast) : Prop :=
   ∃ d, d ∈ participants ∧ (d, some y) ∈ F.voteMsgs ∧ d ∉ b.1 ∧
     IsQuorum (replaceOne b.1 d) ∧ F.WithMask nid (replaceOne b.1 d)
-      (fun i => i ≠ 1 ∧ ((i, some b.2) ∈ F.voteMsgs ∨ (i, some y) ∈ F.voteMsgs))
+      (fun i => i ≠ 5 ∧ ((i, some b.2) ∈ F.voteMsgs ∨ (i, some y) ∈ F.voteMsgs))
 
 /-- Two comparisons using the same three or more literal votes. In the
-first roster only position 1 can be interpreted without the value x.
-In the second roster, d replaces 1 and supplies the actual value y. -/
+first roster only position 5 can be interpreted without the value x.
+In the second roster, d replaces 5 and supplies the actual value y. -/
 structure _root_.Das.Fast.DoubleEvidence (nid : ℕ) (b : Ballot) (F : Fast)
     (y : ConsensusVal) : Prop where
   self : (nid, some b.2) ∈ F.voteMsgs ∨ ∃ r, F.grp.row = some r
   claim : F.endorsements.claim = true
   primary : (0, b.2) ∈ F.inMsgs
-  backup : (1, y) ∈ F.inMsgs
+  backup : (5, y) ∈ F.inMsgs
   distinct : b.2 ≠ y
   zero : 0 ∈ b.1
-  one : 1 ∈ b.1
+  one : 5 ∈ b.1
   source : ∃ w, IsWeakQuorum w ∧ w ⊆ b.1 ∧
-    ∀ i ∈ w, i ≠ 1 ∧ (i, some b.2) ∈ F.voteMsgs
-  firstMask : F.WithMask nid b.1 (fun i => i = 1 ∨ (i, some b.2) ∈ F.voteMsgs)
+    ∀ i ∈ w, i ≠ 5 ∧ (i, some b.2) ∈ F.voteMsgs
+  firstMask : F.WithMask nid b.1 (fun i => i = 5 ∨ (i, some b.2) ∈ F.voteMsgs)
   extra : F.Replacement nid b y ∨ F.PairCover b.2
 
 def _root_.Das.Fast.StrongLocal (nid : ℕ) (b : Ballot) (F : Fast) : Prop :=
@@ -6007,7 +6012,7 @@ private theorem doubleTry_spec {nid : ℕ} {F : Fast} {x y : ConsensusVal} {b : 
       swap
       · exact .inr (pairFits_spec hpair)
       have hdv := strictVote_spec hd
-      have hd1 : d ≠ 1 := by intro he; exact hn (he.symm ▸ h1)
+      have hd1 : d ≠ 5 := by intro he; exact hn (he.symm ▸ h1)
       refine .inl ⟨d, (Fast.mem_voters.mp hd).1, hdv, hn, (strictRoster_spec hq2).1, maskOfList hm2 ?_⟩
       intro i hi
       rcases List.mem_cons.mp hi with rfl | hit
@@ -7524,12 +7529,12 @@ theorem _root_.Das.Fast.backers_mono [ConsensusValSerial] {F F' : Fast}
 
 
 /-- A third position is supplied by a follower with a final no-commit
-state. If every ordinary backer lies, each of 0, 1 and that follower
+state. If every ordinary backer lies, each of 0, 5 and that follower
 must be genuine. The last two give incompatible evidence for unanimity. -/
 def _root_.Das.Fast.SplitSupport [ConsensusValSerial] (v : ConsensusVal) (F : Fast) : Prop :=
   participants.length = 7 ∧ IsWeakQuorum (0 :: F.otherBacks v) ∧
-    IsWeakQuorum (1 :: F.otherBacks v) ∧ ∃ d y z, d ∈ participants ∧ d ≠ 0 ∧ d ≠ 1 ∧
-      (1, some y) ∈ F.voteMsgs ∧ (d, some z) ∈ F.voteMsgs ∧ y ≠ z ∧
+    IsWeakQuorum (5 :: F.otherBacks v) ∧ ∃ d y z, d ∈ participants ∧ d ≠ 0 ∧ d ≠ 5 ∧
+      (5, some y) ∈ F.voteMsgs ∧ (d, some z) ∈ F.voteMsgs ∧ y ≠ z ∧
       (d, none) ∈ F.grp.stateMsgs ∧ IsWeakQuorum (d :: F.otherBacks v)
 
 def _root_.Das.Fast.Enough [ConsensusValSerial] (v : ConsensusVal) (F : Fast) : Prop :=
@@ -7546,7 +7551,7 @@ theorem _root_.Das.Fast.enoughBacks_iff {v : ConsensusVal} {F : Fast} :
     inNats_iff]
   constructor
   · rintro ⟨⟨⟨h7, h0⟩, h1⟩, ⟨a, o⟩, ha, ⟨he, _⟩, ⟨d, t⟩, hd, ⟨⟨⟨hd0,hd1⟩, hstate⟩, hw⟩, hv⟩
-    change a = 1 at he
+    change a = 5 at he
     subst a
     cases o with
     | none => cases hv
@@ -7563,7 +7568,7 @@ theorem _root_.Das.Fast.enoughBacks_iff {v : ConsensusVal} {F : Fast} :
         rw [isVoteFor_iff.2 (by rw [hy])] at hv
         cases hv
   · rintro ⟨h7, h0, h1, d, y, z, hp, hd0, hd1, ha, hd, hne, hb, hw⟩
-    refine ⟨⟨⟨h7, h0⟩, h1⟩, (1, some y), ha, ⟨rfl, rfl⟩, (d, some z), hd,
+    refine ⟨⟨⟨h7, h0⟩, h1⟩, (5, some y), ha, ⟨rfl, rfl⟩, (d, some z), hd,
       ⟨⟨⟨hd0, hd1⟩, Group.mem_states.2 ⟨hp, none, hb, rfl⟩⟩, hw⟩, ?_⟩
     change (!isVoteFor y (some z)) = true
     rw [Bool.not_eq_true', Bool.eq_false_iff]
@@ -7619,7 +7624,7 @@ theorem _root_.Das.Fast.reportedNone_iff {F : Fast} {i : ℕ} :
 omit [ConsensusCommittee] in
 theorem _root_.Das.Fast.mem_otherReporters {F : Fast} {i : ℕ}
     {p : Option ConsensusVal → Bool} :
-    i ∈ F.otherReporters p ↔ i ∈ participants ∧ i ≠ 0 ∧ i ≠ 1 ∧
+    i ∈ F.otherReporters p ↔ i ∈ participants ∧ i ≠ 0 ∧ i ≠ 5 ∧
       ∃ o, F.signal i o ∧ p o = true := by
   rw [Fast.otherReporters, List.mem_filter, Bool.and_eq_true, decide_eq_true_iff,
     Fast.reportedWith_iff, and_assoc]
@@ -7982,7 +7987,7 @@ variable [ConsensusValSerial] in
 /-- Content of an honest symbolic packet. The marker concerns a frozen
 positive vote. Relaying an index needs the sender's own checked prefix. -/
 def _root_.Das.SymSent (nid : ℕ) (p : ByteString) (F : Fast) : Prop :=
-  (nid = 1 ∧ F.endorsements.symbolic = true ∧ F.vote.isSome = true ∧ p = symbolPacket) ∨
+  (nid = 5 ∧ F.endorsements.symbolic = true ∧ F.vote.isSome = true ∧ p = symbolPacket) ∨
   (∃ v, F.endorsements.mark = some v ∧ F.vote = some (some v) ∧
     (p = markedPacket (encodeVote (some v)) ∨
       ∃ k, hintVoteAt F.hintOut (transmittedKey k) = some v ∧ p = markedPacket (encodeHintVote k))) ∨
@@ -11781,9 +11786,9 @@ structure SignalInv (st : (impl f).State) : Prop where
   positive : ∀ i v, ((impl f).node st i).fast.endorsements.mark = some v →
     ((impl f).node st i).fast.vote = some (some v) ∧ (0,v) ∈ ((impl f).node st i).fast.inMsgs
   symbol : ∀ i, ((impl f).node st i).fast.endorsements.symbolic = true →
-    i = 1 ∧ ∃ v, ((impl f).node st i).fast.endorsements.mark = some v
-  claim : ∀ m, ((impl f).node st m).fast.endorsements.claim = true → nodeIsByz 1 = false →
-    ((impl f).node st 1).fast.endorsements.symbolic = true
+    i = 5 ∧ ∃ v, ((impl f).node st i).fast.endorsements.mark = some v
+  claim : ∀ m, ((impl f).node st m).fast.endorsements.claim = true → nodeIsByz 5 = false →
+    ((impl f).node st 5).fast.endorsements.symbolic = true
   marked : ∀ m i, i ∈ ((impl f).node st m).fast.endorsements.marked → nodeIsByz i = false →
     ∃ v, ((impl f).node st i).fast.endorsements.mark = some v
   report : ∀ m i o, ((impl f).node st m).fast.signal i o → nodeIsByz i = false →
@@ -11922,7 +11927,7 @@ theorem das_signals {st : (impl f).State} (hv : (impl f).sem.ValidState st) : Si
           · cases h
       · rw [he] at h; exact hold h
     · have hold : ((impl f).node st i).fast.endorsements.symbolic = true →
-          i = 1 ∧ ∃ v, ((impl f).node st' i).fast.endorsements.mark = some v := by
+          i = 5 ∧ ∃ v, ((impl f).node st' i).fast.endorsements.mark = some v := by
         intro h
         obtain ⟨hi,v,ht⟩ := ih.symbol i h
         exact ⟨hi,v,hm i v ht⟩
@@ -11947,17 +11952,17 @@ theorem das_signals {st : (impl f).State} (hv : (impl f).sem.ValidState st) : Si
             exact ⟨h.1.1.1.1.1, v, hmark.trans hu⟩
       · rw [he] at h; exact hold h
     · have hold : ((impl f).node st m).fast.endorsements.claim = true →
-          ((impl f).node st' 1).fast.endorsements.symbolic = true := by
+          ((impl f).node st' 5).fast.endorsements.symbolic = true := by
         intro hx
         have hc := ih.claim m hx hh
-        obtain ⟨-,v,hw⟩ := ih.symbol 1 hc
-        have hq : ((impl f).node st 1).fast.vote.isSome = true := by rw [(ih.positive 1 v hw).1]; rfl
+        obtain ⟨-,v,hw⟩ := ih.symbol 5 hc
+        have hq : ((impl f).node st 5).fast.vote.isSome = true := by rw [(ih.positive 5 v hw).1]; rfl
         exact (step_classification hs hq).2.trans hc
       rcases step_fast hs m with he | ⟨-, he | ⟨msg, hmsg, he⟩⟩
       · rw [he] at h; exact hold h
       · rw [he] at h; exact hold h
       · rw [he] at h
-        change (_ || (decide (msg.1 = 1) && decide (msg.2 = symbolPacket))) = true at h
+        change (_ || (decide (msg.1 = 5) && decide (msg.2 = symbolPacket))) = true at h
         rcases (Bool.or_eq_true _ _).mp h with ho | hn
         · exact hold ho
         simp only [Bool.and_eq_true, decide_eq_true_eq] at hn
@@ -12993,16 +12998,16 @@ theorem received_strict_step {st st' : (impl f).State}
     ((impl f).node st' n).fast.StrongLocal n b ∨
       ((impl f).node st' n).fast.StrictSwitch n b := by
   have hv := step_voteMsgs_mono hs n
-  rcases h with (⟨self, ha, support, w, hq, hw, votes⟩ | ⟨y, h⟩) | ⟨hm, h0, ⟨x, hx⟩, hn, peers⟩
+  rcases h with (⟨self, ha, support, w, hq, hw, k, votes⟩ | ⟨y, h⟩) | ⟨hm, h0, ⟨x, hx⟩, hn, peers⟩
   · left
     left
     refine ⟨self.imp (fun e => hv e) (fun ⟨r, e⟩ => ⟨r, hr r e⟩),
       fun e => signal_inMsgs_mono hs n (ha e), fun i hi => ?_,
-      w, hq, hw, fun i hi => (votes i hi).imp (fun e => hv e)
-        (Or.imp (fun e => ⟨e.1, e.2.1, signal_claim_mono hs n e.2.2.1,
-          signal_inMsgs_mono hs n e.2.2.2⟩)
-          (fun e => ⟨e.1, e.2.1, signal_inMsgs_mono hs n e.2.2.1,
-            e.2.2.2.imp fun _ hh => hrows hh⟩))⟩
+      w, hq, hw, k, fun i hi => (votes i hi).imp (fun e => hv e)
+        (Or.imp (fun ⟨hk, hi, h0, hc, had⟩ => ⟨hk, hi, h0, signal_claim_mono hs n hc,
+          signal_inMsgs_mono hs n had⟩)
+          (fun ⟨hk, hi, h0, had, r, hr'⟩ => ⟨hk, hi, h0, signal_inMsgs_mono hs n had,
+            r, hrows hr'⟩))⟩
     rcases support i hi with h | ⟨u, body, h, hu⟩ | ⟨hi1, h0, hc, had⟩
     · exact .inl (hv h)
     · exact .inr (.inl ⟨u, body, hrows h, hu.map (fun _ e => hv e) (fun _ e => e)⟩)
@@ -13012,17 +13017,17 @@ theorem received_strict_step {st st' : (impl f).State}
       signal_inMsgs_mono hs n h.backup, h.distinct, h.zero, h.one, ?_, ?_, ?_⟩)
     · obtain ⟨w, hw, hs', votes⟩ := h.source
       exact ⟨w, hw, hs', fun i hi => (votes i hi).imp_right (fun e => hv e)⟩
-    · have lift : ∀ i, (i = 1 ∨ (i, some b.2) ∈ ((impl f).node st n).fast.voteMsgs) →
-          (i = 1 ∨ (i, some b.2) ∈ ((impl f).node st' n).fast.voteMsgs) :=
+    · have lift : ∀ i, (i = 5 ∨ (i, some b.2) ∈ ((impl f).node st n).fast.voteMsgs) →
+          (i = 5 ∨ (i, some b.2) ∈ ((impl f).node st' n).fast.voteMsgs) :=
         fun _ e => e.imp_right (fun z => hv z)
       intro i hi
       exact (h.firstMask i hi).imp (lift i) (fun ⟨u, e, hm, hu⟩ =>
         ⟨u, e, hrows hm, hu.map lift (fun _ e => e)⟩)
     · rcases h.extra with ⟨d, hp, hd, hn, hq, hm⟩ | pairs
       · refine .inl ⟨d, hp, hv hd, hn, hq, ?_⟩
-        have lift : ∀ i, (i ≠ 1 ∧ ((i, some b.2) ∈ ((impl f).node st n).fast.voteMsgs ∨
+        have lift : ∀ i, (i ≠ 5 ∧ ((i, some b.2) ∈ ((impl f).node st n).fast.voteMsgs ∨
             (i, some y) ∈ ((impl f).node st n).fast.voteMsgs)) →
-            (i ≠ 1 ∧ ((i, some b.2) ∈ ((impl f).node st' n).fast.voteMsgs ∨
+            (i ≠ 5 ∧ ((i, some b.2) ∈ ((impl f).node st' n).fast.voteMsgs ∨
             (i, some y) ∈ ((impl f).node st' n).fast.voteMsgs)) :=
           fun _ e => ⟨e.1, e.2.imp (fun z => hv z) (fun z => hv z)⟩
         intro i hi
