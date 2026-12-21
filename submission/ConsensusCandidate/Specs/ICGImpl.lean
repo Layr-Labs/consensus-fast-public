@@ -785,21 +785,30 @@ private theorem packBackup_unpackBackup (nid : ℕ) (p : ByteString) :
 
 
 /-- Reserve the empty frame for the reserve’s acknowledgment. The old occupant
-uses the vacated byte instead. This exchange fixes every other payload. -/
+uses the vacated byte instead. This exchange fixes every other payload.
+Extended to sender 6, which has the same empty-frame/one-byte-ack pair
+(zero stub row vs row ack) as sender 1 (own vote vs row ack). -/
 private def claimSwap (src : ℕ) (p : ByteString) : ByteString :=
-  if src = 1 then
+  if src = 1 ∨ src = 6 then
     if p = [80] then [] else if p = [] then [80] else p
   else p
 
 private theorem claimSwap_twice (src : ℕ) (p : ByteString) :
     claimSwap src (claimSwap src p) = p := by
-  by_cases hs : src = 1
-  · subst src
-    by_cases h : p = [80]
-    · rw [h]; rfl
-    by_cases e : p = []
-    · rw [e]; rfl
-    simp [claimSwap, h, e]
+  by_cases hs : src = 1 ∨ src = 6
+  · rcases hs with (hs | hs)
+    · subst src
+      by_cases h : p = [80]
+      · rw [h]; rfl
+      by_cases e : p = []
+      · rw [e]; rfl
+      simp [claimSwap, h, e]
+    · subst src
+      by_cases h : p = [80]
+      · rw [h]; rfl
+      by_cases e : p = []
+      · rw [e]; rfl
+      simp [claimSwap, h, e]
   · simp [claimSwap, hs]
 
 def slimFrame (src : ℕ) (q : ByteString) : ByteString :=
