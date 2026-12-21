@@ -1625,7 +1625,7 @@ end
 /-- Separate advertisements on a serialized link. The ordinary decoder
 drops the extra bytes and fallback proposals use the unpadded encoding. -/
 def inputPadFor (nid : ℕ) (_ : ConsensusVal) : ℕ :=
-  if nid == 0 then 16 else if nid == 1 then 1 else if nid == 2 then 37
+  if nid == 0 then 15 else if nid == 1 then 1 else if nid == 2 then 37
   else if nid == 3 then 48 else if nid == 4 then 22
   else if nid == 5 then 9 else if nid == 6 then 17 else 0
 
