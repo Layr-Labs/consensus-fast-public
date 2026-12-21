@@ -802,15 +802,29 @@ private theorem claimSwap_twice (src : ℕ) (p : ByteString) :
     simp [claimSwap, h, e]
   · simp [claimSwap, hs]
 
+/-- Compress the 2-byte ping `[253, 2]` to the 1-byte `[2]` on the wire.
+The byte `2` is not used by any other single-byte protocol message
+(own vote is `[126]`, row ack is `[80]`/`[]`, inputs start with `247`/`248`,
+and `253` is the escape byte). This saves 80 ns per hop at 100 Mbit/s. -/
+private def pingSwap (p : ByteString) : ByteString :=
+  if p = [253, 2] then [2] else if p = [2] then [253, 2] else p
+
+private theorem pingSwap_twice (p : ByteString) : pingSwap (pingSwap p) = p := by
+  by_cases h1 : p = [253, 2]
+  · rw [h1]; rfl
+  by_cases h2 : p = [2]
+  · rw [h2]; rfl
+  simp [pingSwap, h1, h2]
+
 def slimFrame (src : ℕ) (q : ByteString) : ByteString :=
-  protoFrame (claimSwap src (packBackup src (slimVoteSwap (symWire q))))
+  protoFrame (claimSwap src (packBackup src (slimVoteSwap (pingSwap (symWire q)))))
 
 def slimPayload (src : ℕ) (p : ByteString) : Option ByteString :=
-  (protoPayload p).map fun q => symUnwire (slimVoteSwap (unpackBackup src (claimSwap src q)))
+  (protoPayload p).map fun q => symUnwire (pingSwap (slimVoteSwap (unpackBackup src (claimSwap src q))))
 
 @[simp] theorem slimPayload_slimFrame (src : ℕ) (q : ByteString) :
     slimPayload src (slimFrame src q) = some q := by
-  simp [slimPayload, slimFrame, claimSwap_twice, unpackBackup_packBackup, slimVoteSwap_twice, symUnwire_symWire]
+  simp [slimPayload, slimFrame, claimSwap_twice, unpackBackup_packBackup, slimVoteSwap_twice, pingSwap_twice, symUnwire_symWire]
 
 @[simp] theorem slimPayload_instFrame (src i : ℕ) (q : ByteString) :
     slimPayload src (instFrame i q) = none := by
