@@ -802,15 +802,52 @@ private theorem claimSwap_twice (src : ℕ) (p : ByteString) :
     simp [claimSwap, h, e]
   · simp [claimSwap, hs]
 
+/-- Give participant 3 a single-byte offer. The otherwise valid
+singleton is displaced into the vacated slot. -/
+private def offerSwap (src : ℕ) (p : ByteString) : ByteString :=
+  if src = 3 then
+    if p = [253, 23, 4] then [54] else if p = [54] then [253, 23, 4] else p
+  else p
+
+private theorem offerSwap_twice (src : ℕ) (p : ByteString) :
+    offerSwap src (offerSwap src p) = p := by
+  by_cases hs : src = 3
+  · subst src
+    by_cases h : p = [253, 23, 4]
+    · rw [h]; rfl
+    by_cases e : p = [54]
+    · rw [e]; rfl
+    simp [offerSwap, h, e]
+  · simp [offerSwap, hs]
+
+/-- In the final wire alphabet of 3, allocate the empty datagram
+to a conditional offer and a one-byte tag to the ordinary compact
+acknowledgment. Compose after the offer's own transposition. -/
+private def emptyOffer (src : ℕ) (p : ByteString) : ByteString :=
+  if src = 3 then
+    if p = [54] then [] else if p = [] then [54] else p
+  else p
+
+private theorem emptyOffer_twice (src : ℕ) (p : ByteString) :
+    emptyOffer src (emptyOffer src p) = p := by
+  by_cases hs : src = 3
+  · subst src
+    by_cases h : p = [54]
+    · rw [h]; rfl
+    by_cases e : p = []
+    · rw [e]; rfl
+    simp [emptyOffer, h, e]
+  · simp [emptyOffer, hs]
+
 def slimFrame (src : ℕ) (q : ByteString) : ByteString :=
-  protoFrame (claimSwap src (packBackup src (slimVoteSwap (symWire q))))
+  protoFrame (emptyOffer src (offerSwap src (claimSwap src (packBackup src (slimVoteSwap (symWire q))))))
 
 def slimPayload (src : ℕ) (p : ByteString) : Option ByteString :=
-  (protoPayload p).map fun q => symUnwire (slimVoteSwap (unpackBackup src (claimSwap src q)))
+  (protoPayload p).map fun q => symUnwire (slimVoteSwap (unpackBackup src (claimSwap src (offerSwap src (emptyOffer src q)))))
 
 @[simp] theorem slimPayload_slimFrame (src : ℕ) (q : ByteString) :
     slimPayload src (slimFrame src q) = some q := by
-  simp [slimPayload, slimFrame, claimSwap_twice, unpackBackup_packBackup, slimVoteSwap_twice, symUnwire_symWire]
+  simp [slimPayload, slimFrame, emptyOffer_twice, offerSwap_twice, claimSwap_twice, unpackBackup_packBackup, slimVoteSwap_twice, symUnwire_symWire]
 
 @[simp] theorem slimPayload_instFrame (src i : ℕ) (q : ByteString) :
     slimPayload src (instFrame i q) = none := by
