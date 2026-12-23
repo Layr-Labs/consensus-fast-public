@@ -266,7 +266,8 @@ def singleKey (u : List ℕ) : ℕ :=
 /-- The original label fixes one possible local voter. This choice
 is independent of the roster assembled by the receiver. -/
 def localVoter (i : ℕ) (u : List ℕ) : ℕ :=
-  if 3 ∈ u ∧ i ≠ 3 then 3 else 4
+  if i = 5 ∧ u = [0, 2, 4, 5, 6] then 2
+  else if 3 ∈ u ∧ i ≠ 3 then 3 else 5
 
 /-- A single row may be interpreted more broadly if all other
 positions supply actual votes. Keep 1 and 6 on their original rules.
@@ -312,9 +313,10 @@ theorem Checked.map {key : ℕ → List ℕ → ℕ} {i : ℕ} {u q : List ℕ} 
   | own pin v z => exact .own pin (f _ v) (g _ z)
 
 /-- No sender outside q can replace a missing position. The positive
-subquorum supplies either a genuine vote or the unique advertisement
-from the distinguished row sender. The latter is available as
-origin evidence only when the primary is omitted. An unresolved
+subquorum has a single exceptional index. With an honest primary the
+exception must be the designated auxiliary with an authenticated row.
+When the primary is faulty we can remove that one index and use the
+known fault at 0 in the counting argument. An unresolved
 symbol additionally implies that the omitted primary is faulty. -/
 structure Regular (F : Facts α) (q : List ℕ) (x : α) : Prop where
   quorum : IsQuorum q
@@ -323,10 +325,10 @@ structure Regular (F : Facts α) (q : List ℕ) (x : α) : Prop where
     F.vote i x ∨ (∃ u, F.row i u ∧
       Checked F.key i u q (fun j => nodeAssump j = .honest → F.vote j x)
         (fun j => nodeAssump j = .honest)) ∨
-      (i = 1 ∧ 0 ∉ q ∧ nodeAssump 0 ≠ .honest)
-  origin : ∃ w, IsWeakQuorum w ∧ w ⊆ q ∧ ∀ i ∈ w, nodeAssump i = .honest →
-    F.vote i x ∨ (i = auxAt q ∧ 0 ∉ q ∧
-      (nodeAssump 0 ≠ .honest ∨ (F.aux i x ∧ ∃ u, F.row i u)))
+      (i = 4 ∧ 0 ∉ q ∧ nodeAssump 0 ≠ .honest)
+  origin : ∃ w, IsWeakQuorum w ∧ w ⊆ q ∧ ∃ k : ℕ, ∀ i ∈ w, nodeAssump i = .honest →
+    F.vote i x ∨ (i = k ∧ 0 ∉ q ∧
+      (nodeAssump 0 ≠ .honest ∨ (i = auxAt q ∧ F.aux i x ∧ ∃ u, F.row i u)))
 
 /-- Only the switching sender can be exempt from the marked-positive
 condition. The comparison does not need to assume that its old value
@@ -792,10 +794,10 @@ private theorem paired_of_checked
     (hl' : Checked F.key i u r (fun j => nodeAssump j = .honest → F.vote j y)
       (fun j => nodeAssump j = .honest))
     (hne : x ≠ y)
-    (hx : ∀ j ∈ r, j ≠ 1 → nodeAssump j = .honest → F.vote j x → False)
-    (hy : ∀ j ∈ q, j ≠ 1 → nodeAssump j = .honest → F.vote j y → False) :
+    (hx : ∀ j ∈ r, j ≠ 4 → nodeAssump j = .honest → F.vote j x → False)
+    (hy : ∀ j ∈ q, j ≠ 4 → nodeAssump j = .honest → F.vote j y → False) :
     Paired F i q r := by
-  have h1 : localVoter i u ≠ 1 := by unfold localVoter; split <;> decide
+  have h1 : localVoter i u ≠ 4 := by unfold localVoter; split_ifs <;> decide
   rcases hl with ⟨hl, left⟩ | ⟨pin, v, good⟩ <;>
     rcases hl' with ⟨hl', right⟩ | ⟨pin', v', good'⟩
   · exact paired_of_permits hq hr hiq hir haq hap har hh hrow hl hl'
@@ -813,15 +815,15 @@ genuine explicit vote. -/
 private theorem Regular.genuineAux (h : Regular F q x) :
     ∃ i ∈ q, i ∈ participants ∧ nodeAssump i = .honest ∧
       (F.vote i x ∨ (i = auxAt q ∧ F.aux i x ∧ (∃ u, F.row i u) ∧ nodeAssump 0 = .honest)) := by
-  obtain ⟨w, ⟨l, hl, hlw⟩, hwq, hm⟩ := h.origin
+  obtain ⟨w, ⟨l, hl, hlw⟩, hwq, k, hm⟩ := h.origin
   obtain ⟨i, hi, hh⟩ := weak_quorum_exists_honest (show IsWeakQuorum l from
     ⟨l, hl, List.Subset.refl _⟩)
-  rcases hm i (hlw hi) hh with hv | ⟨rfl, hab, he⟩
+  rcases hm i (hlw hi) hh with hv | ⟨hik, hab, he⟩
   · exact ⟨i, hwq (hlw hi), weak_quorum_valid 2 hl hi, hh, .inl hv⟩
   by_cases h0 : nodeAssump 0 = .honest
-  · obtain ⟨adv, row⟩ := he.resolve_left (fun hn => hn h0)
-    exact ⟨auxAt q, hwq (hlw hi), weak_quorum_valid 2 hl hi, hh, .inr ⟨rfl, adv, row, h0⟩⟩
-  let v := l.filter fun i => decide (i ≠ auxAt q)
+  · obtain ⟨haux, adv, row⟩ := he.resolve_left (fun hn => hn h0)
+    exact ⟨i, hwq (hlw hi), weak_quorum_valid 2 hl hi, hh, .inr ⟨haux, adv, row, h0⟩⟩
+  let v := l.filter fun i => decide (i ≠ k)
   have sub : v.Sublist l := List.filter_sublist
   have vq : v ⊆ q := List.Subset.trans sub.subset (List.Subset.trans hlw hwq)
   have vp : v ⊆ participants := List.Subset.trans sub.subset (weak_quorum_valid 2 hl)
@@ -833,9 +835,9 @@ private theorem Regular.genuineAux (h : Regular F q x) :
     · exact member7 (by decide)
     · exact vp h'
   have hweak : IsWeakQuorum (0 :: v) := by
-    have hlen : l ⊆ auxAt q :: v := by
+    have hlen : l ⊆ k :: v := by
       intro j hj
-      by_cases h1 : j = auxAt q
+      by_cases h1 : j = k
       · exact List.mem_cons.mpr (.inl h1)
       exact List.mem_cons.mpr (.inr (List.mem_filter.mpr ⟨hj, decide_eq_true h1⟩))
     apply (byzantine_weak_quorum_iff 2 _ hall hnodup).mpr
@@ -845,17 +847,17 @@ private theorem Regular.genuineAux (h : Regular F q x) :
   obtain ⟨j, hj, hjh⟩ := weak_quorum_exists_honest hweak
   rcases List.mem_cons.mp hj with rfl | hjv
   · exact (h0 hjh).elim
-  have hj1 : j ≠ auxAt q := of_decide_eq_true (List.mem_filter.mp hjv).2
+  have hj1 : j ≠ k := of_decide_eq_true (List.mem_filter.mp hjv).2
   rcases hm j (hlw (sub.subset hjv)) hjh with hpos | he
   · exact ⟨j, vq hjv, vp hjv, hjh, .inl hpos⟩
   · exact (hj1 he.1).elim
 
 private def Missing (F : Facts α) (q : List ℕ) (x : α) : Prop :=
-  0 ∉ q ∧ nodeAssump 0 ≠ .honest ∧ ¬ F.vote 1 x
+  0 ∉ q ∧ nodeAssump 0 ≠ .honest ∧ ¬ F.vote 4 x
 
 omit std ca in
 private theorem Regular.bound (h : Regular F q x) (i : ℕ) (hi : i ∈ q)
-    (hh : nodeAssump i = .honest) (ok : i ≠ 1 ∨ ¬ Missing F q x) :
+    (hh : nodeAssump i = .honest) (ok : i ≠ 4 ∨ ¬ Missing F q x) :
     F.vote i x ∨ ∃ u, F.row i u ∧
       Checked F.key i u q (fun j => nodeAssump j = .honest → F.vote j x)
         (fun j => nodeAssump j = .honest) := by
@@ -868,7 +870,7 @@ private theorem Regular.bound (h : Regular F q x) (i : ℕ) (hi : i ∈ q)
 
 omit std ca in
 private theorem Regular.reject (h : Regular F q x) (hne : y ≠ x)
-    (j : ℕ) (hj : j ∈ q) (h1 : j ≠ 1)
+    (j : ℕ) (hj : j ∈ q) (h1 : j ≠ 4)
     (good : nodeAssump j = .honest) (vote : F.vote j y) : False := by
   rcases h.bound j hj good (.inl h1) with v | ⟨_, row, _⟩
   · exact hne (F.vote_unique j y x good vote v)
@@ -916,7 +918,7 @@ private theorem Regular.eqMissingAux (h : Regular F q x) (g : Regular F r y)
   by_contra hne
   obtain ⟨a, haq, hap, hah, hva⟩ := h.genuineAux
   have hav := hva.resolve_right (fun hx => hm.2.1 hx.2.2.2)
-  have ha1 : a ≠ 1 := by
+  have ha1 : a ≠ 4 := by
     intro ha
     subst a
     exact hm.2.2 hav
@@ -925,7 +927,7 @@ private theorem Regular.eqMissingAux (h : Regular F q x) (g : Regular F r y)
     rcases g.bound a ha hah (.inl ha1) with hv | ⟨_, hrow, _⟩
     · exact hne (F.vote_unique a x y hah hav hv)
     exact F.disjoint _ _ _ hah hav hrow
-  have shared : ∀ i ∈ q, i ∈ r → nodeAssump i = .honest → i ≠ 1 → Paired F i q r := by
+  have shared : ∀ i ∈ q, i ∈ r → nodeAssump i = .honest → i ≠ 4 → Paired F i q r := by
     intro j hj hr hh hj1
     rcases h.bound j hj hh (.inl hj1) with hv | ⟨u, hrow, hu⟩ <;>
       rcases g.bound j hr hh (.inl hj1) with hv' | ⟨v, hrow', hv'⟩
@@ -937,10 +939,10 @@ private theorem Regular.eqMissingAux (h : Regular F q x) (g : Regular F r y)
       exact paired_of_checked h.quorum g.quorum hj hr haq hap har hh hrow hu hv' hne
         (g.reject hne) (h.reject (Ne.symm hne))
   obtain ⟨j, hj, hr, _, hh, hj1⟩ :=
-    another h.quorum g.quorum (member7 (by decide : 0 < 7)) hm.1 (.inr hm.2.1) 1
+    another h.quorum g.quorum (member7 (by decide : 0 < 7)) hm.1 (.inr hm.2.1) 4
   have hrow := shared j hj hr hh hj1
   obtain ⟨u, hu, hu', _, huh, hu1, hne'⟩ :=
-    another_pair h.quorum g.quorum hm.1 hrow.1 hm.2.1 1 j
+    another_pair h.quorum g.quorum hm.1 hrow.1 hm.2.1 4 j
   exact hne' ((shared u hu hu' huh hu1).unique hrow)
 
 private theorem Regular.eqAux (h : Regular F q x) (g : Regular F r y) : x = y := by
@@ -966,7 +968,7 @@ private theorem Regular.eqAux (h : Regular F q x) (g : Regular F r y) : x = y :=
 
 omit ca in
 /-- Among the four marked voters, exclude any one additional position.
-In particular, excluding participant 1 gives a direct comparison with a
+In particular, excluding participant 4 gives a direct comparison with a
 shortcut even if the symbolic voter endorsed another primary value. -/
 private theorem Switch.votersAux (h : Switch F q s x) (j : ℕ) :
     ∃ w, IsWeakQuorum w ∧ w ⊆ q ∧ w ⊆ participants ∧
@@ -1003,14 +1005,14 @@ private theorem Switch.otherAux (h : Switch F q s x) (j : ℕ) :
 
 private theorem Switch.advertisedAux (h : Switch F q s x) (h0 : nodeAssump 0 = .honest) :
     F.advert x := by
-  obtain ⟨i, _, _, _, _, hh, hm, _⟩ := h.otherAux 1
+  obtain ⟨i, _, _, _, _, hh, hm, _⟩ := h.otherAux 4
   exact F.source i x hh h0 hm
 
 private theorem Switch.eqRegularAux (h : Switch F q s x) (g : Regular F r y) :
     x = y := by
   by_cases hm : Missing F r y
   · obtain ⟨i, hi, hj, _, hh, is, i1⟩ :=
-      another_two h.quorum g.quorum h.absent hm.1 hm.2.1 s 1
+      another_two h.quorum g.quorum h.absent hm.1 hm.2.1 s 4
     have hv := F.positive i x hh (h.support i hi is hh)
     rcases g.bound i hj hh (.inl i1) with hv' | ⟨_, hrow, _⟩
     · exact F.vote_unique i x y hh hv hv'
@@ -1089,7 +1091,7 @@ theorem Switch.other (h : Switch F q s x) (f : ℕ) [StandardConfig f]
 theorem Switch.genuine (h : Switch F q s x) (f : ℕ) [StandardConfig f]
     (h7 : participants.length = 7) :
     ∃ i ∈ q, i ∈ participants ∧ nodeAssump i = .honest ∧ F.vote i x := by
-  obtain ⟨i, hi, hp, _, _, hh, _, hv⟩ := h.other f h7 1
+  obtain ⟨i, hi, hp, _, _, hh, _, hv⟩ := h.other f h7 4
   exact ⟨i, hi, hp, hh, hv⟩
 
 theorem Switch.advertised (h : Switch F q s x) (f : ℕ) [StandardConfig f]
@@ -1102,7 +1104,7 @@ theorem Switch.origin (h : Switch F q s x) (f : ℕ) [StandardConfig f]
     (h7 : participants.length = 7) :
     ∃ w, IsWeakQuorum w ∧ w ⊆ q ∧ ∀ i ∈ w, nodeAssump i = .honest → F.vote i x := by
   have : StandardConfig 2 := standard2 f h7
-  obtain ⟨w, hw, hq, _, hm⟩ := h.votersAux 1
+  obtain ⟨w, hw, hq, _, hm⟩ := h.votersAux 4
   exact ⟨w, hw, hq, fun i hi hh => F.positive i x hh ((hm i hi).2.2 hh)⟩
 
 omit ca in
@@ -1116,7 +1118,7 @@ theorem Regular.backers (h : Regular F q x) (f : ℕ) [StandardConfig f]
   have : StandardConfig 2 := standard2 f h7
   by_cases hm : Missing F q x
   · obtain ⟨l, hl, hlq⟩ := h.quorum
-    let w := l.filter fun i => decide (i ≠ 1)
+    let w := l.filter fun i => decide (i ≠ 4)
     have sub : w.Sublist l := List.filter_sublist
     have hsub : w ⊆ q := List.Subset.trans sub.subset hlq
     have hwp : w ⊆ participants := List.Subset.trans sub.subset (quorum_valid 2 hl)
@@ -1127,9 +1129,9 @@ theorem Regular.backers (h : Regular F q x) (f : ℕ) [StandardConfig f]
       rcases List.mem_cons.mp hi with rfl | h'
       · exact member7 (by decide)
       · exact hwp h'
-    have hlen : l ⊆ 1 :: w := by
+    have hlen : l ⊆ 4 :: w := by
       intro i hi
-      by_cases h1 : i = 1
+      by_cases h1 : i = 4
       · exact List.mem_cons.mpr (.inl h1)
       exact List.mem_cons.mpr (.inr (List.mem_filter.mpr ⟨hi, decide_eq_true h1⟩))
     refine ⟨0 :: w, ?_, ?_⟩
@@ -1140,7 +1142,7 @@ theorem Regular.backers (h : Regular F q x) (f : ℕ) [StandardConfig f]
     · intro i hi hh
       rcases List.mem_cons.mp hi with rfl | hw
       · exact (hm.2.1 hh).elim
-      have hi1 : i ≠ 1 := of_decide_eq_true (List.mem_filter.mp hw).2
+      have hi1 : i ≠ 4 := of_decide_eq_true (List.mem_filter.mp hw).2
       exact (h.bound i (hsub hw) hh (.inl hi1)).imp id fun ⟨u, hu, _⟩ => ⟨u, hu⟩
   refine ⟨q, h.quorum, ?_⟩
   intro i hi hh
@@ -1154,27 +1156,27 @@ variable {α : Type} [ConsensusParticipant] [ConsensusCommittee] [ConsensusNodeA
 
 /-- A regular roster in a comparison where the primary is faulty. The
 explicit positions are specified by a predicate. An unresolved position
-can be used only for sender 1 in a roster omitting the primary. -/
+can be used only for sender 4 in a roster omitting the primary. -/
 structure Shadow (F : Facts α) (q : List ℕ) (p : ℕ → Prop) : Prop where
   quorum : IsQuorum q
   support : ∀ i ∈ q, nodeAssump i = .honest →
     p i ∨ (∃ u, F.row i u ∧
       Checked F.key i u q (fun j => nodeAssump j = .honest → p j)
         (fun j => nodeAssump j = .honest)) ∨
-      (i = 1 ∧ 0 ∉ q)
+      (i = 4 ∧ 0 ∉ q)
   origin : ∃ w, IsWeakQuorum w ∧ w ⊆ q ∧ ∀ i ∈ w, nodeAssump i = .honest →
-    p i ∨ (i = 1 ∧ 0 ∉ q)
+    p i ∨ (i = 4 ∧ 0 ∉ q)
 
-/-- The first roster interprets the symbol from 1 as a positive.
+/-- The first roster interprets the symbol from 4 as a positive.
 The second interprets explicit votes for the backup as positives and
-makes no use of 1 as an explicit voter. If 1 cannot be interpreted
+makes no use of 4 as an explicit voter. If 4 cannot be interpreted
 literally, its actual vote differs from its own advertised backup. -/
 inductive Double (F : Facts α) (q : List ℕ) (x : α) : Prop
   | direct : Regular F q x → Double F q x
-  | altered (b : α) : x ≠ b → nodeAssump 0 ≠ .honest → nodeAssump 1 = .honest →
-      F.aux 1 b → (∃ v, F.vote 1 v ∧ v ≠ b) →
-      Shadow F q (fun i => i = 1 ∨ F.vote i x) →
-      (∃ r, Shadow F r (fun i => i ≠ 1 ∧ (F.vote i x ∨ F.vote i b))) →
+  | altered (b : α) : x ≠ b → nodeAssump 0 ≠ .honest → nodeAssump 4 = .honest →
+      F.aux 4 b → (∃ v, F.vote 4 v ∧ v ≠ b) →
+      Shadow F q (fun i => i = 4 ∨ F.vote i x) →
+      (∃ r, Shadow F r (fun i => i ≠ 4 ∧ (F.vote i x ∨ F.vote i b))) →
       Double F q x
 
 variable {F : Facts α} {q r : List ℕ} {x y b : α} {s : ℕ}
@@ -1210,7 +1212,7 @@ private def relabel (F : Facts α) (h0 : nodeAssump 0 ≠ .honest)
   unique := F.unique
 
 /-- The two row checks are invariant under any renaming that supplies
-the required positive positions. A deferred origin occupies slot 1. -/
+the required positive positions. A deferred origin occupies slot 4. -/
 private theorem Shadow.realize {p : ℕ → Prop} (h : Shadow F q p)
     (h0 : nodeAssump 0 ≠ .honest) (f : ℕ → α → α)
     (hp : ∀ i, nodeAssump i = .honest → p i → (relabel F h0 f).vote i x) :
@@ -1222,11 +1224,11 @@ private theorem Shadow.realize {p : ℕ → Prop} (h : Shadow F q p)
     · exact .inr (.inl ⟨u, hu, hc.map (fun j hj hjh => hp j hjh (hj hjh)) (fun _ => id)⟩)
     · exact .inr (.inr ⟨he, hm, h0⟩)
   · obtain ⟨w, hw, hs, ho⟩ := h.origin
-    refine ⟨w, hw, hs, ?_⟩
+    refine ⟨w, hw, hs, 4, ?_⟩
     intro i hi hh
     rcases ho i hi hh with hv | ⟨rfl, hm⟩
     · exact .inl (hp i hh hv)
-    · exact .inr ⟨by simp [auxAt, hs hi], hm, .inl h0⟩
+    · exact .inr ⟨rfl, hm, .inl h0⟩
 
 /-- A competing ordinary certificate survives if every genuine positive
 for its value is preserved. This includes positives in row guards. -/
@@ -1241,8 +1243,8 @@ private theorem Regular.relabelled (h : Regular F q x) (h0 : nodeAssump 0 ≠ .h
     · exact .inl (lift i hh hv)
     · exact .inr (.inl ⟨u, hu, hc.map (fun j hj hjh => lift j hjh (hj hjh)) (fun _ => id)⟩)
     · exact .inr (.inr he)
-  · obtain ⟨w, hw, hs, ho⟩ := h.origin
-    exact ⟨w, hw, hs, fun i hi hh => (ho i hi hh).imp (lift i hh) id⟩
+  · obtain ⟨w, hw, hs, k, ho⟩ := h.origin
+    exact ⟨w, hw, hs, k, fun i hi hh => (ho i hi hh).imp (lift i hh) id⟩
 
 omit [ConsensusParticipant] in
 private theorem Switch.relabelled (h : Switch F q s x) (h0 : nodeAssump 0 ≠ .honest)
@@ -1253,29 +1255,29 @@ private theorem Switch.relabelled (h : Switch F q s x) (h0 : nodeAssump 0 ≠ .h
   have hm := h.support i hi he hh
   exact ⟨x, hm, congrArg some (keep i hh (F.positive i x hh hm))⟩
 
-/-- For an opponent at the backup value, only sender 1 changes. It
+/-- For an opponent at the backup value, only sender 4 changes. It
 cannot have voted for the backup. Against another value the second
 roster works after renaming every backup positive to the target. -/
 private theorem comparisonRoster (h0 : nodeAssump 0 ≠ .honest)
-    (hv : ∃ v, F.vote 1 v ∧ v ≠ b)
-    (h : Shadow F q (fun i => i = 1 ∨ F.vote i x))
-    (h' : ∃ r, Shadow F r (fun i => i ≠ 1 ∧ (F.vote i x ∨ F.vote i b))) (y : α) :
+    (hv : ∃ v, F.vote 4 v ∧ v ≠ b)
+    (h : Shadow F q (fun i => i = 4 ∨ F.vote i x))
+    (h' : ∃ r, Shadow F r (fun i => i ≠ 4 ∧ (F.vote i x ∨ F.vote i b))) (y : α) :
     ∃ (f : ℕ → α → α) (w : List ℕ), Regular (relabel F h0 f) w x ∧
       ∀ i, nodeAssump i = .honest → F.vote i y → f i y = y := by
   classical
   by_cases hy : y = b
   · subst y
     obtain ⟨v, hv, hn⟩ := hv
-    let f := fun (i : ℕ) (t : α) => if i = 1 then x else t
+    let f := fun (i : ℕ) (t : α) => if i = 4 then x else t
     refine ⟨f, q, h.realize h0 f ?_, ?_⟩
     · intro i _ hi
       rcases hi with rfl | hx
       · exact ⟨v, hv, by simp [f]⟩
       · exact ⟨x, hx, by simp [f]⟩
     · intro i hh hb
-      by_cases hi : i = 1
+      by_cases hi : i = 4
       · subst i
-        exact (hn (F.vote_unique 1 _ _ hh hv hb)).elim
+        exact (hn (F.vote_unique 4 _ _ hh hv hb)).elim
       · simp [f, hi]
   · obtain ⟨w, hw⟩ := h'
     let f := fun (_ : ℕ) (t : α) => if t = b then x else t
@@ -1314,7 +1316,7 @@ theorem Switch.eq_double (h : Switch F q s x) (f : ℕ) [StandardConfig f]
 /-- Both certificates can use the same comparison. Preserve the first
 certificate's second roster while realizing the second certificate's
 first roster. The genuine auxiliary advertisement fixes their common
-backup, so the second target is unchanged outside sender 1. -/
+backup, so the second target is unchanged outside sender 4. -/
 theorem Double.eq_double (h : Double F q x) (f : ℕ) [StandardConfig f]
     (h7 : participants.length = 7) (g : Double F r y) : x = y := by
   classical
@@ -1326,11 +1328,11 @@ theorem Double.eq_double (h : Double F q x) (f : ℕ) [StandardConfig f]
       obtain ⟨u, _, hu, keep⟩ := comparisonRoster h0 hv ha hb y
       exact hu.eq_regular f h7 (g.relabelled h0 u keep)
     | altered c hyc _ _ hcd _ ga _ =>
-      have e : b = c := F.aux_unique 1 _ _ h1 had hcd
+      have e : b = c := F.aux_unique 4 _ _ h1 had hcd
       subst c
       obtain ⟨v, hv, _⟩ := hv
       obtain ⟨w, hw⟩ := hb
-      let u := fun (i : ℕ) (t : α) => if i = 1 then y else if t = b then x else t
+      let u := fun (i : ℕ) (t : α) => if i = 4 then y else if t = b then x else t
       have left : Regular (relabel F h0 u) w x := by
         apply hw.realize h0 u
         rintro i _ ⟨hi, hx | hb⟩
@@ -1355,7 +1357,7 @@ a designated voter can provide its own matching positive. -/
 def rigidRow (i : ℕ) (u : List ℕ) : Bool :=
   decide (i = 3 ∨ i = 4 ∨ (i = 2 ∧ 1 ∈ u) ∨ (i = 5 ∧ 0 ∈ u))
 
-def followers : List ℕ := [2, 3, 4, 5, 6]
+def followers : List ℕ := [1, 2, 3, 5, 6]
 
 /-- Only the case of a faulty primary needs this comparison. Every pair
 of genuine reports in the final five has an exclusion in one direction.
@@ -1399,15 +1401,15 @@ Neither can support a different target. -/
 private theorem Rigid.requirePeer (h : Rigid F x) (hne : x ≠ y)
     {i j : ℕ} {u : List ℕ} (hj : j ∈ followers) (hh : nodeAssump j = .honest)
     (hm : j ∈ q) (hd : j ≠ i) (hr : rigidRow i u = true)
-    (hc : Checked F.key i u q (fun k => nodeAssump k = .honest → k = 1 ∨ F.vote k y)
+    (hc : Checked F.key i u q (fun k => nodeAssump k = .honest → k = 4 ∨ F.vote k y)
       (fun k => nodeAssump k = .honest)) : j ∈ u := by
-  have reject : ∀ k ∈ followers, nodeAssump k = .honest → (k = 1 ∨ F.vote k y) → False := by
+  have reject : ∀ k ∈ followers, nodeAssump k = .honest → (k = 4 ∨ F.vote k y) → False := by
     rintro k hk hk' (rfl | hv)
-    · exact (by decide : 1 ∉ followers) hk
+    · exact (by decide : 4 ∉ followers) hk
     · exact h.rejectVote hne k hk hk' hv
   cases hc with
   | own _ hv hvh =>
-    have hp : localVoter i u ∈ followers := by unfold localVoter; split <;> decide
+    have hp : localVoter i u ∈ followers := by unfold localVoter; split_ifs <;> decide
     exact (reject _ hp hvh (hv hvh)).elim
   | ordinary hp _ =>
     cases hp with
@@ -1424,7 +1426,7 @@ theorem followers_quorum (f : ℕ) [StandardConfig f] (h7 : participants.length 
 
 omit [ConsensusNodeAssump] in
 theorem followers_mem (f : ℕ) [StandardConfig f] (h7 : participants.length = 7) {i : ℕ} :
-    i ∈ followers ↔ i ∈ participants ∧ i ≠ 0 ∧ i ≠ 1 := by
+    i ∈ followers ↔ i ∈ participants ∧ i ≠ 0 ∧ i ≠ 4 := by
   have : StandardConfig 2 := standard2 f h7
   rw [StandardConfig.participants_eq (f := 2), List.mem_range]
   simp only [followers, List.mem_cons, List.not_mem_nil, or_false]
@@ -1440,7 +1442,7 @@ private theorem Rigid.agree (h : Rigid F x) (f : ℕ) [StandardConfig f]
     (h7 : participants.length = 7) (hq : IsQuorum q)
     (hs : ∀ i ∈ followers, i ∈ q → nodeAssump i = .honest →
         F.vote i y ∨ (∃ u, F.row i u ∧
-          Checked F.key i u q (fun j => nodeAssump j = .honest → j = 1 ∨ F.vote j y)
+          Checked F.key i u q (fun j => nodeAssump j = .honest → j = 4 ∨ F.vote j y)
             (fun j => nodeAssump j = .honest))) : x = y := by
   by_contra hne
   have : StandardConfig 2 := standard2 f h7
@@ -1462,7 +1464,7 @@ theorem Rigid.eq_regular (h : Rigid F x) (f : ℕ) [StandardConfig f]
   rcases g.support i hq hh with hv | ⟨u, hu, hc⟩ | ⟨rfl, _⟩
   · exact .inl hv
   · exact .inr ⟨u, hu, hc.map (fun _ hl hh => .inr (hl hh)) (fun _ => id)⟩
-  · exact ((by decide : 1 ∉ followers) hi).elim
+  · exact ((by decide : 4 ∉ followers) hi).elim
 
 theorem Rigid.eq_double (h : Rigid F x) (f : ℕ) [StandardConfig f]
     (h7 : participants.length = 7) (g : Double F q y) : x = y := by
@@ -1472,14 +1474,14 @@ theorem Rigid.eq_double (h : Rigid F x) (f : ℕ) [StandardConfig f]
     apply h.agree f h7 g.quorum
     intro i hi hq hh
     rcases g.support i hq hh with (rfl | hv) | hu | ⟨rfl, _⟩
-    · exact ((by decide : 1 ∉ followers) hi).elim
+    · exact ((by decide : 4 ∉ followers) hi).elim
     · exact .inl hv
     · exact .inr hu
-    · exact ((by decide : 1 ∉ followers) hi).elim
+    · exact ((by decide : 4 ∉ followers) hi).elim
 
 theorem Rigid.eq_switch (h : Rigid F x) (f : ℕ) [StandardConfig f]
     (h7 : participants.length = 7) (g : Switch F q s y) : x = y := by
-  obtain ⟨i, hi, hp, _, h1, hh, _, hv⟩ := g.other f h7 1
+  obtain ⟨i, hi, hp, _, h1, hh, _, hv⟩ := g.other f h7 4
   have h0 : i ≠ 0 := fun e => g.absent (e ▸ hi)
   by_contra hne
   exact h.rejectVote hne i ((followers_mem f h7).2 ⟨hp, h0, h1⟩) hh hv

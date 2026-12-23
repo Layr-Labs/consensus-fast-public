@@ -3,7 +3,7 @@ import Consensus.Model.ConfigByzantineStandard
 /-!
 # One symbolic vote
 
-The primary is 0. Only 1 can issue a symbolic vote. The remaining
+The primary is 0. Only 4 can issue a symbolic vote. The remaining
 participants have to supply explicit endorsements for the shortcut.
 These lemmas describe the interface between authenticated records and
 the agreement and progress obligations of the public candidate stage.
@@ -29,7 +29,7 @@ structure Facts (α : Type) where
   vote_support : ∀ i x, nodeAssump i = .honest → vote i x → back i x
   positive : ∀ i x, nodeAssump i = .honest → mark i (some x) → vote i x
   exclusive : ∀ i x, nodeAssump i = .honest → mark i (some x) → ¬ mark i none
-  issued : ∀ x, nodeAssump 1 = .honest → symbol x → mark 1 (some x)
+  issued : ∀ x, nodeAssump 4 = .honest → symbol x → mark 4 (some x)
   source : ∀ i x, nodeAssump i = .honest → nodeAssump 0 = .honest →
     mark i (some x) → advert x
   unique : ∀ x y, nodeAssump 0 = .honest → advert x → advert y → y = x
@@ -37,11 +37,11 @@ structure Facts (α : Type) where
 variable [ConsensusParticipant]
 
 /-- The implications of an authenticated shortcut for honest senders.
-No identity except 1 is allowed to use an unresolved vote. -/
+No identity except 4 is allowed to use an unresolved vote. -/
 structure Short (F : Facts α) (x : α) : Prop where
   primary : nodeAssump 0 = .honest → F.vote 0 x ∧ F.advert x
-  symbolic : nodeAssump 1 = .honest → ∃ z, F.symbol z
-  explicit : ∀ i ∈ participants, i ≠ 0 → i ≠ 1 → nodeAssump i = .honest →
+  symbolic : nodeAssump 4 = .honest → ∃ z, F.symbol z
+  explicit : ∀ i ∈ participants, i ≠ 0 → i ≠ 4 → nodeAssump i = .honest →
     F.mark i (some x)
 
 /-- Received records can be incomplete. A faulty sender can give
@@ -57,7 +57,7 @@ def Complete (R : ℕ → Option α → Prop) : Prop :=
 /-- Every member of this list has the stated property and belongs
 to the committee outside the two special roles. -/
 def Others (P : ℕ → Prop) (q : List ℕ) : Prop :=
-  ∀ i ∈ q, i ∈ participants ∧ i ≠ 0 ∧ i ≠ 1 ∧ P i
+  ∀ i ∈ q, i ∈ participants ∧ i ≠ 0 ∧ i ≠ 4 ∧ P i
 
 variable [ConsensusCommittee]
 
@@ -68,7 +68,7 @@ def Compatible (R : ℕ → Option α → Prop) (y : α) : Prop :=
 
 /-- Additional test on a candidate taken from open group states. -/
 def OpenGate (R : ℕ → Option α → Prop) (y : α) : Prop :=
-  R 1 none ∨ Compatible R y
+  R 4 none ∨ Compatible R y
 
 /-- Three distinct other senders endorse y. -/
 def Triple (R : ℕ → Option α → Prop) (y : α) : Prop :=
@@ -87,8 +87,8 @@ section Safety
 
 variable {F : Facts α} {x y z : α} {i : ℕ} {R : ℕ → Option α → Prop}
 
-/-- Every honest participant except 1 voted for the shortcut value. -/
-theorem Short.other_vote (h : Short F x) (hp : i ∈ participants) (hi : i ≠ 1)
+/-- Every honest participant except 4 voted for the shortcut value. -/
+theorem Short.other_vote (h : Short F x) (hp : i ∈ participants) (hi : i ≠ 4)
     (hh : nodeAssump i = .honest) : F.vote i x := by
   by_cases h0 : i = 0
   · subst i
@@ -97,19 +97,19 @@ theorem Short.other_vote (h : Short F x) (hp : i ∈ participants) (hi : i ≠ 1
 
 /-- A shortcut permits no honest exception that did not issue a symbol. -/
 theorem Short.eq_nonSymbol (h : Short F x) (hp : i ∈ participants)
-    (hh : nodeAssump i = .honest) (hn : i = 1 → ¬ ∃ w, F.symbol w)
+    (hh : nodeAssump i = .honest) (hn : i = 4 → ¬ ∃ w, F.symbol w)
     (hy : F.back i y) : y = x := by
-  have hi : i ≠ 1 := by
+  have hi : i ≠ 4 := by
     intro he
     subst i
     exact hn rfl (h.symbolic hh)
   exact F.vote_back i x y hh (h.other_vote hp hi hh) hy
 
 /-- A mismatch at an honest symbolic sender implies an equivocating primary. -/
-theorem Short.dissent (h : Short F x) (he : nodeAssump 1 = .honest)
+theorem Short.dissent (h : Short F x) (he : nodeAssump 4 = .honest)
     (hs : F.symbol z) (hne : z ≠ x) : nodeAssump 0 ≠ .honest := by
   intro h0
-  exact hne (F.unique x z h0 (h.primary h0).2 (F.source 1 z he h0 (F.issued z he hs)))
+  exact hne (F.unique x z h0 (h.primary h0).2 (F.source 4 z he h0 (F.issued z he hs)))
 
 variable [ha : ConsensusAssump]
 include ha
@@ -144,15 +144,15 @@ theorem Short.eq_open (h : Short F x) (hs : Sound F R)
     (hg : OpenGate R y) : y = x := by
   obtain ⟨j, hj, hh⟩ := weak_quorum_exists_honest hq
   obtain ⟨hp, hback⟩ := hb j hj hh
-  by_cases hj1 : j = 1
+  by_cases hj1 : j = 4
   · subst j
     obtain ⟨w, hw⟩ := h.symbolic hh
     have hm := F.issued w hh hw
-    have hyw := F.vote_back 1 w y hh (F.positive 1 w hh hm) hback
+    have hyw := F.vote_back 4 w y hh (F.positive 4 w hh hm) hback
     by_cases he : w = x
     · exact hyw.trans he
     rcases hg with hu | hc
-    · exact (F.exclusive 1 w hh hm (hs 1 _ hh hu)).elim
+    · exact (F.exclusive 4 w hh hm (hs 4 _ hh hu)).elim
     exact h.eq_compatible hs (h.dissent hh hw he) hc
   exact F.vote_back j x y hh (h.other_vote hp hj1 hh) hback
 
@@ -177,7 +177,7 @@ theorem Short.has_triple (h : Short F x) (hs : Sound F R)
     exact he ▸ ho
 
 theorem Short.eq_keep (h : Short F x) (hs : Sound F R)
-    (he : nodeAssump 1 = .honest) (hz : F.symbol z) (hg : KeepGate R z) : z = x := by
+    (he : nodeAssump 4 = .honest) (hz : F.symbol z) (hg : KeepGate R z) : z = x := by
   by_contra hn
   have h0 := h.dissent he hz hn
   rcases hg with hc | ⟨hr, ht⟩
@@ -187,14 +187,14 @@ theorem Short.eq_keep (h : Short F x) (hs : Sound F R)
 variable [std : StandardConfig 2]
 include std
 
-/-- A quorum contains an honest participant outside position 1. -/
+/-- A quorum contains an honest participant outside position 4. -/
 theorem genuine_other {q : List ℕ} (hq : IsQuorum q) :
-    ∃ j ∈ q, j ∈ participants ∧ j ≠ 1 ∧ nodeAssump j = .honest := by
+    ∃ j ∈ q, j ∈ participants ∧ j ≠ 4 ∧ nodeAssump j = .honest := by
   obtain ⟨w, ⟨c, hc, hcw⟩, hwq, hh⟩ := quorum_exists_honest_weak_quorum hq
   by_contra hn
-  have hsub : c ⊆ [1] := by
+  have hsub : c ⊆ [4] := by
     intro j hj
-    by_cases he : j = 1
+    by_cases he : j = 4
     · simp [he]
     obtain ⟨hp, hjh⟩ := hh j (hcw hj)
     exact (hn ⟨j, hwq (hcw hj), hp, he, hjh⟩).elim
@@ -230,10 +230,10 @@ end Safety
 /-! ## Counting distinct records -/
 
 private def outside (q : List ℕ) : List ℕ :=
-  q.filter fun j => decide (j ≠ 0 ∧ j ≠ 1)
+  q.filter fun j => decide (j ≠ 0 ∧ j ≠ 4)
 
 private theorem mem_outside {q : List ℕ} {j : ℕ} :
-    j ∈ outside q ↔ j ∈ q ∧ j ≠ 0 ∧ j ≠ 1 := by
+    j ∈ outside q ↔ j ∈ q ∧ j ≠ 0 ∧ j ≠ 4 := by
   simp [outside]
 
 private theorem outside_nodup {q : List ℕ} (h : q.Nodup) : (0 :: outside q).Nodup := by
@@ -242,14 +242,14 @@ private theorem outside_nodup {q : List ℕ} (h : q.Nodup) : (0 :: outside q).No
   exact (mem_outside.1 h0).2.1 rfl
 
 private theorem keep_others {q : List ℕ} {P : ℕ → Prop} (hp : q ⊆ participants)
-    (h : ∀ i ∈ q, i ≠ 0 → i ≠ 1 → P i) : Others P (outside q) := by
+    (h : ∀ i ∈ q, i ≠ 0 → i ≠ 4 → P i) : Others P (outside q) := by
   intro i hi
   obtain ⟨hm, hi0, hi1⟩ := mem_outside.1 hi
   exact ⟨hp hm, hi0, hi1, h i hm hi0 hi1⟩
 
-private theorem outside_add {q : List ℕ} (h : 0 ∉ q) : q ⊆ 1 :: outside q := by
+private theorem outside_add {q : List ℕ} (h : 0 ∉ q) : q ⊆ 4 :: outside q := by
   intro i hi
-  by_cases hi1 : i = 1
+  by_cases hi1 : i = 4
   · exact List.mem_cons.2 (.inl hi1)
   have hi0 : i ≠ 0 := by
     intro he
@@ -273,8 +273,8 @@ private theorem outside_subset {q : List ℕ} (h : q ⊆ participants) :
 
 /-- A weak quorum missing at least one special role supplies two others. -/
 theorem two_of_weak {w : List ℕ} (hw : IsWeakQuorum w)
-    (hn : ¬ (0 ∈ w ∧ 1 ∈ w)) {P : ℕ → Prop}
-    (h : ∀ i ∈ w, i ≠ 0 → i ≠ 1 → P i) :
+    (hn : ¬ (0 ∈ w ∧ 4 ∈ w)) {P : ℕ → Prop}
+    (h : ∀ i ∈ w, i ≠ 0 → i ≠ 4 → P i) :
     ∃ q, IsWeakQuorum (0 :: q) ∧ Others P q := by
   obtain ⟨c, hc, hcw⟩ := hw
   refine ⟨outside c, ?_, keep_others (weak_quorum_valid 2 hc)
@@ -284,7 +284,7 @@ theorem two_of_weak {w : List ℕ} (hw : IsWeakQuorum w)
     intro i hi
     by_cases hi0 : i = 0
     · exact List.mem_cons.2 (.inl hi0)
-    have hi1 : i ≠ 1 := by
+    have hi1 : i ≠ 4 := by
       intro he
       subst i
       exact hn ⟨h0, hcw hi⟩
@@ -299,15 +299,15 @@ theorem two_of_weak {w : List ℕ} (hw : IsWeakQuorum w)
 
 /-- Even removing both special roles from a quorum leaves enough senders. -/
 private theorem two_of_quorum {w : List ℕ} (hw : IsQuorum w) {P : ℕ → Prop}
-    (h : ∀ i ∈ w, i ≠ 0 → i ≠ 1 → P i) :
+    (h : ∀ i ∈ w, i ≠ 0 → i ≠ 4 → P i) :
     ∃ q, IsWeakQuorum (0 :: q) ∧ Others P q := by
   obtain ⟨c, hc, hcw⟩ := hw
   refine ⟨outside c, ?_, keep_others (quorum_valid 2 hc) (fun i hi => h i (hcw hi))⟩
-  have hsub : c ⊆ 0 :: 1 :: outside c := by
+  have hsub : c ⊆ 0 :: 4 :: outside c := by
     intro j hj
     by_cases h0 : j = 0
     · exact List.mem_cons.2 (.inl h0)
-    by_cases h1 : j = 1
+    by_cases h1 : j = 4
     · exact List.mem_cons.2 (.inr (List.mem_cons.2 (.inl h1)))
     exact List.mem_cons.2 (.inr (List.mem_cons.2 (.inr (mem_outside.2 ⟨hj, h0, h1⟩))))
   have hlen := (quorum_nodup 2 hc).length_le_of_subset hsub
@@ -319,7 +319,7 @@ private theorem two_of_quorum {w : List ℕ} (hw : IsQuorum w) {P : ℕ → Prop
 
 /-- A quorum without the primary contains at least four other senders. -/
 private theorem four_of_quorum {w : List ℕ} (hw : IsQuorum w) (h0 : 0 ∉ w)
-    {P : ℕ → Prop} (h : ∀ i ∈ w, i ≠ 0 → i ≠ 1 → P i) :
+    {P : ℕ → Prop} (h : ∀ i ∈ w, i ≠ 0 → i ≠ 4 → P i) :
     ∃ q, IsQuorum (0 :: q) ∧ Others P q := by
   obtain ⟨c, hc, hcw⟩ := hw
   refine ⟨outside c, ?_, keep_others (quorum_valid 2 hc) (fun i hi => h i (hcw hi))⟩
@@ -342,12 +342,12 @@ end Count
 theorem openGate_of_two {R : ℕ → Option α → Prop} {y : α} {w : List ℕ}
     (hw : IsWeakQuorum (0 :: w)) (hp : w ⊆ participants) (h0 : 0 ∉ w)
     (h : ∀ i ∈ w, R i none) : OpenGate R y := by
-  by_cases h1 : 1 ∈ w
-  · exact .inl (h 1 h1)
+  by_cases h1 : 4 ∈ w
+  · exact .inl (h 4 h1)
   refine .inr ⟨w, hw, ?_⟩
   intro i hi
   have hi0 : i ≠ 0 := fun he => h0 (he ▸ hi)
-  have hi1 : i ≠ 1 := fun he => h1 (he ▸ hi)
+  have hi1 : i ≠ 4 := fun he => h1 (he ▸ hi)
   exact ⟨hp hi, hi0, hi1, .inl (h i hi)⟩
 
 /-! ## Availability of the additional tests -/
@@ -398,17 +398,17 @@ theorem strong_gate (hs : Sound F R) (hc : Complete R)
     (hb : ∀ i ∈ q, i ∈ participants → nodeAssump i = .honest → F.back i y ∨ F.mark i none) :
     OpenGate R y := by
   obtain ⟨w, hw, hsub, hh⟩ := quorum_exists_honest_weak_quorum hq
-  by_cases hp : 0 ∈ w ∧ 1 ∈ w
+  by_cases hp : 0 ∈ w ∧ 4 ∈ w
   · have h0 := (hh 0 hp.1).2
-    obtain ⟨h1p, h1⟩ := hh 1 hp.2
-    obtain ⟨o, ho⟩ := hc 1 h1p (by decide) h1
+    obtain ⟨h1p, h1⟩ := hh 4 hp.2
+    obtain ⟨o, ho⟩ := hc 4 h1p (by decide) h1
     cases o with
     | none => exact .inl ho
     | some v =>
-      have hv := hs 1 _ h1 ho
-      have he := F.vote_back 1 v y h1 (F.positive 1 v h1 hv)
-        ((hb 1 (hsub hp.2) h1p h1).resolve_right (F.exclusive 1 v h1 hv))
-      have hy : F.advert y := he.symm ▸ F.source 1 v h1 h0 hv
+      have hv := hs 4 _ h1 ho
+      have he := F.vote_back 4 v y h1 (F.positive 4 v h1 hv)
+        ((hb 4 (hsub hp.2) h1p h1).resolve_right (F.exclusive 4 v h1 hv))
+      have hy : F.advert y := he.symm ▸ F.source 4 v h1 h0 hv
       exact .inr (advertised_gate hs hc h0 hy)
   · right
     apply two_of_weak hw hp
@@ -427,13 +427,13 @@ theorem strong_gate (hs : Sound F R) (hc : Complete R)
 honest records are present. This is a count argument, independent of
 the time at which the records arrived. -/
 theorem sender_gate (hs : Sound F R) (hc : Complete R)
-    (he : nodeAssump 1 = .honest) (hz : F.symbol z) :
+    (he : nodeAssump 4 = .honest) (hz : F.symbol z) :
     KeepGate R z ∨ ∃ y, Triple R y := by
   by_cases ht : ∃ y, Triple R y
   · exact .inr ht
   left
   by_cases h0 : nodeAssump 0 = .honest
-  · exact .inl (advertised_gate hs hc h0 (F.source 1 z he h0 (F.issued z he hz)))
+  · exact .inl (advertised_gate hs hc h0 (F.source 4 z he h0 (F.issued z he hz)))
   have hn : 0 ∉ honestSet := fun hm => h0 ((honest_set_correct 0).1 hm).2
   refine .inr ⟨?_, ht⟩
   apply four_of_quorum honest_set_quorum hn
@@ -468,7 +468,7 @@ theorem Compatible.mono (h : Compatible R y) (hrs : Extends R S) : Compatible S 
 
 theorem OpenGate.mono (h : OpenGate R y) (hrs : Extends R S) : OpenGate S y := by
   rcases h with hu | hc
-  · exact .inl (hrs 1 _ hu)
+  · exact .inl (hrs 4 _ hu)
   exact .inr (hc.mono hrs)
 
 theorem Triple.mono (h : Triple R y) (hrs : Extends R S) : Triple S y := by
@@ -494,7 +494,7 @@ variable [ha : ConsensusAssump]
 include ha
 
 theorem Short.eq_kept (h : Short F x) (hs : Sound F R)
-    (he : nodeAssump 1 = .honest) (hz : F.symbol z) (hk : Kept R z) : z = x := by
+    (he : nodeAssump 4 = .honest) (hz : F.symbol z) (hk : Kept R z) : z = x := by
   obtain ⟨T, htr, ht⟩ := hk
   exact h.eq_keep (hs.restrict htr) he hz ht
 

@@ -784,11 +784,14 @@ private theorem packBackup_unpackBackup (nid : ℕ) (p : ByteString) :
     shortBackupSwap_twice]
 
 
-/-- Reserve the empty frame for the reserve’s acknowledgment. The old occupant
-uses the vacated byte instead. This exchange fixes every other payload. -/
+/-- The first reserve keeps an empty acknowledgment. A separate endorser
+uses the empty payload for its symbolic message. All other byte strings,
+including malformed ones, still have a unique inverse. -/
 private def claimSwap (src : ℕ) (p : ByteString) : ByteString :=
   if src = 1 then
     if p = [80] then [] else if p = [] then [80] else p
+  else if src = 4 then
+    if p = [81] then [] else if p = [] then [81] else p
   else p
 
 private theorem claimSwap_twice (src : ℕ) (p : ByteString) :
@@ -800,7 +803,14 @@ private theorem claimSwap_twice (src : ℕ) (p : ByteString) :
     by_cases e : p = []
     · rw [e]; rfl
     simp [claimSwap, h, e]
-  · simp [claimSwap, hs]
+  by_cases hb : src = 4
+  · subst src
+    by_cases h : p = [81]
+    · rw [h]; rfl
+    by_cases e : p = []
+    · rw [e]; rfl
+    simp [claimSwap, h, e]
+  · simp [claimSwap, hs, hb]
 
 def slimFrame (src : ℕ) (q : ByteString) : ByteString :=
   protoFrame (claimSwap src (packBackup src (slimVoteSwap (symWire q))))
