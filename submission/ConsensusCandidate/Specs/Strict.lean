@@ -256,17 +256,19 @@ can fill that role. Neither can substitute for a second origin. -/
 def auxAt (q : List ℕ) : ℕ :=
   if 1 ∈ q then 1 else 2
 
-/-- Use one deterministic omission for any further use of a report.
-Prefer 1 when it is missing. For a report omitting 0, this is always
-the other omitted participant. -/
+/-- Keep one deterministic omission for any reuse of a report. For
+a primary roster lacking 1 and one of the middle voters, fix the
+missing middle voter. This also permits use with 1 in the quorum. -/
 def singleKey (u : List ℕ) : ℕ :=
-  if 1 ∈ u then (participants.reverse.find? fun j => decide (j ∉ u)).getD 0
+  if 1 ∈ u ∨ u = [0, 3, 4, 5, 6] ∨ u = [0, 2, 4, 5, 6] ∨ u = [0, 2, 3, 5, 6] then
+    (participants.reverse.find? fun j => decide (j ∉ u)).getD 0
   else 1
 
 /-- The original label fixes one possible local voter. This choice
 is independent of the roster assembled by the receiver. -/
 def localVoter (i : ℕ) (u : List ℕ) : ℕ :=
-  if 3 ∈ u ∧ i ≠ 3 then 3 else 4
+  if i = 3 ∧ u = [1, 3, 4, 5, 6] then 5
+  else if 3 ∈ u ∧ i ≠ 3 then 3 else 4
 
 /-- A single row may be interpreted more broadly if all other
 positions supply actual votes. Keep 1 and 6 on their original rules.
@@ -295,20 +297,27 @@ def designated (i : ℕ) (u : List ℕ) : Bool :=
 
 /-- The designated voter can use a report locally with its own explicit
 positive. Any competing use must either include the voter or be another
-local use by the same voter. -/
+local use by the same voter. The special pair couples a report
+omitting 2 to a second report omitting 4. In their joint roster an
+honest reporter at 6 needs either the matching label or a vote from 3. -/
 inductive Checked (key : ℕ → List ℕ → ℕ) (i : ℕ) (u q : List ℕ)
     (positive atNode : ℕ → Prop) : Prop
   | ordinary : Permit key i u q positive →
-    (designated i u = true → localVoter i u ∈ q) → Checked key i u q positive atNode
+    (designated i u = true → localVoter i u ∈ q) →
+    (i = 6 → q = [0, 1, 3, 5, 6] → u ≠ [1, 2, 3, 5, 6] → positive 3) →
+    Checked key i u q positive atNode
   | own : designated i u = true → positive (localVoter i u) → atNode (localVoter i u) →
     Checked key i u q positive atNode
+  | couple : i = 3 → u = [1, 3, 4, 5, 6] → q = [0, 1, 3, 5, 6] →
+    (∀ j ∈ q, j ≠ 3 → j ≠ 6 → positive j) → Checked key i u q positive atNode
 
 omit [ConsensusNodeAssump] in
 theorem Checked.map {key : ℕ → List ℕ → ℕ} {i : ℕ} {u q : List ℕ} {a b c d : ℕ → Prop}
     (h : Checked key i u q a c) (f : ∀ j, a j → b j) (g : ∀ j, c j → d j) :
     Checked key i u q b d := by
   cases h with
-  | ordinary h keep => exact .ordinary (h.map f) keep
+  | ordinary h keep guard => exact .ordinary (h.map f) keep (fun hi hq hu => f _ (guard hi hq hu))
+  | couple hi hu hq v => exact .couple hi hu hq (fun j hj h3 h6 => f _ (v j hj h3 h6))
   | own pin v z => exact .own pin (f _ v) (g _ z)
 
 /-- No sender outside q can replace a missing position. The positive
@@ -783,7 +792,88 @@ private theorem paired_of_permits
       have old := shared_of_labels hq hr hiq hir haq hap har hh hrow h g
       exact ⟨old.1, hiq, hir, hh, ⟨u, hrow⟩, .inl old⟩
 
-private theorem paired_of_checked
+private theorem Regular.sixCheck (g : Regular F r y) (h6 : 6 ∈ r)
+    (hh : nodeAssump 6 = .honest) (hrow : F.row 6 u) :
+    Checked F.key 6 u r (fun j => nodeAssump j = .honest → F.vote j y)
+      (fun j => nodeAssump j = .honest) := by
+  rcases g.support 6 h6 hh with v | ⟨w, hc, hchk⟩ | ⟨he, _⟩
+  · exact (F.disjoint 6 y u hh v hrow).elim
+  · have e := F.row_unique 6 u w hh hrow hc
+    subst w
+    exact hchk
+  · cases he
+
+private theorem Regular.sixOmit (g : Regular F r y) (h6 : 6 ∈ r)
+    (hh : nodeAssump 6 = .honest) (hrow : F.row 6 [1, 2, 3, 5, 6]) : 4 ∉ r := by
+  cases g.sixCheck h6 hh hrow with
+  | own pin _ _ => exact (by decide : designated 6 [1, 2, 3, 5, 6] ≠ true) pin |>.elim
+  | couple he _ _ _ => cases he
+  | ordinary hp _ _ =>
+    cases hp with
+    | single _ _ hn _ _ _ _ _ _ _ => exact (hn rfl).elim
+    | usual ha =>
+      cases ha with
+      | same _ he => subst r; decide
+      | one e _ _ => cases e
+      | triangle e _ _ _ _ _ => cases e
+      | oneReserve e _ _ _ => cases e
+      | two e _ _ => cases e
+      | five e _ _ _ _ _ _ _ _ _ _ _ => cases e
+      | fiveOne e _ _ _ _ => cases e
+      | fiveReserve e _ _ _ _ => cases e
+      | six _ _ hn _ _ _ _ _ => exact ((by decide : reserveKey [1, 2, 3, 5, 6] ≠ 0) hn).elim
+      | sixOne _ he _ _ => cases he
+      | sixReserve _ _ hn _ => exact hn
+
+/-- Two different rosters sharing the report at 3 must omit 2.
+If both also share an honest report at 6, its label forces both to
+omit 4 as well, leaving no position on which they can differ. -/
+private theorem coupled_overlap (left : Regular F q x) (right : Regular F r y)
+    (hh : nodeAssump i = .honest) (hrow : F.row i u)
+    (hi : i = 3) (hu : u = [1, 3, 4, 5, 6]) (he : q = [0, 1, 3, 5, 6])
+    (hv : ∀ j ∈ q, j ≠ 3 → j ≠ 6 → nodeAssump j = .honest → F.vote j x)
+    (other : Checked F.key i u r (fun j => nodeAssump j = .honest → F.vote j y)
+      (fun j => nodeAssump j = .honest))
+    (different : 2 ∉ q → 2 ∉ r → 4 ∉ q → 4 ∉ r → False)
+    (hy : ∀ j ∈ q, j ≠ 1 → nodeAssump j = .honest → F.vote j y → False) :
+    2 ∉ q ∧ 2 ∉ r ∧ ∀ j ∈ q, j ∈ r → nodeAssump j = .honest → (∃ w, F.row j w) → i = j := by
+  subst i
+  subst u
+  subst q
+  have h2 : 2 ∉ r := by
+    cases other with
+    | own _ v good => exact (hy 5 (by decide) (by decide) good (v good)).elim
+    | couple _ _ e _ => subst r; decide
+    | ordinary hp _ _ =>
+      have qu : IsQuorum [1, 3, 4, 5, 6] := by
+        apply (byzantine_quorum_iff 2 _ ?_ (by decide)).mpr (by decide)
+        rw [StandardConfig.participants_eq (f := 2)]
+        decide
+      have key : singleKey [1, 3, 4, 5, 6] = 2 := by
+        unfold singleKey
+        rw [StandardConfig.participants_eq (f := 2)]
+        decide
+      have h := hp.omits (by decide) (by decide) (by decide) qu
+        (by rw [key]; exact member7 (by decide)) (by rw [key]; decide) (by rw [key]; decide)
+      rwa [key] at h
+  refine ⟨by decide, h2, ?_⟩
+  rintro j hj hr good ⟨w, hw⟩
+  by_cases h3 : j = 3
+  · exact h3.symm
+  by_cases h6 : j = 6
+  · subst j
+    have eq : w = [1, 2, 3, 5, 6] := by
+      cases left.sixCheck hj good hw with
+      | own pin _ _ => simp [designated] at pin
+      | couple e _ _ _ => cases e
+      | ordinary _ _ guard =>
+        by_contra hn
+        exact F.disjoint 3 x _ hh (guard rfl rfl hn hh) hrow
+    subst w
+    exact (different (by decide) h2 (by decide) (right.sixOmit hr good hw)).elim
+  exact (F.disjoint _ _ _ good (hv j hj h3 h6 good) hw).elim
+
+private theorem paired_of_checked (left : Regular F q x) (right : Regular F r y)
     (hq : IsQuorum q) (hr : IsQuorum r) (hiq : i ∈ q) (hir : i ∈ r)
     {a : ℕ} (haq : a ∈ q) (hap : a ∈ participants) (har : a ∉ r)
     (hh : nodeAssump i = .honest) (hrow : F.row i u)
@@ -795,13 +885,28 @@ private theorem paired_of_checked
     (hx : ∀ j ∈ r, j ≠ 1 → nodeAssump j = .honest → F.vote j x → False)
     (hy : ∀ j ∈ q, j ≠ 1 → nodeAssump j = .honest → F.vote j y → False) :
     Paired F i q r := by
-  have h1 : localVoter i u ≠ 1 := by unfold localVoter; split <;> decide
-  rcases hl with ⟨hl, left⟩ | ⟨pin, v, good⟩ <;>
-    rcases hl' with ⟨hl', right⟩ | ⟨pin', v', good'⟩
-  · exact paired_of_permits hq hr hiq hir haq hap har hh hrow hl hl'
-  · exact (hy _ (left pin') h1 good' (v' good')).elim
-  · exact (hx _ (right pin) h1 good (v good)).elim
-  · exact (hne (F.vote_unique _ _ _ good (v good) (v' good))).elim
+  have h1 : localVoter i u ≠ 1 := by unfold localVoter; split_ifs <;> decide
+  have different : 2 ∉ q → 2 ∉ r → 4 ∉ q → 4 ∉ r → False := by
+    intro q2 r2 q4 r4
+    exact har (contains_rest hr (member7 (by decide : 2 < 7)) (member7 (by decide : 4 < 7))
+      (by decide) r2 r4 hap (fun e => q2 (e ▸ haq)) (fun e => q4 (e ▸ haq)))
+  have reverse := fun (a : 2 ∉ r) (b : 2 ∉ q) (c : 4 ∉ r) (d : 4 ∉ q) => different b a d c
+  have hl0 := hl
+  rcases hl with ⟨hl, keep, _⟩ | ⟨pin, v, good⟩ | ⟨hi, hu, he, hv⟩
+  · rcases hl' with ⟨hl', _, _⟩ | ⟨pin', v', good'⟩ | ⟨hi, hu, he, hv⟩
+    · exact paired_of_permits hq hr hiq hir haq hap har hh hrow hl hl'
+    · exact (hy _ (keep pin') h1 good' (v' good')).elim
+    · obtain ⟨nr, nq, unique⟩ := coupled_overlap right left hh hrow hi hu he hv hl0 reverse hx
+      exact ⟨⟨2, member7 (by decide), nq, nr⟩, hiq, hir, hh, ⟨u, hrow⟩,
+        .inr (fun j hj hj' => unique j hj' hj)⟩
+  · rcases hl' with ⟨_, keep, _⟩ | ⟨_, v', _⟩ | ⟨hi, hu, he, hv⟩
+    · exact (hx _ (keep pin) h1 good (v good)).elim
+    · exact (hne (F.vote_unique _ _ _ good (v good) (v' good))).elim
+    · obtain ⟨nr, nq, unique⟩ := coupled_overlap right left hh hrow hi hu he hv hl0 reverse hx
+      exact ⟨⟨2, member7 (by decide), nq, nr⟩, hiq, hir, hh, ⟨u, hrow⟩,
+        .inr (fun j hj hj' => unique j hj' hj)⟩
+  · obtain ⟨nq, nr, unique⟩ := coupled_overlap left right hh hrow hi hu he hv hl' different hy
+    exact ⟨⟨2, member7 (by decide), nq, nr⟩, hiq, hir, hh, ⟨u, hrow⟩, .inr unique⟩
 
 variable [ca : ConsensusAssump]
 include ca
@@ -888,7 +993,7 @@ private theorem Regular.eqOutsideAux (h : Regular F q x) (g : Regular F r y)
     · exact (F.disjoint _ _ _ hh hv' hrow).elim
     · have he := F.row_unique j u v hh hrow hrow'
       subst v
-      exact paired_of_checked h.quorum g.quorum hj hr haq hap har hh hrow hu hv' hne
+      exact paired_of_checked h g h.quorum g.quorum hj hr haq hap har hh hrow hu hv' hne
         (g.reject hne) (h.reject (Ne.symm hne))
   obtain ⟨j, hj, hr, hh⟩ := quorum_overlap_exists_honest h.quorum g.quorum
   have hrow := shared j hj hr hh
@@ -934,7 +1039,7 @@ private theorem Regular.eqMissingAux (h : Regular F q x) (g : Regular F r y)
     · exact (F.disjoint _ _ _ hh hv' hrow).elim
     · have he := F.row_unique j u v hh hrow hrow'
       subst v
-      exact paired_of_checked h.quorum g.quorum hj hr haq hap har hh hrow hu hv' hne
+      exact paired_of_checked h g h.quorum g.quorum hj hr haq hap har hh hrow hu hv' hne
         (g.reject hne) (h.reject (Ne.symm hne))
   obtain ⟨j, hj, hr, _, hh, hj1⟩ :=
     another h.quorum g.quorum (member7 (by decide : 0 < 7)) hm.1 (.inr hm.2.1) 1
@@ -1393,7 +1498,7 @@ private theorem Rigid.rejectVote (h : Rigid F x) (hne : x ≠ y)
   · exact hne (F.vote_unique _ _ _ hh hx hy)
   · exact F.disjoint i y u hh hy hu
 
-/-- The local alternative needs a genuine explicit vote from 3 or 4.
+/-- The local alternative needs a genuine explicit vote from 3, 4 or 5.
 The single-row alternative needs one from the other genuine reporter.
 Neither can support a different target. -/
 private theorem Rigid.requirePeer (h : Rigid F x) (hne : x ≠ y)
@@ -1407,9 +1512,14 @@ private theorem Rigid.requirePeer (h : Rigid F x) (hne : x ≠ y)
     · exact h.rejectVote hne k hk hk' hv
   cases hc with
   | own _ hv hvh =>
-    have hp : localVoter i u ∈ followers := by unfold localVoter; split <;> decide
+    have hp : localVoter i u ∈ followers := by unfold localVoter; split_ifs <;> decide
     exact (reject _ hp hvh (hv hvh)).elim
-  | ordinary hp _ =>
+  | couple _ hu he _ =>
+    subst u
+    subst q
+    simp only [followers, List.mem_cons, List.not_mem_nil, or_false] at hj hm ⊢
+    omega
+  | ordinary hp _ _ =>
     cases hp with
     | usual ha => exact (ha.rigid hr) ▸ hm
     | single _ _ _ _ _ _ _ _ _ hv => exact (reject _ hj hh (hv _ hm hd hh)).elim
@@ -1503,3 +1613,178 @@ theorem Rigid.backers (h : Rigid F x) (f : ℕ) [StandardConfig f]
   ⟨followers, followers_quorum f h7, h.cover⟩
 
 end Das.Strict
+
+/-!
+# Restricted receipts consumable by participant 6
+
+Only an honest 6 with an ordinary commitment may consume the offer from 3.
+A negative state for 3 needs extra evidence before it can rule out a value.
+The interpretation below uses facts from a single reachable state.
+-/
+
+open Byzantine
+
+namespace Das.Strict.Restricted6
+
+variable {α : Type} [ConsensusParticipant] [ConsensusCommittee] [ConsensusNodeAssump]
+variable {F : Facts α} {q : List ℕ} {i s : ℕ} {x y : α}
+
+def via3 : List ℕ := [2, 3, 4, 5, 6]
+
+/-- Three literal votes, including the offerer's, and one exact
+immutable report leave only the recipient outstanding. -/
+structure Support (F : Facts α) (x : α) : Prop where
+  two : nodeAssump 2 = .honest → F.vote 2 x
+  issuer : nodeAssump 3 = .honest → F.vote 3 x
+  four : nodeAssump 4 = .honest → F.vote 4 x
+  report : nodeAssump 5 = .honest → F.row 5 via3
+
+theorem Support.regular (h : Support F x) (f : ℕ) [st : StandardConfig f]
+    (h7 : participants.length = 7) (h4 : nodeAssump 6 ≠ .honest) :
+    Regular F via3 x := by
+  have hf := byzantine_participant_len f
+  have he : f = 2 := by omega
+  have : StandardConfig 2 := he ▸ st
+  have hq : IsQuorum via3 := by
+    apply (byzantine_quorum_iff 2 via3 ?_ (by decide)).mpr (by decide)
+    rw [StandardConfig.participants_eq (f := 2)]
+    decide
+  have hw : IsWeakQuorum [2, 3, 4] := by
+    apply (byzantine_weak_quorum_iff 2 _ ?_ (by decide)).mpr (by decide)
+    rw [StandardConfig.participants_eq (f := 2)]
+    decide
+  refine ⟨hq, fun h0 => ((by decide : 0 ∉ via3) h0).elim,
+    ?_, ⟨[2, 3, 4], hw, by decide, ?_⟩⟩
+  · intro j hj hh
+    simp only [via3, List.mem_cons, List.not_mem_nil, or_false] at hj
+    rcases hj with rfl | rfl | rfl | rfl | rfl
+    · exact .inl (h.two hh)
+    · exact .inl (h.issuer hh)
+    · exact .inl (h.four hh)
+    · exact .inr (.inl ⟨via3, h.report hh,
+        .ordinary (.usual (.same (by decide) rfl)) (fun _ => by decide) (fun e => by cases e)⟩)
+    · exact (h4 hh).elim
+  · intro j hj hh
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hj
+    rcases hj with rfl | rfl | rfl
+    · exact .inl (h.two hh)
+    · exact .inl (h.issuer hh)
+    · exact .inl (h.four hh)
+
+/-- An ordinary denial and a negative provisional option are separate
+authenticated observations. Silence justifies neither observation. -/
+structure View (α : Type) where
+  against : ℕ → α → Prop
+  released : α → Prop
+
+variable {A B : View α}
+
+def View.denies (A : View α) (i : ℕ) (x : α) : Prop :=
+  A.against i x ∧ (i = 3 → A.released x ∨ A.against 6 x)
+
+def View.Dead (A : View α) (x : α) : Prop :=
+  ∃ t, IsQuorum t ∧ ∀ i ∈ t, A.denies i x
+
+theorem View.Dead.weaken (h : A.Dead x) :
+    ∃ t, IsQuorum t ∧ ∀ i ∈ t, A.against i x := by
+  obtain ⟨t, hq, hs⟩ := h
+  exact ⟨t, hq, fun i hi => (hs i hi).1⟩
+
+theorem View.Dead.mono (h : A.Dead x)
+    (ha : ∀ i, A.against i x → B.against i x)
+    (hr : A.released x → B.released x) : B.Dead x := by
+  obtain ⟨t, hq, hs⟩ := h
+  refine ⟨t, hq, ?_⟩
+  intro j hj
+  exact ⟨ha j (hs j hj).1, fun e => ((hs j hj).2 e).imp hr (ha 6)⟩
+
+theorem View.enumerate (A : View α) (t : List ℕ) (ready : IsQuorum t)
+    (listed : α → Prop)
+    (ordinary : ∀ i ∈ t, ∀ v, A.against i v ∨ listed v)
+    (frozen : 3 ∈ t → ∀ v, A.released v ∨ listed v)
+    (x : α) (h : ¬ A.Dead x) : listed x := by
+  by_contra he
+  apply h
+  refine ⟨t, ready, ?_⟩
+  intro j hj
+  refine ⟨(ordinary j hj x).resolve_right he, ?_⟩
+  rintro rfl
+  exact .inl ((frozen hj x).resolve_right he)
+
+variable [ca : ConsensusAssump]
+include ca
+
+theorem Support.agree (h : Support F x) (f : ℕ) [StandardConfig f]
+    (h7 : participants.length = 7) (h4 : nodeAssump 6 ≠ .honest)
+    (g : Double F q y ∨ Switch F q s y ∨ Rigid F y) : x = y := by
+  have r := h.regular f h7 h4
+  rcases g with g | g | g
+  · exact r.eq_double f h7 g
+  · exact r.eq_switch f h7 g
+  · exact (g.eq_regular f h7 r).symm
+
+/-- The target's ordinary commitment and a value-bound receipt from each
+restricted signer exclude both branches of the extra denial test. -/
+theorem View.not_dead_of_return (A : View α) (q : List ℕ) (hq : IsQuorum q)
+    (x : α) (four : ¬ A.against 6 x)
+    (signers : ∀ i ∈ q, nodeAssump i = .honest →
+      (¬ A.against i x) ∨ (i = 3 ∧ ¬ A.released x)) :
+    ¬ A.Dead x := by
+  rintro ⟨t, ht, negatives⟩
+  obtain ⟨j, hj, hjt, hh⟩ := quorum_overlap_exists_honest hq ht
+  obtain ⟨ha, hr⟩ := negatives j hjt
+  rcases signers j hj hh with hn | ⟨e, hn⟩
+  · exact hn ha
+  · exact (hr e).elim hn four
+
+/-- Genuine terminal disclosures make every still-open candidate a
+genuine full commitment or a regular receipt with 6 faulty. -/
+theorem View.origin (A : View α) (x : α) (h4 : 6 ∈ participants)
+    (commits : ℕ → α → Prop)
+    (states : ∀ i ∈ participants, nodeAssump i = .honest →
+      A.against i x ∨ commits i x)
+    (terminal : nodeAssump 3 = .honest → A.released x ∨ Support F x)
+    (h : ¬ A.Dead x) :
+    (∃ i ∈ participants, nodeAssump i = .honest ∧ commits i x) ∨
+      (nodeAssump 3 = .honest ∧ nodeAssump 6 ≠ .honest ∧ Support F x) := by
+  by_cases hc : ∃ i ∈ participants, nodeAssump i = .honest ∧ commits i x
+  · exact .inl hc
+  have neg : ∀ i ∈ participants, nodeAssump i = .honest → A.against i x := by
+    intro j hj hh
+    exact (states j hj hh).resolve_right (fun hjx => hc ⟨j, hj, hh, hjx⟩)
+  right
+  by_contra hx
+  apply h
+  refine ⟨honestSet, honest_set_quorum, ?_⟩
+  intro j hj
+  obtain ⟨hp, hh⟩ := (honest_set_correct j).mp hj
+  refine ⟨neg j hp hh, ?_⟩
+  rintro rfl
+  rcases terminal hh with hr | hr
+  · exact .inl hr
+  · by_cases hg : nodeAssump 6 = .honest
+    · exact .inr (neg 6 h4 hg)
+    · exact (hx ⟨hh, hg, hr⟩).elim
+
+/-- Evidence for a weak quorum of genuine backers, including immutable
+rosters. Each nonvoter supplies the exact report used by the guard. -/
+theorem Support.backers (h : Support F x) (f : ℕ) [StandardConfig f]
+    (h7 : participants.length = 7) (h4 : nodeAssump 6 ≠ .honest) :
+    ∃ w, IsWeakQuorum w ∧ w ⊆ via3 ∧
+      ∀ j ∈ w, j ∈ participants ∧ nodeAssump j = .honest ∧
+        (F.vote j x ∨ F.row j via3) := by
+  obtain ⟨w, hw, hs, hg⟩ := quorum_exists_honest_weak_quorum (h.regular f h7 h4).quorum
+  refine ⟨w, hw, hs, ?_⟩
+  intro j hj
+  obtain ⟨hp, hh⟩ := hg j hj
+  refine ⟨hp, hh, ?_⟩
+  have ht := hs hj
+  simp only [via3, List.mem_cons, List.not_mem_nil, or_false] at ht
+  rcases ht with rfl | rfl | rfl | rfl | rfl
+  · exact .inl (h.two hh)
+  · exact .inl (h.issuer hh)
+  · exact .inl (h.four hh)
+  · exact .inr (h.report hh)
+  · exact (h4 hh).elim
+
+end Das.Strict.Restricted6
