@@ -46,7 +46,8 @@ def VotePayload (src : ℕ) (p : ByteString) : Prop :=
     (∃ (S : List ℕ) (c : ℕ) (isFinal : Bool) (body : RowBody),
       S.length ≤ participants.length ∧ nodesOfMask (maskOfNodes S) = S ∧
       p = encodeHintRow src S c isFinal body) ∨
-    (isZeroStubRow src = true ∧ 5 ≤ participants.length ∧ p = [])
+    (isZeroStubRow src = true ∧ 5 ≤ participants.length ∧ p = []) ∨
+    (∃ v, p = markedPacket (encodeVote (some v)))
 
 /-- A row is reported by a payload: the given one, a canonical empty row, or a reference to the
 early candidate values. -/
@@ -57,7 +58,7 @@ theorem Fast.castRow_votePayload (nid : ℕ) (votes : List ConsensusVal) (r : Ro
     ⟨-, hm⟩ | ⟨-, hzs, h5, -, -, hm⟩ | ⟨L, -, -, -, hmk, -, -, -, hm⟩ | ⟨P, -, -, -, -, hmk, -, -, hm⟩
   · exact ⟨dflt, by rw [hm]; exact List.mem_singleton_self _, hd⟩
   · exact ⟨[], by rw [hm]; exact List.mem_singleton_self _,
-      .inr (.inr (.inr (.inr ⟨hzs, h5, rfl⟩)))⟩
+      .inr (.inr (.inr (.inr (.inl ⟨hzs, h5, rfl⟩))))⟩
   · exact ⟨_, by rw [hm]; exact List.mem_singleton_self _,
       .inr (.inr (.inr (.inl ⟨_, _, _, _, hlen, hmk, rfl⟩)))⟩
   · exact ⟨_, by rw [hm]; exact List.mem_singleton_self _,
@@ -125,7 +126,7 @@ omit [ConsensusCommittee] in
 /-- Handling the report of a vote ensures a vote from its sender has been recorded. -/
 theorem handleMsg_votePayload (s : Node) (src : ℕ) {p : ByteString} (hp : VotePayload src p) :
     ∃ o, (src, o) ∈ (s.handleMsg (src, p)).fast.voteMsgs := by
-  rcases hp with ⟨o, rfl⟩ | ⟨b, hb, rfl⟩ | ⟨S, v, L, hS, rfl⟩ | ⟨S, c, isFinal, body, hS, hmk, rfl⟩ | ⟨hzs, h5, rfl⟩
+  rcases hp with ⟨o, rfl⟩ | ⟨b, hb, rfl⟩ | ⟨S, v, L, hS, rfl⟩ | ⟨S, c, isFinal, body, hS, hmk, rfl⟩ | ⟨hzs, h5, rfl⟩ | ⟨v, rfl⟩
   · exact (handleMsg_vote_rec src s).1 o
   · exact (handleMsg_vote_rec src s).2.1 b hb
   · exact (handleMsg_vote_rec src s).2.2 S v L hS
@@ -147,6 +148,21 @@ theorem handleMsg_votePayload (s : Node) (src : ℕ) {p : ByteString} (hp : Vote
     · obtain ⟨⟨j, o⟩, hm, hj⟩ := List.mem_map.1 ((inNats_iff _ _).1 h)
       dsimp only at hj; subst j; exact ⟨o, hm⟩
     · exact ⟨none, List.mem_append_right _ (List.mem_singleton_self _)⟩
+  · have hread : s.fast.readPositive (src, markedPacket (encodeVote (some v))) = some v := by
+      unfold Fast.readPositive
+      rw [if_neg (by intro ⟨_, h, _⟩; cases h)]
+      change (match readMarked (markedPacket (encodeVote (some v))) with | none => none | some q => _) = some v
+      rw [readMarked_iff.2 rfl]; dsimp only
+      simp only [markedPacket, List.drop_succ_cons, List.drop_zero]
+      rw [decodeVoteSome_encodeVote_some]
+    by_cases hin : inNats src (s.fast.voteMsgs.map Prod.fst) = true
+    · obtain ⟨⟨j, o⟩, hm, hj⟩ := List.mem_map.1 ((inNats_iff _ _).1 hin)
+      dsimp only at hj; subst j
+      exact ⟨o, (Node.handleMsg_fast (src, markedPacket (encodeVote (some v))) s).2.2 hm⟩
+    · refine ⟨some v, ?_⟩
+      unfold Node.handleMsg Fast.additional
+      rw [hread]
+      simp [hin]
 
 /-- The CRH pacing phase after a fast send is that set by `Fast.sendInput`. -/
 theorem fastSend_crhPhase (nid : ℕ) (s : Node) :
@@ -302,6 +318,18 @@ theorem fastSend_vote_report (nid : ℕ) (s : Node)
   by_cases hr : s.replacing (s.fastSend nid).1.fast = true
   · obtain ⟨v, hv, -, h⟩ := replacing_spec hr
     exact .inr (.inr ⟨v, hv, h⟩)
+  by_cases hm : ∃ v, (s.fastSend nid).1.fast.vote = some (some v) ∧
+      isVoteFor v (s.fastSend nid).1.fast.endorsements.mark = true
+  · obtain ⟨v, hv, hmv⟩ := hm
+    refine .inl ⟨markedPacket (encodeVote (some v)), ?_, .inr (.inr (.inr (.inr (.inr ⟨v, rfl⟩))))⟩
+    refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _
+      (List.mem_append_left _ (List.mem_append_left _ ?_))))
+    change markedPacket (encodeVote (some v)) ∈ s.firstPackets nid (s.fastSend nid).1.fast _
+    rw [firstPackets, if_neg hr, if_pos (by simp [hold]), hv]; dsimp only; rw [if_pos hmv]
+    exact List.mem_singleton_self _
+  have hnm : ∀ v, (s.fastSend nid).1.fast.vote = some (some v) →
+      isVoteFor v (s.fastSend nid).1.fast.endorsements.mark ≠ true :=
+    fun v hv hmv => hm ⟨v, hv, hmv⟩
   have hfv := (fastSend_fast nid s).2.2.2.1
   rw [hfv] at hnew
   rcases Fast.castVote_report ((preCast_fields nid s).1.trans hold) hnew with ⟨p, hp, h⟩ | ⟨v, hp, hins, hvo⟩ |
@@ -309,9 +337,9 @@ theorem fastSend_vote_report (nid : ℕ) (s : Node)
   rotate_right
   · exact .inr (.inr ⟨v, hfv.trans hv, (preCast_resent nid s).symm.trans hrs,
       (preCast_voteTicks nid s).symm.trans ht, htro⟩)
-  · exact .inl ⟨p, original_mem hr hp, h⟩
+  · exact .inl ⟨p, original_mem hr hnm hp, h⟩
   · refine .inr (.inl ⟨v, (Node.ownReference_spec.1 hp).1, ?_,
-      original_mem hr hvo⟩)
+      original_mem hr hnm hvo⟩)
     rw [(fastSend_sent nid s).1]
     exact hins
 
@@ -786,17 +814,25 @@ path, and at the send that completes `voteResendDelay` sends since the vote. -/
 theorem fastSend_revote (nid : ℕ) (s : Node) {v : ConsensusVal} (hv : s.fast.vote = some (some v))
     (hc : ((s.troOutputs.lookup 0).isSome = true ∧ s.fast.rowResent = false) ∨
       s.fast.voteTicks + 1 = voteResendDelay) :
-    encodeVote (some v) ∈ (s.fastSend nid).2 := by
-  refine List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _
-    (List.mem_append_right _ (List.mem_append_right _ ?_))))
-  change encodeVote (some v) ∈ (if (((s.troOutputs.lookup 0).isSome && !s.fast.rowResent) ||
-    (s.fast.vote.isSome && decide (s.fast.voteTicks + 1 = voteResendDelay))) = true then
-    (s.preHint nid).revote else [])
-  rw [if_pos (by
-    rcases hc with ⟨h1, h2⟩ | h
-    · simp [h1, h2]
-    · simp [hv, h])]
-  exact Fast.revote_mem (fastSend_vote_mono hv)
+    ∃ p ∈ (s.fastSend nid).2, VotePayload nid p := by
+  let ready : Fast := { s.preHint nid with endorsements := s.nextEndorsements nid (s.preHint nid).vote }
+  have hrv : ready.vote = some (some v) := fastSend_vote_mono hv
+  have hmem : ready.revotePacket v ∈ (s.fastSend nid).2 := by
+    refine List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _
+      (List.mem_append_right _ (List.mem_append_right _ ?_))))
+    change ready.revotePacket v ∈ (if (((s.troOutputs.lookup 0).isSome && !s.fast.rowResent) ||
+      (s.fast.vote.isSome && decide (s.fast.voteTicks + 1 = voteResendDelay))) = true then
+      ready.revote else [])
+    rw [if_pos (by
+      rcases hc with ⟨h1, h2⟩ | h
+      · simp [h1, h2]
+      · simp [hv, h])]
+    exact Fast.revote_mem hrv
+  refine ⟨ready.revotePacket v, hmem, ?_⟩
+  unfold Fast.revotePacket
+  split_ifs
+  · exact .inr (.inr (.inr (.inr (.inr ⟨v, rfl⟩))))
+  · exact .inl ⟨some v, rfl⟩
 
 end Node
 end Das

@@ -81,7 +81,7 @@ theorem das_refine_mva_init [ConsensusAssump] : DasRefineMva f (Das.impl f).init
     · have ha := ht.2.1
       simp [Node.init] at ha
     · obtain ⟨n, hn, -⟩ := quorum_exists_honest honest_set_quorum
-      exact absurd (h n ((honest_set_correct n).1 hn).1) (by simp [Node.init])
+      exact absurd (h.2 n ((honest_set_correct n).1 hn).1) (by simp [Node.init])
     · obtain ⟨n, hn, -⟩ := quorum_exists_honest h.1
       rcases h.2.2 n hn with h0 | h0 <;> simp [Node.init] at h0
     · obtain ⟨n, hn, -⟩ := quorum_exists_honest honest_set_quorum
@@ -458,9 +458,9 @@ theorem das_sure_mono {st st' : (Das.impl f).State} (hval : (Das.impl f).sem.Val
     rcases ih with ht | ih
     · obtain ⟨hp, ha, hv, hc, he⟩ := ht
       refine .inl ⟨hp, signal_inMsgs_mono hs nid ha, step_voteMsgs_mono hs nid hv,
-        signal_claim_mono hs nid hc, ?_⟩
-      intro i hi hi0 hi1
-      obtain ⟨hm, hw⟩ := he i hi hi0 hi1
+        hc.imp (signal_claim_mono hs nid) (fun ⟨h1, h2⟩ => ⟨signal_marked_mono hs nid h1, step_voteMsgs_mono hs nid h2⟩), ?_⟩
+      intro i hi hi0 hi4
+      obtain ⟨hm, hw⟩ := he i hi hi0 hi4
       exact ⟨signal_marked_mono hs nid hm, step_voteMsgs_mono hs nid hw⟩
     right
     have ME : ∀ {G G' : Group} (S : List ℕ), G.rowMsgs ⊆ G'.rowMsgs →
@@ -471,7 +471,7 @@ theorem das_sure_mono {st st' : (Das.impl f).State} (hval : (Das.impl f).sem.Val
       obtain ⟨e, he, rfl⟩ := List.mem_map.1 hj
       obtain ⟨hr, ht⟩ := List.mem_filter.1 he
       exact List.mem_map.2 ⟨e, List.mem_filter.2 ⟨hsub hr, ht⟩, rfl⟩
-    exact ih.imp (fun h n hn => step_voteMsgs_mono hs nid (h n hn))
+    exact ih.imp (fun ⟨hn7, h⟩ => ⟨hn7, fun n hn => step_voteMsgs_mono hs nid (h n hn)⟩)
       (Or.imp (fun ⟨b, h1, h2⟩ => ⟨b, h1, h2.1,
         h2.2.1.imp (fun ⟨hn7, S, hSq, R, hR, E, hE, ⟨Q, hQ, hRK, h5⟩, h6⟩ =>
           ⟨hn7, S, hSq, R, List.Subset.trans hR M.2.2.1, E, List.Subset.trans hE (ME S M.2.2.1),
@@ -512,7 +512,8 @@ theorem das_final_proposed {st : (Das.impl f).State} (hval : (Das.impl f).sem.Va
       (f_eq_two_of_len7 f ht.1) ▸ (inferInstance : StandardConfig f)
     obtain ⟨j, _, _, hv⟩ := (das_symShortcut hval ht).origin
     exact das_fast_proposed ((das_fastInv hval).vote j v hv).2.2
-  · obtain ⟨n, hn, hh⟩ := quorum_exists_honest honest_set_quorum
+  · obtain ⟨_, h⟩ := h
+    obtain ⟨n, hn, hh⟩ := quorum_exists_honest honest_set_quorum
     rw [honest_set_correct] at hn
     have h1 := (das_fastInv hval).voteRecv nid _ (h n hn.1) ((node_is_byz_false n).2 hh)
     exact das_fast_proposed ((das_fastInv hval).vote n v h1).2.2

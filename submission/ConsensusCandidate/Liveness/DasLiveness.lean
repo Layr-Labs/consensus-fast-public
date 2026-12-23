@@ -541,7 +541,8 @@ theorem handle_actPayload (n src r : ℕ) (s : (Net f).NodeState) :
   change (s.1.1.1 : Node).handleMsg (src, encodeActivated r) = _
   simp only [Node.handleMsg, Node.ordinaryMsg, decodeActivated_encodeActivated]
   simp [Node.recvActivated, Fast.additional, Fast.readPositive, Endorsements.observe, readMarked,
-    readTerminal, encodeActivated, symbolPacket] <;> rfl
+    readTerminal, isUnmarkedVote, decodeVoteSome, isVoteOwn, decodeHintVote, encodeActivated,
+    symbolPacket] <;> rfl
 
 theorem handle_dasPayload (n src : ℕ) (q : ByteString) (s : (Net f).NodeState) :
     ((Net f).handleMsg n (src, dasPayload src q) s).1.1.1 = (s.1.1.1 : Node).handleMsg (src, q) := by
@@ -2535,10 +2536,9 @@ theorem bootstrapNet_of_valid {st : (Net f).State} (hv : (Net f).sem.ValidState 
               (congrArg (fun x => x.2.2.2.2.1) hsame).trans hrs⟩)
           · by_cases hc : ((dnode f st n).troOutputs.lookup 0).isSome = true ∨
                 (dnode f st n).fast.voteTicks + 1 = voteResendDelay
-            · refine .inl ⟨_, .inl ⟨_, rfl⟩, MvaImpl.mem_sent_doSend (send_dasPayload f n _
-                (Node.fastSend_revote n _ (v := v) (by rw [hF]; exact hv) ?_))⟩
-              rw [hF, hT]
-              exact hc.imp (fun h => ⟨h, hrs⟩) id
+            · obtain ⟨p, hp, hvp⟩ := Node.fastSend_revote n _ (v := v) (by rw [hF]; exact hv)
+                (by rw [hF, hT]; exact hc.imp (fun h => ⟨h, hrs⟩) id)
+              exact .inl ⟨p, hvp, MvaImpl.mem_sent_doSend (send_dasPayload f n _ hp)⟩
             · have hc1 : ((dnode f st n).troOutputs.lookup 0).isSome = false :=
                 Bool.eq_false_iff.2 fun h => hc (.inl h)
               have hc2 : (dnode f st n).fast.voteTicks + 1 ≠ voteResendDelay := fun h => hc (.inr h)
