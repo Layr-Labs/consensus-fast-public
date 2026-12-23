@@ -1,240 +1,75 @@
-import Consensus.Model.ConfigByzantineStandard
+import ConsensusCandidate.Specs.StrictBase
+import ConsensusCandidate.Specs.StrictPairs0
+import ConsensusCandidate.Specs.StrictPairs1
+import ConsensusCandidate.Specs.StrictPairs2
+import ConsensusCandidate.Specs.StrictPairs3
 
 /-!
-# Strict rosters and primary endorsements
+# Finitely certified seven-participant quorum table
 
-Each genuine reporter fixes a single positive value or a single immutable
-row.  The observations of a Byzantine sender can differ at every recipient.
-The statements below only use the reports of honest participants. The list
-representing a quorum need not be sorted, and repeated IDs add no strength.
+Every seven-participant commitment is justified by an entry of `allEntries`
+(172 ordinary / switch rules plus 261 observer-specific rules). Pairwise
+agreement across all 433×433 pairs and per-entry origin, backer, and open-gate
+properties are discharged by pure kernel reduction (`decide`) with no
+`native_decide` and only standard Lean axioms.
 -/
 
 open Byzantine
 
 namespace Das.Strict
 
-variable {α : Type} [ConsensusParticipant] [ConsensusCommittee]
+private theorem rest_row_0 : checkPairs regBlk0 restEntries = true := checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (rest_ok_0_0) (rest_ok_0_1)) (rest_ok_0_2)) (rest_ok_0_3)) (rest_ok_0_4)) (rest_ok_0_5)) (rest_ok_0_6)) (rest_ok_0_7)) (rest_ok_0_8)) (rest_ok_0_9)) (rest_ok_0_10)) (rest_ok_0_11)
+private theorem rest_row_1 : checkPairs regBlk1 restEntries = true := checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_symm rest_ok_0_1) (rest_ok_1_1)) (rest_ok_1_2)) (rest_ok_1_3)) (rest_ok_1_4)) (rest_ok_1_5)) (rest_ok_1_6)) (rest_ok_1_7)) (rest_ok_1_8)) (rest_ok_1_9)) (rest_ok_1_10)) (rest_ok_1_11)
+private theorem rest_row_2 : checkPairs regBlk2 restEntries = true := checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_symm rest_ok_0_2) (checkPairs_symm rest_ok_1_2)) (rest_ok_2_2)) (rest_ok_2_3)) (rest_ok_2_4)) (rest_ok_2_5)) (rest_ok_2_6)) (rest_ok_2_7)) (rest_ok_2_8)) (rest_ok_2_9)) (rest_ok_2_10)) (rest_ok_2_11)
+private theorem rest_row_3 : checkPairs regBlk3 restEntries = true := checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_symm rest_ok_0_3) (checkPairs_symm rest_ok_1_3)) (checkPairs_symm rest_ok_2_3)) (rest_ok_3_3)) (rest_ok_3_4)) (rest_ok_3_5)) (rest_ok_3_6)) (rest_ok_3_7)) (rest_ok_3_8)) (rest_ok_3_9)) (rest_ok_3_10)) (rest_ok_3_11)
+private theorem rest_row_4 : checkPairs aug1Blk0 restEntries = true := checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_symm rest_ok_0_4) (checkPairs_symm rest_ok_1_4)) (checkPairs_symm rest_ok_2_4)) (checkPairs_symm rest_ok_3_4)) (rest_ok_4_4)) (rest_ok_4_5)) (rest_ok_4_6)) (rest_ok_4_7)) (rest_ok_4_8)) (rest_ok_4_9)) (rest_ok_4_10)) (rest_ok_4_11)
+private theorem rest_row_5 : checkPairs aug2Blk0 restEntries = true := checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_symm rest_ok_0_5) (checkPairs_symm rest_ok_1_5)) (checkPairs_symm rest_ok_2_5)) (checkPairs_symm rest_ok_3_5)) (checkPairs_symm rest_ok_4_5)) (rest_ok_5_5)) (rest_ok_5_6)) (rest_ok_5_7)) (rest_ok_5_8)) (rest_ok_5_9)) (rest_ok_5_10)) (rest_ok_5_11)
+private theorem rest_row_6 : checkPairs aug2Blk1 restEntries = true := checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_symm rest_ok_0_6) (checkPairs_symm rest_ok_1_6)) (checkPairs_symm rest_ok_2_6)) (checkPairs_symm rest_ok_3_6)) (checkPairs_symm rest_ok_4_6)) (checkPairs_symm rest_ok_5_6)) (rest_ok_6_6)) (rest_ok_6_7)) (rest_ok_6_8)) (rest_ok_6_9)) (rest_ok_6_10)) (rest_ok_6_11)
+private theorem rest_row_7 : checkPairs aug3Blk0 restEntries = true := checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_symm rest_ok_0_7) (checkPairs_symm rest_ok_1_7)) (checkPairs_symm rest_ok_2_7)) (checkPairs_symm rest_ok_3_7)) (checkPairs_symm rest_ok_4_7)) (checkPairs_symm rest_ok_5_7)) (checkPairs_symm rest_ok_6_7)) (rest_ok_7_7)) (rest_ok_7_8)) (rest_ok_7_9)) (rest_ok_7_10)) (rest_ok_7_11)
+private theorem rest_row_8 : checkPairs aug4Blk0 restEntries = true := checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_symm rest_ok_0_8) (checkPairs_symm rest_ok_1_8)) (checkPairs_symm rest_ok_2_8)) (checkPairs_symm rest_ok_3_8)) (checkPairs_symm rest_ok_4_8)) (checkPairs_symm rest_ok_5_8)) (checkPairs_symm rest_ok_6_8)) (checkPairs_symm rest_ok_7_8)) (rest_ok_8_8)) (rest_ok_8_9)) (rest_ok_8_10)) (rest_ok_8_11)
+private theorem rest_row_9 : checkPairs aug5Blk0 restEntries = true := checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_symm rest_ok_0_9) (checkPairs_symm rest_ok_1_9)) (checkPairs_symm rest_ok_2_9)) (checkPairs_symm rest_ok_3_9)) (checkPairs_symm rest_ok_4_9)) (checkPairs_symm rest_ok_5_9)) (checkPairs_symm rest_ok_6_9)) (checkPairs_symm rest_ok_7_9)) (checkPairs_symm rest_ok_8_9)) (rest_ok_9_9)) (rest_ok_9_10)) (rest_ok_9_11)
+private theorem rest_row_10 : checkPairs aug5Blk1 restEntries = true := checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_symm rest_ok_0_10) (checkPairs_symm rest_ok_1_10)) (checkPairs_symm rest_ok_2_10)) (checkPairs_symm rest_ok_3_10)) (checkPairs_symm rest_ok_4_10)) (checkPairs_symm rest_ok_5_10)) (checkPairs_symm rest_ok_6_10)) (checkPairs_symm rest_ok_7_10)) (checkPairs_symm rest_ok_8_10)) (checkPairs_symm rest_ok_9_10)) (rest_ok_10_10)) (rest_ok_10_11)
+private theorem rest_row_11 : checkPairs aug6Blk0 restEntries = true := checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_symm rest_ok_0_11) (checkPairs_symm rest_ok_1_11)) (checkPairs_symm rest_ok_2_11)) (checkPairs_symm rest_ok_3_11)) (checkPairs_symm rest_ok_4_11)) (checkPairs_symm rest_ok_5_11)) (checkPairs_symm rest_ok_6_11)) (checkPairs_symm rest_ok_7_11)) (checkPairs_symm rest_ok_8_11)) (checkPairs_symm rest_ok_9_11)) (checkPairs_symm rest_ok_10_11)) (rest_ok_11_11)
+private theorem rest_vs_rest : checkPairs restEntries restEntries = true := checkPairs_append_left (checkPairs_append_left (checkPairs_append_left (checkPairs_append_left (checkPairs_append_left (checkPairs_append_left (checkPairs_append_left (checkPairs_append_left (checkPairs_append_left (checkPairs_append_left (checkPairs_append_left (rest_row_0) rest_row_1) rest_row_2) rest_row_3) rest_row_4) rest_row_5) rest_row_6) rest_row_7) rest_row_8) rest_row_9) rest_row_10) rest_row_11
+private theorem o0_noM_row_0 : checkPairs o0Blk0 restNoM = true := by
+  have h : checkPairs o0Blk0 ((regBlk0.filter fun e => !e.hasM) ++ (regBlk1.filter fun e => !e.hasM) ++ (regBlk2.filter fun e => !e.hasM) ++ (regBlk3.filter fun e => !e.hasM) ++ (aug1Blk0.filter fun e => !e.hasM) ++ (aug2Blk0.filter fun e => !e.hasM) ++ (aug2Blk1.filter fun e => !e.hasM) ++ (aug3Blk0.filter fun e => !e.hasM) ++ (aug4Blk0.filter fun e => !e.hasM) ++ (aug5Blk0.filter fun e => !e.hasM) ++ (aug5Blk1.filter fun e => !e.hasM) ++ (aug6Blk0.filter fun e => !e.hasM)) = true := checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (checkPairs_append_right (o0_noM_ok_0_0) (o0_noM_ok_0_1)) (o0_noM_ok_0_2)) (o0_noM_ok_0_3)) (o0_noM_ok_0_4)) (o0_noM_ok_0_5)) (o0_noM_ok_0_6)) (o0_noM_ok_0_7)) (o0_noM_ok_0_8)) (o0_noM_ok_0_9)) (o0_noM_ok_0_10)) (o0_noM_ok_0_11)
+  simpa only [restNoM, restEntries, List.filter_append] using h
+private theorem o0_vs_noM_ok : checkPairs o0Entries restNoM = true := o0_noM_row_0
 
-section Count
+private theorem o0_vs_all : ∀ a ∈ o0Entries, ∀ b ∈ allEntries, pairSafe a b = true := by
+  intro a ha b hb
+  obtain ⟨ha0, ham⟩ := o0_hasM_ok a ha
+  by_cases hbm : b.hasM = true
+  · exact pairSafe_o0_hasM ha0 ham hbm
+  · rcases List.mem_append.1 hb with hb0 | hbr
+    · exact (hbm (o0_hasM_ok b hb0).2).elim
+    · have hbn : b ∈ restNoM := List.mem_filter.2 ⟨hbr, by simp [hbm]⟩
+      have hchk := List.all_eq_true.1 o0_vs_noM_ok a ha
+      exact List.all_eq_true.1 hchk b hbn
 
-variable [std : StandardConfig 2]
-include std
+theorem allEntries_pairSafe {a b : Entry} (ha : a ∈ allEntries) (hb : b ∈ allEntries) :
+    pairSafe a b = true := by
+  rcases List.mem_append.1 ha with ha0 | har
+  · exact o0_vs_all a ha0 b hb
+  · rcases List.mem_append.1 hb with hb0 | hbr
+    · rw [pairSafe_symm]
+      exact o0_vs_all b hb0 a ha
+    · have hchk := List.all_eq_true.1 rest_vs_rest a har
+      exact List.all_eq_true.1 hchk b hbr
 
-private theorem seven : participants.toFinset.card = 7 := by
-  rw [List.toFinset_card_of_nodup (byzantine_participant_nodup 2),
-    byzantine_participant_len 2]
+private theorem isM_eq {s : Sym} : isM s = true ↔ s = .M := by cases s <;> simp [isM]
+private theorem isS_eq {s : Sym} : isS s = true ↔ s = .S := by cases s <;> simp [isS]
+private theorem isN_eq {s : Sym} : isN s = true ↔ s = .N := by cases s <;> simp [isN]
+private theorem isT_eq {s : Sym} : isT s = true ↔ s = .T := by cases s <;> simp [isT]
+private theorem isBM_eq {s : Sym} : isBM s = true ↔ s = .B ∨ s = .M := by cases s <;> simp [isBM]
 
-private theorem member7 {i : ℕ} (hi : i < 7) : i ∈ participants := by
-  rw [StandardConfig.participants_eq (f := 2), List.mem_range]
-  exact hi
+/-! ## Abstract sender facts and certificates -/
 
-private theorem five {q : List ℕ} (hq : IsQuorum q) :
-    ∃ S : Finset ℕ, S ⊆ participants.toFinset ∧ S.card = 5 ∧ ∀ i ∈ S, i ∈ q := by
-  obtain ⟨a, ha, hsub⟩ := hq
-  refine ⟨a.toFinset, fun _ h => List.mem_toFinset.mpr
-    (quorum_valid 2 ha (List.mem_toFinset.mp h)), ?_, fun _ h => hsub (List.mem_toFinset.mp h)⟩
-  rw [List.toFinset_card_of_nodup (quorum_nodup 2 ha), quorum_len 2 ha]
+section Semantics
 
-/-- If a quorum omits two named participants, every other participant is in it. -/
-theorem contains_rest {q : List ℕ} (hq : IsQuorum q) {i j : ℕ}
-    (hi : i ∈ participants) (hj : j ∈ participants) (hne : i ≠ j)
-    (hni : i ∉ q) (hnj : j ∉ q) {u : ℕ} (hu : u ∈ participants)
-    (hui : u ≠ i) (huj : u ≠ j) : u ∈ q := by
-  obtain ⟨S, hs, h5, hmem⟩ := five hq
-  have hip := List.mem_toFinset.mpr hi
-  have hjp := Finset.mem_erase.mpr ⟨Ne.symm hne, List.mem_toFinset.mpr hj⟩
-  have hsub : S ⊆ (participants.toFinset.erase i).erase j := by
-    intro a ha
-    exact Finset.mem_erase.mpr ⟨fun he => hnj (he ▸ hmem a ha),
-      Finset.mem_erase.mpr ⟨fun he => hni (he ▸ hmem a ha), hs ha⟩⟩
-  have heq := Finset.eq_of_subset_of_card_le hsub (by
-    rw [Finset.card_erase_of_mem hjp, Finset.card_erase_of_mem hip, seven, h5])
-  apply hmem u
-  rw [heq]
-  exact Finset.mem_erase.mpr ⟨huj, Finset.mem_erase.mpr ⟨hui, List.mem_toFinset.mpr hu⟩⟩
+variable {α : Type} [ConsensusParticipant] [ConsensusCommittee] [ConsensusNodeAssump]
 
-private theorem omit_union {A B : Finset ℕ}
-    (ha : A ⊆ participants.toFinset) (hb : B ⊆ participants.toFinset)
-    {p : ℕ} (hp : p ∈ participants) (hpa : p ∉ A) (hpb : p ∉ B) :
-    (A ∪ B).card ≤ 6 := by
-  have hs : A ∪ B ⊆ participants.toFinset.erase p := by
-    intro i hi
-    refine Finset.mem_erase.mpr ⟨?_, Finset.union_subset ha hb hi⟩
-    intro he
-    subst i
-    exact (Finset.mem_union.mp hi).elim hpa hpb
-  have hc := Finset.card_le_card hs
-  rw [Finset.card_erase_of_mem (List.mem_toFinset.mpr hp), seven] at hc
-  exact hc
-
-variable [ConsensusNodeAssump] [ca : ConsensusAssump]
-include ca
-
-/-- Two quorums have a second common honest participant if one omits p
-and either the other omits p as well, or p is faulty. When both facts
-hold there are at least three common honest participants. For that
-stronger bound, the shared omission can also be a different position. -/
-private theorem intersection {q r : List ℕ} (hq : IsQuorum q) (hr : IsQuorum r)
-    {p : ℕ} (hp : p ∈ participants) (hq0 : p ∉ q)
-    (hor : p ∉ r ∨ nodeAssump p ≠ .honest) :
-    ∃ W : Finset ℕ, 2 ≤ W.card ∧ ((∃ z ∈ participants, z ∉ q ∧ z ∉ r) →
-      nodeAssump p ≠ .honest → 3 ≤ W.card) ∧
-      ∀ i ∈ W, i ∈ q ∧ i ∈ r ∧ i ∈ participants ∧ nodeAssump i = .honest := by
-  obtain ⟨A, ha, a5, aq⟩ := five hq
-  obtain ⟨B, hb, b5, br⟩ := five hr
-  obtain ⟨H, hh, h5, hm⟩ := five honest_set_quorum
-  have hap : p ∉ A := fun h => hq0 (aq _ h)
-  have hup : A ∩ B ⊆ participants.toFinset := fun _ h => ha (Finset.mem_inter.mp h).1
-  have u1 := Finset.card_le_card (Finset.union_subset ha hb)
-  have u2 := Finset.card_le_card (Finset.union_subset hup hh)
-  rw [seven] at u1 u2
-  have e1 := Finset.card_union_add_card_inter A B
-  have e2 := Finset.card_union_add_card_inter (A ∩ B) H
-  have left : p ∉ r → (A ∪ B).card ≤ 6 :=
-    fun h => omit_union ha hb hp hap (fun h' => h (br _ h'))
-  have right : nodeAssump p ≠ .honest → ((A ∩ B) ∪ H).card ≤ 6 :=
-    fun h => omit_union hup hh hp (fun h' => hap (Finset.mem_inter.mp h').1)
-      (fun h' => h ((honest_set_correct p).mp (hm _ h')).2)
-  refine ⟨(A ∩ B) ∩ H, ?_, ?_, ?_⟩
-  · rcases hor with h | h
-    · have := left h
-      omega
-    · have := right h
-      omega
-  · rintro ⟨z, hz, hzq, hzr⟩ h'
-    have := omit_union ha hb hz (fun hm => hzq (aq _ hm)) (fun hm => hzr (br _ hm))
-    have := right h'
-    omega
-  · intro i hi
-    obtain ⟨hab, hiH⟩ := Finset.mem_inter.mp hi
-    obtain ⟨hia, hib⟩ := Finset.mem_inter.mp hab
-    exact ⟨aq _ hia, br _ hib, (honest_set_correct i).mp (hm _ hiH)⟩
-
-/-- A second genuine sender, other than the one potentially ambiguous row. -/
-theorem another {q r : List ℕ} (hq : IsQuorum q) (hr : IsQuorum r)
-    {p : ℕ} (hp : p ∈ participants) (hq0 : p ∉ q)
-    (hor : p ∉ r ∨ nodeAssump p ≠ .honest) (s : ℕ) :
-    ∃ i ∈ q, i ∈ r ∧ i ∈ participants ∧ nodeAssump i = .honest ∧ i ≠ s := by
-  obtain ⟨W, hw, _, hm⟩ := intersection hq hr hp hq0 hor
-  by_contra hn
-  have hs : W ⊆ ({s} : Finset ℕ) := by
-    intro i hi
-    obtain ⟨ha, hb, hp', hh⟩ := hm i hi
-    exact Finset.mem_singleton.mpr (by
-      by_contra hne
-      exact hn ⟨i, ha, hb, hp', hh, hne⟩)
-  have := Finset.card_le_card hs
-  rw [Finset.card_singleton] at this
-  omega
-
-/-- One roster excludes the faulty primary and both omit a common
-position. A genuine sender remains after two more exclusions. -/
-private theorem another_pair {q r : List ℕ} (hq : IsQuorum q) (hr : IsQuorum r)
-    (hq0 : 0 ∉ q) (hmiss : ∃ z ∈ participants, z ∉ q ∧ z ∉ r)
-    (h0 : nodeAssump 0 ≠ .honest) (s t : ℕ) :
-    ∃ i ∈ q, i ∈ r ∧ i ∈ participants ∧ nodeAssump i = .honest ∧ i ≠ s ∧ i ≠ t := by
-  obtain ⟨W, _, hw, hm⟩ := intersection hq hr (member7 (by decide : 0 < 7)) hq0 (.inr h0)
-  have hw3 := hw hmiss h0
-  by_contra hn
-  have hs : W ⊆ insert s ({t} : Finset ℕ) := by
-    intro i hi
-    obtain ⟨ha, hb, hp, hh⟩ := hm i hi
-    by_cases h : i = s
-    · exact Finset.mem_insert.mpr (.inl h)
-    exact Finset.mem_insert.mpr (.inr (Finset.mem_singleton.mpr (by
-      by_contra hne
-      exact hn ⟨i, ha, hb, hp, hh, h, hne⟩)))
-  have hle := Finset.card_le_card hs
-  have htwo := Finset.card_insert_le s ({t} : Finset ℕ)
-  rw [Finset.card_singleton] at htwo
-  omega
-
-/-- Two switching rosters both exclude the faulty primary. A genuine
-sender remains after removing the two switching positions. -/
-theorem another_two {q r : List ℕ} (hq : IsQuorum q) (hr : IsQuorum r)
-    (hq0 : 0 ∉ q) (hr0 : 0 ∉ r) (h0 : nodeAssump 0 ≠ .honest) (s t : ℕ) :
-    ∃ i ∈ q, i ∈ r ∧ i ∈ participants ∧ nodeAssump i = .honest ∧ i ≠ s ∧ i ≠ t :=
-  another_pair hq hr hq0 ⟨0, member7 (by decide), hq0, hr0⟩ h0 s t
-
-end Count
-
-variable [ConsensusNodeAssump]
-
-/-- The first reserve can report the group missing 0 and one of
-2, 3 or 4. Its immutable label determines which one. -/
-def reserveKey (u : List ℕ) : ℕ :=
-  if u = [1, 3, 4, 5, 6] then 2
-  else if u = [1, 2, 4, 5, 6] then 3
-  else if u = [1, 2, 3, 5, 6] then 4
-  else 0
-
-/-- In the order 3, 2, 4, all earlier positions must be present.
-The separate rule for an omission of 1 always has priority. -/
-def priority (k : ℕ) (q : List ℕ) : Bool :=
-  if k = 2 then decide (3 ∈ q)
-  else if k = 4 then decide (2 ∈ q) && decide (3 ∈ q)
-  else true
-
-omit [ConsensusParticipant] [ConsensusCommittee] [ConsensusNodeAssump] in
-private theorem reserveKey_spec {u : List ℕ} (he : reserveKey u ≠ 0) :
-    reserveKey u ∈ [2, 3, 4] ∧ reserveKey u ∉ u ∧ 0 ∉ u ∧ 5 ∈ u ∧ 6 ∈ u := by
-  unfold reserveKey at he ⊢
-  split_ifs at he ⊢ with h2 h3 h4
-  · subst u
-    decide
-  · subst u
-    decide
-  · subst u
-    decide
-  · exact (he rfl).elim
-
-/-- A row has one immutable label. When interpreting another report
-with the same omission as a reserve's row, require a positive vote
-from that reserve wherever both rows could be shared. At a common
-state only the implication for an honest reserve is needed. -/
-inductive Allowed (key : ℕ → List ℕ → ℕ) (i : ℕ) (u q : List ℕ) (guard : Prop) : Prop
-  | same : i ≠ 0 → q = u → Allowed key i u q guard
-  | one : i = 1 → 6 ∉ u → 6 ∉ q → Allowed key i u q guard
-  | triangle : i = 1 → 6 ∈ u → 0 ∉ u → 5 ∉ u →
-    6 ∉ q → (0 ∉ q ∨ 5 ∉ q) → Allowed key i u q guard
-  | oneReserve : i = 1 → reserveKey u ≠ 0 → reserveKey u ∉ q →
-    priority (reserveKey u) q = true → Allowed key i u q guard
-  | two : i = 2 → 1 ∉ u → 1 ∉ q → Allowed key i u q guard
-  | six : i = 6 → u ≠ [0, 3, 4, 5, 6] → reserveKey u = 0 →
-    key i u ∈ participants → key i u ≠ 1 → key i u ∉ [2, 3, 4] →
-    key i u ∉ u → key i u ∉ q → Allowed key i u q guard
-  | five : i = 5 → u ≠ [2, 3, 4, 5, 6] → reserveKey u = 0 →
-    key i u ∈ participants → key i u ≠ 1 → key i u ∉ [2, 3, 4] →
-    key i u ≠ 0 → key i u ≠ 6 → key i u ∉ u → 0 ∉ u → key i u ∉ q → 6 ∉ q →
-    Allowed key i u q guard
-  | fiveOne : i = 5 → u = [2, 3, 4, 5, 6] → 1 ∉ q → 6 ∉ q → guard →
-    Allowed key i u q guard
-  | sixOne : i = 6 → u = [0, 3, 4, 5, 6] → 1 ∉ q → (0 ∈ q → 2 ∈ q → guard) →
-    Allowed key i u q guard
-  | fiveReserve : i = 5 → reserveKey u ≠ 0 → reserveKey u ∉ q → 6 ∉ q →
-    (0 ∈ q → 1 ∈ q → priority (reserveKey u) q = true → guard) → Allowed key i u q guard
-  | sixReserve : i = 6 → reserveKey u ≠ 0 → reserveKey u ∉ q →
-    (0 ∈ q → 1 ∈ q → priority (reserveKey u) q = true → guard) → Allowed key i u q guard
-
-omit [ConsensusCommittee] [ConsensusNodeAssump] in
-theorem Allowed.map {key : ℕ → List ℕ → ℕ} {i : ℕ} {u q : List ℕ} {a b : Prop}
-    (h : Allowed key i u q a) (f : a → b) : Allowed key i u q b := by
-  cases h with
-  | same hi he => exact .same hi he
-  | one hi hu hq => exact .one hi hu hq
-  | triangle hi hu h0 h5 hv hw => exact .triangle hi hu h0 h5 hv hw
-  | oneReserve hi he hq ht => exact .oneReserve hi he hq ht
-  | two hi hu hq => exact .two hi hu hq
-  | six hi he he2 hp h1 h2 hu hv => exact .six hi he he2 hp h1 h2 hu hv
-  | five hi he he2 hp h1 h2 h0 h6 hu hv hw hz => exact .five hi he he2 hp h1 h2 h0 h6 hu hv hw hz
-  | fiveOne hi he hv hw ha => exact .fiveOne hi he hv hw (f ha)
-  | sixOne hi he hv ha => exact .sixOne hi he hv (fun h0 h2 => f (ha h0 h2))
-  | fiveReserve hi he hv hw ha =>
-    exact .fiveReserve hi he hv hw (fun h0 h1 ht => f (ha h0 h1 ht))
-  | sixReserve hi he hv ha => exact .sixReserve hi he hv (fun h0 h1 ht => f (ha h0 h1 ht))
-
-/-- Sender facts at a common reachable state. A row label is the sender's
-own roster, before any alternative interpretation by a receiver. -/
+/-- Local immutable facts of the senders at a common reachable state. -/
 structure Facts (α : Type) where
   vote : ℕ → α → Prop
   row : ℕ → List ℕ → Prop
@@ -242,1264 +77,938 @@ structure Facts (α : Type) where
   advert : α → Prop
   aux : ℕ → α → Prop
   aux_unique : ∀ i x y, nodeAssump i = .honest → aux i x → aux i y → x = y
-  key : ℕ → List ℕ → ℕ
   vote_unique : ∀ i x y, nodeAssump i = .honest → vote i x → vote i y → x = y
   row_unique : ∀ i u w, nodeAssump i = .honest → row i u → row i w → u = w
   disjoint : ∀ i x u, nodeAssump i = .honest → vote i x → row i u → False
   positive : ∀ i x, nodeAssump i = .honest → mark i (some x) → vote i x
+  exclusive : ∀ i x, nodeAssump i = .honest → mark i (some x) → ¬ mark i none
   source : ∀ i x, nodeAssump i = .honest → nodeAssump 0 = .honest →
     mark i (some x) → advert x
   unique : ∀ x y, nodeAssump 0 = .honest → advert x → advert y → y = x
 
-/-- At most one distinguished origin per roster. If 1 is absent, 2
-can fill that role. Neither can substitute for a second origin. -/
-def auxAt (q : List ℕ) : ℕ :=
-  if 1 ∈ q then 1 else 2
+/-- What a single column symbol requires of an honest sender `p`. -/
+def SatisfiesSlot (F : Facts α) (x : α) (p : ℕ) (s : Sym) : Prop :=
+  match s with
+  | .B => True
+  | .M => if p = 0 then F.vote 0 x ∧ F.advert x else F.mark p (some x)
+  | .S => p = 4 ∧ ∃ z, F.mark 4 (some z)
+  | .U => F.vote p x ∧ F.mark p none
+  | .N => (∃ z, F.vote p z) ∧ F.mark p none
+  | .T => (∃ z, F.vote p z) ∧ F.mark p none
+  | r  => F.row p r.rowQuorum
 
-/-- Use one deterministic omission for any further use of a report.
-Prefer 1 when it is missing. For a report omitting 0, this is always
-the other omitted participant. -/
-def singleKey (u : List ℕ) : ℕ :=
-  if 1 ∈ u then (participants.reverse.find? fun j => decide (j ∉ u)).getD 0
-  else 1
+/-- A seven-member certificate observed by `n` using entry `e ∈ allEntries` for value `x`. -/
+structure Cert (F : Facts α) (n : ℕ) (e : Entry) (x : α) : Prop where
+  mem : e ∈ allEntries
+  lt7 : n < 7
+  honest_obs : nodeAssump n = .honest
+  obs_match : e.own.matches n = true
+  self_ok : (F.vote n x ∨ ∃ u, F.row n u) ∨ (e.isSwitch = true ∧ n ≠ 0 ∧ F.mark n none)
+  aux_ok : match e.aux with
+    | .none => True
+    | .a1 => nodeAssump 1 = .honest → F.aux 1 x
+    | .a2 => nodeAssump 2 = .honest → F.aux 2 x
+  slots : ∀ p : Fin 7, nodeAssump p.1 = .honest → SatisfiesSlot F x p.1 (e.slot p)
 
-/-- The original label fixes one possible local voter. This choice
-is independent of the roster assembled by the receiver. -/
-def localVoter (i : ℕ) (u : List ℕ) : ℕ :=
-  if 3 ∈ u ∧ i ≠ 3 then 3 else 4
+variable {F : Facts α}
 
-/-- A single row may be interpreted more broadly if all other
-positions supply actual votes. Keep 1 and 6 on their original rules.
-At 2 require 0 to be absent from the label, so any prior use of that
-label as a report omitting 1 has the same nonzero omission. -/
-inductive Permit (key : ℕ → List ℕ → ℕ) (i : ℕ) (u q : List ℕ)
-    (positive : ℕ → Prop) : Prop
-  | usual : Allowed key i u q (positive (auxAt q)) → Permit key i u q positive
-  | single : i ≠ 0 → i ≠ 1 → i ≠ 6 → (i = 2 → 0 ∉ u) → IsQuorum u →
-    singleKey u ∈ participants → singleKey u ≠ 0 → singleKey u ∉ u → singleKey u ∉ q →
-    (∀ j ∈ q, j ≠ i → positive j) → Permit key i u q positive
-
-omit [ConsensusNodeAssump] in
-theorem Permit.map {key : ℕ → List ℕ → ℕ} {i : ℕ} {u q : List ℕ} {a b : ℕ → Prop}
-    (h : Permit key i u q a) (f : ∀ j, a j → b j) : Permit key i u q b := by
-  cases h with
-  | usual hl => exact .usual (hl.map (f _))
-  | single hi h1 h6 h2 hu hp hp0 hn hm hv =>
-    exact .single hi h1 h6 h2 hu hp hp0 hn hm (fun j hj he => f j (hv j hj he))
-
-/-- Some labels have a designated voter. Every ordinary interpretation
-must include that voter. The remaining labels keep their old rules. -/
-def designated (i : ℕ) (u : List ℕ) : Bool :=
-  decide (i ≠ 0) && decide (i ≠ 6) && (decide (i ≠ 1) || decide (3 ∈ u)) &&
-    (decide (i ≠ 2) || decide (1 ∈ u)) && decide (localVoter i u ∈ u)
-
-/-- The designated voter can use a report locally with its own explicit
-positive. Any competing use must either include the voter or be another
-local use by the same voter. -/
-inductive Checked (key : ℕ → List ℕ → ℕ) (i : ℕ) (u q : List ℕ)
-    (positive atNode : ℕ → Prop) : Prop
-  | ordinary : Permit key i u q positive →
-    (designated i u = true → localVoter i u ∈ q) → Checked key i u q positive atNode
-  | own : designated i u = true → positive (localVoter i u) → atNode (localVoter i u) →
-    Checked key i u q positive atNode
-
-omit [ConsensusNodeAssump] in
-theorem Checked.map {key : ℕ → List ℕ → ℕ} {i : ℕ} {u q : List ℕ} {a b c d : ℕ → Prop}
-    (h : Checked key i u q a c) (f : ∀ j, a j → b j) (g : ∀ j, c j → d j) :
-    Checked key i u q b d := by
-  cases h with
-  | ordinary h keep => exact .ordinary (h.map f) keep
-  | own pin v z => exact .own pin (f _ v) (g _ z)
-
-/-- No sender outside q can replace a missing position. The positive
-subquorum supplies either a genuine vote or the unique advertisement
-from the distinguished row sender. The latter is available as
-origin evidence only when the primary is omitted. An unresolved
-symbol additionally implies that the omitted primary is faulty. -/
-structure Regular (F : Facts α) (q : List ℕ) (x : α) : Prop where
-  quorum : IsQuorum q
-  primary : 0 ∈ q → nodeAssump 0 = .honest → F.advert x
-  support : ∀ i ∈ q, nodeAssump i = .honest →
-    F.vote i x ∨ (∃ u, F.row i u ∧
-      Checked F.key i u q (fun j => nodeAssump j = .honest → F.vote j x)
-        (fun j => nodeAssump j = .honest)) ∨
-      (i = 1 ∧ 0 ∉ q ∧ nodeAssump 0 ≠ .honest)
-  origin : ∃ w, IsWeakQuorum w ∧ w ⊆ q ∧ ∀ i ∈ w, nodeAssump i = .honest →
-    F.vote i x ∨ (i = auxAt q ∧ 0 ∉ q ∧
-      (nodeAssump 0 ≠ .honest ∨ (F.aux i x ∧ ∃ u, F.row i u)))
-
-/-- Only the switching sender can be exempt from the marked-positive
-condition. The comparison does not need to assume that its old value
-was different. The recovery layer can require its neutral mark. -/
-structure Switch (F : Facts α) (q : List ℕ) (s : ℕ) (x : α) : Prop where
-  quorum : IsQuorum q
-  absent : 0 ∉ q
-  member : s ∈ q
-  support : ∀ i ∈ q, i ≠ s → nodeAssump i = .honest → F.mark i (some x)
-
-variable {F : Facts α} {q r u : List ℕ} {i s t : ℕ} {x y : α}
-
-/-- Use 2 when 1 is missing, and 1 for other reserve omissions. -/
-private def reserveFor (k : ℕ) : ℕ :=
-  if k = 1 then 2 else 1
-
-/-- For two rosters both omitting k, an honest reserve that sent a
-row and belongs to both takes priority as the shared reporter. -/
-private def Active (F : Facts α) (q r : List ℕ) (k : ℕ) : Prop :=
-  (k = 1 ∨ k ∈ [2, 3, 4]) ∧
-  (0 ∈ q → priority k q = true) ∧ (0 ∈ r → priority k r = true) ∧
-  reserveFor k ∈ q ∧ reserveFor k ∈ r ∧
-  nodeAssump (reserveFor k) = .honest ∧ ∃ u, F.row (reserveFor k) u
-
-/-- The only possible shared reporter in the absence of an active reserve. -/
-private def sharedReporter (q r : List ℕ) : ℕ :=
-  if 6 ∈ q ∧ 6 ∈ r then 6
-  else if (6 ∈ q ∨ 6 ∈ r) ∧ 5 ∈ q ∧ 5 ∈ r then 5
-  else 1
-
-private def Shared (F : Facts α) (i : ℕ) (q r : List ℕ) : Prop :=
-  (∃ p ∈ participants, p ∉ q ∧ p ∉ r) ∧
-  ∀ p ∈ participants, p ∉ q → p ∉ r →
-    (Active F q r p → i = reserveFor p) ∧ (¬ Active F q r p → i = sharedReporter q r)
-
-omit [ConsensusCommittee] in
-private theorem Shared.unique {j : ℕ} (a : Shared F i q r) (b : Shared F j q r) : i = j := by
-  obtain ⟨p, hp, hn, hm⟩ := a.1
-  have ha := a.2 p hp hn hm
-  have hb := b.2 p hp hn hm
-  by_cases h : Active F q r p
-  · exact (ha.1 h).trans (hb.1 h).symm
-  exact (ha.2 h).trans (hb.2 h).symm
-
-/-- For the broader rule, a shared row has no other shared honest
-row next to it. The original comparison remains available when both
-interpretations were ordinary. -/
-private def Paired (F : Facts α) (i : ℕ) (q r : List ℕ) : Prop :=
-  (∃ p ∈ participants, p ∉ q ∧ p ∉ r) ∧ i ∈ q ∧ i ∈ r ∧
-  nodeAssump i = .honest ∧ (∃ u, F.row i u) ∧
-  (Shared F i q r ∨ ∀ j ∈ q, j ∈ r → nodeAssump j = .honest → (∃ u, F.row j u) → i = j)
-
-omit [ConsensusCommittee] in
-private theorem Paired.unique {j : ℕ} (a : Paired F i q r) (b : Paired F j q r) : i = j := by
-  obtain ⟨_, hiq, hir, hih, hiu, hi⟩ := a
-  obtain ⟨_, hjq, hjr, hjh, hju, hj⟩ := b
-  rcases hi with h | h
-  · exact hj.elim (fun g => h.unique g) (fun g => (g i hiq hir hih hiu).symm)
-  exact h j hjq hjr hjh hju
-
-omit [ConsensusParticipant] [ConsensusCommittee] [ConsensusNodeAssump] in
-private theorem reserveOne {k : ℕ} (hk : k ∈ [2, 3, 4]) : reserveFor k = 1 := by
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
-  rcases hk with rfl | rfl | rfl <;> rfl
-
-omit [ConsensusParticipant] [ConsensusCommittee] [ConsensusNodeAssump] in
-private theorem reserveFor_eq {k : ℕ} (hk : k = 1 ∨ k ∈ [2, 3, 4])
-    (hn : k ∉ q) (hr : reserveFor k ∈ q) : auxAt q = reserveFor k := by
-  rcases hk with rfl | hk
-  · simp [auxAt, reserveFor, hn]
-  · rw [reserveOne hk] at hr ⊢
-    simp [auxAt, hr]
-
-section Agreement
-
-variable [std : StandardConfig 2]
-include std
-
-omit [ConsensusNodeAssump] in
-private theorem reserveMember {u : List ℕ} (he : reserveKey u ≠ 0) :
-    reserveKey u ∈ participants ∧ reserveKey u ≠ 6 := by
-  have hk := (reserveKey_spec he).1
-  simp only [List.mem_cons, List.not_mem_nil, or_false] at hk
-  exact ⟨member7 (by omega), by omega⟩
-
-private theorem shared_of_labels
-    (hq : IsQuorum q) (hr : IsQuorum r) (hiq : i ∈ q) (hir : i ∈ r)
-    {a : ℕ} (haq : a ∈ q) (hap : a ∈ participants) (har : a ∉ r)
-    (hh : nodeAssump i = .honest) (hrow : F.row i u)
-    (hl : Allowed F.key i u q (nodeAssump (auxAt q) = .honest → F.vote (auxAt q) x))
-    (hl' : Allowed F.key i u r (nodeAssump (auxAt r) = .honest → F.vote (auxAt r) y)) : Shared F i q r := by
-  have h6 := member7 (by decide : 6 < 7)
-  have h5 := member7 (by decide : 5 < 7)
-  have h0 := member7 (by decide : 0 < 7)
-  have h1 := member7 (by decide : 1 < 7)
-  -- Distinct rosters cannot have two common omissions.
-  have atKey {k : ℕ} (hk : k ∈ participants) (nl : k ∉ q) (nr : k ∉ r)
-      (active : Active F q r k → i = reserveFor k)
-      (inactive : ¬ Active F q r k → i = sharedReporter q r) : Shared F i q r := by
-    refine ⟨⟨k, hk, nl, nr⟩, ?_⟩
-    intro p hp hpl hpr
-    by_cases hpk : p = k
-    · subst p
-      exact ⟨active, inactive⟩
-    exact (har (contains_rest hr hp hk hpk hpr nr hap
-      (fun he => hpl (he ▸ haq)) (fun he => nl (he ▸ haq)))).elim
-  have ordinary {k : ℕ} (hk : k ∈ participants) (hn1 : k ≠ 1) (hn2 : k ∉ [2, 3, 4])
-      (nl : k ∉ q) (nr : k ∉ r) (hi : i = sharedReporter q r) : Shared F i q r :=
-    atKey hk nl nr (fun w => (w.1.elim hn1 hn2).elim) (fun _ => hi)
-  have reserved {k : ℕ} (hk : k ∈ participants) (he : k = 1 ∨ k ∈ [2, 3, 4])
-      (nl : k ∉ q) (nr : k ∉ r) (hi : i = reserveFor k)
-      (pl : 0 ∈ q → priority k q = true) (pr : 0 ∈ r → priority k r = true) :
-      Shared F i q r := by
-    subst i
-    have ok : Active F q r k := ⟨he, pl, pr, hiq, hir, hh, u, hrow⟩
-    exact atKey hk nl nr (fun _ => rfl) (fun h => (h ok).elim)
-  have first (he : reserveKey u ≠ 0)
-      (nl : reserveKey u ∉ q) (nr : reserveKey u ∉ r) (hi : i = 1)
-      (pl : 0 ∈ q → priority (reserveKey u) q = true)
-      (pr : 0 ∈ r → priority (reserveKey u) r = true) : Shared F i q r :=
-    reserved (reserveMember he).1 (.inr (reserveKey_spec he).1) nl nr
-      (hi.trans (reserveOne (reserveKey_spec he).1).symm) pl pr
-  -- At least one roster contains 0. On that side the positive guard
-  -- rules out a second shared honest row from the other reserve.
-  have guarded {k : ℕ} (hk : k ∈ participants) (he : k = 1 ∨ k ∈ [2, 3, 4])
-      (nl : k ∉ q) (nr : k ∉ r) (hi : i = sharedReporter q r)
-      (ql : 0 ∈ q → reserveFor k ∈ q → priority k q = true →
-        nodeAssump (auxAt q) = .honest → F.vote (auxAt q) x)
-      (rl : 0 ∈ r → reserveFor k ∈ r → priority k r = true →
-        nodeAssump (auxAt r) = .honest → F.vote (auxAt r) y) :
-      Shared F i q r := by
-    refine atKey hk nl nr ?_ (fun _ => hi)
-    rintro ⟨_, pl, pr, l, r', good, label, hlab⟩
-    by_cases l0 : 0 ∈ q
-    · have hv := ql l0 l (pl l0)
-      rw [reserveFor_eq he nl l] at hv
-      exact (F.disjoint _ _ _ good (hv good) hlab).elim
-    by_cases r0 : 0 ∈ r
-    · have hv := rl r0 r' (pr r0)
-      rw [reserveFor_eq he nr r'] at hv
-      exact (F.disjoint _ _ _ good (hv good) hlab).elim
-    have hn : 0 ≠ k := by
-      intro e
-      subst k
-      exact absurd he (by decide)
-    exact (har (contains_rest hr h0 hk hn r0 nr hap
-      (fun e => l0 (e ▸ haq)) (fun e => nl (e ▸ haq)))).elim
-  have withPriority (he : reserveKey u ≠ 0)
-      (nl : reserveKey u ∉ q) (nr : reserveKey u ∉ r) (hi : i = sharedReporter q r)
-      (ql : 0 ∈ q → 1 ∈ q → priority (reserveKey u) q = true →
-        nodeAssump (auxAt q) = .honest → F.vote (auxAt q) x)
-      (rl : 0 ∈ r → 1 ∈ r → priority (reserveKey u) r = true →
-        nodeAssump (auxAt r) = .honest → F.vote (auxAt r) y) : Shared F i q r := by
-    refine guarded (reserveMember he).1 (.inr (reserveKey_spec he).1) nl nr hi ?_ ?_
-    · rw [reserveOne (reserveKey_spec he).1]
-      exact ql
-    · rw [reserveOne (reserveKey_spec he).1]
-      exact rl
-  cases hl with
-  | same _ h =>
-    subst q
-    cases hl' with
-    | same _ he => exact (har (he.symm ▸ haq)).elim
-    | one hi hu hv =>
-      subst i
-      exact ordinary h6 (by decide) (by decide) hu hv (by simp [sharedReporter, hu, hv])
-    | triangle hi _ hu0 hu5 hv hw =>
-      subst i
-      have hs : 1 = sharedReporter u r := by simp [sharedReporter, hu5, hv]
-      exact hw.elim
-        (fun h => ordinary h0 (by decide) (by decide) hu0 h hs)
-        (fun h => ordinary h5 (by decide) (by decide) hu5 h hs)
-    | oneReserve hi he hv ht =>
-      have hs := reserveKey_spec he
-      exact first he hs.2.1 hv hi (fun h => (hs.2.2.1 h).elim) (fun _ => ht)
-    | two hi hu hv => exact reserved h1 (.inl rfl) hu hv hi (fun _ => rfl) (fun _ => rfl)
-    | six hi _ _ hp hn1 hn2 hu hv =>
-      subst i
-      exact ordinary hp hn1 hn2 hu hv (by simp [sharedReporter, hiq, hir])
-    | five hi _ _ hp hn1 hn2 hn0 hn6 hu hu0 hv hv6 =>
-      have hm := contains_rest hq hp h0 hn0 hu hu0 h6 (Ne.symm hn6) (by decide)
-      subst i
-      exact ordinary hp hn1 hn2 hu hv (by simp [sharedReporter, hiq, hir, hm, hv6])
-    | fiveOne hi he hr1 hr6 hp =>
-      subst i
-      subst u
-      exact guarded h1 (.inl rfl) (by decide) hr1 (by simp [sharedReporter, hir, hr6])
-        (fun h => absurd h (by decide)) (fun _ _ _ => hp)
-    | sixOne hi he hr1 hp =>
-      subst i
-      subst u
-      exact guarded h1 (.inl rfl) (by decide) hr1 (by simp [sharedReporter, hir])
-        (fun _ h => absurd h (by decide)) (fun a b _ => hp a b)
-    | fiveReserve hi he hr2 hr6 hp =>
-      subst i
-      have hs := reserveKey_spec he
-      exact withPriority he hs.2.1 hr2
-        (by simp [sharedReporter, hiq, hir, hr6, hs.2.2.2.2]) (fun h => (hs.2.2.1 h).elim) hp
-    | sixReserve hi he hr2 hp =>
-      subst i
-      have hs := reserveKey_spec he
-      exact withPriority he hs.2.1 hr2 (by simp [sharedReporter, hiq, hir])
-        (fun h => (hs.2.2.1 h).elim) hp
-  | one hi hu hv =>
-    subst i
-    cases hl' with
-    | same _ h =>
-      subst r
-      exact ordinary h6 (by decide) (by decide) hv hu (by simp [sharedReporter, hv, hu])
-    | one _ _ hw =>
-      exact ordinary h6 (by decide) (by decide) hv hw (by simp [sharedReporter, hv, hw])
-    | triangle _ hm _ _ _ _ => exact (hu hm).elim
-    | oneReserve _ he _ _ => exact (hu (reserveKey_spec he).2.2.2.2).elim
-    | two h _ _ => cases h
-    | six h _ _ _ _ _ _ _ => cases h
-    | five h _ _ _ _ _ _ _ _ _ _ _ => cases h
-    | fiveOne h _ _ _ _ => cases h
-    | sixOne h _ _ _ => cases h
-    | fiveReserve h _ _ _ _ => cases h
-    | sixReserve h _ _ _ => cases h
-  | triangle hi hu6 hu0 hu5 hv hw =>
-    subst i
-    cases hl' with
-    | same _ he =>
-      subst r
-      have hs : 1 = sharedReporter q u := by simp [sharedReporter, hv, hu5]
-      exact hw.elim
-        (fun h => ordinary h0 (by decide) (by decide) h hu0 hs)
-        (fun h => ordinary h5 (by decide) (by decide) h hu5 hs)
-    | one _ hn _ => exact (hn hu6).elim
-    | triangle _ _ _ _ ht _ =>
-      exact ordinary h6 (by decide) (by decide) hv ht (by simp [sharedReporter, hv, ht])
-    | oneReserve _ he _ _ => exact (hu5 (reserveKey_spec he).2.2.2.1).elim
-    | two h _ _ => cases h
-    | six h _ _ _ _ _ _ _ => cases h
-    | five h _ _ _ _ _ _ _ _ _ _ _ => cases h
-    | fiveOne h _ _ _ _ => cases h
-    | sixOne h _ _ _ => cases h
-    | fiveReserve h _ _ _ _ => cases h
-    | sixReserve h _ _ _ => cases h
-  | oneReserve hi he hq2 ht =>
-    subst i
-    have hs := reserveKey_spec he
-    cases hl' with
-    | same _ h =>
-      subst r
-      exact first he hq2 hs.2.1 rfl (fun _ => ht) (fun h => (hs.2.2.1 h).elim)
-    | one _ hn _ => exact (hn hs.2.2.2.2).elim
-    | triangle _ _ _ hn _ _ => exact (hn hs.2.2.2.1).elim
-    | oneReserve _ _ hr2 ht' => exact first he hq2 hr2 rfl (fun _ => ht) (fun _ => ht')
-    | two h _ _ => cases h
-    | six h _ _ _ _ _ _ _ => cases h
-    | five h _ _ _ _ _ _ _ _ _ _ _ => cases h
-    | fiveOne h _ _ _ _ => cases h
-    | sixOne h _ _ _ => cases h
-    | fiveReserve h _ _ _ _ => cases h
-    | sixReserve h _ _ _ => cases h
-  | two hi hu hv =>
-    subst i
-    cases hl' with
-    | same _ h =>
-      subst r
-      exact reserved h1 (.inl rfl) hv hu rfl (fun _ => rfl) (fun _ => rfl)
-    | one h _ _ => cases h
-    | triangle h _ _ _ _ _ => cases h
-    | oneReserve h _ _ _ => cases h
-    | two _ _ hw => exact reserved h1 (.inl rfl) hv hw rfl (fun _ => rfl) (fun _ => rfl)
-    | six h _ _ _ _ _ _ _ => cases h
-    | five h _ _ _ _ _ _ _ _ _ _ _ => cases h
-    | fiveOne h _ _ _ _ => cases h
-    | sixOne h _ _ _ => cases h
-    | fiveReserve h _ _ _ _ => cases h
-    | sixReserve h _ _ _ => cases h
-  | six hi he he2 hp hn1 hn2 hu hv =>
-    subst i
-    cases hl' with
-    | same _ h =>
-      subst r
-      exact ordinary hp hn1 hn2 hv hu (by simp [sharedReporter, hiq, hir])
-    | one h _ _ => cases h
-    | triangle h _ _ _ _ _ => cases h
-    | oneReserve h _ _ _ => cases h
-    | two h _ _ => cases h
-    | six _ _ _ _ _ _ _ hw => exact ordinary hp hn1 hn2 hv hw (by simp [sharedReporter, hiq, hir])
-    | five h _ _ _ _ _ _ _ _ _ _ _ => cases h
-    | fiveOne h _ _ _ _ => cases h
-    | sixOne _ eq _ _ => exact (he eq).elim
-    | fiveReserve h _ _ _ _ => cases h
-    | sixReserve _ eq _ _ => exact (eq he2).elim
-  | five hi he he2 hp hn1 hn2 hn0 hn6 hu hu0 hv hv6 =>
-    subst i
-    cases hl' with
-    | same _ h =>
-      subst r
-      have hm := contains_rest hr hp h0 hn0 hu hu0 h6 (Ne.symm hn6) (by decide)
-      exact ordinary hp hn1 hn2 hv hu (by simp [sharedReporter, hiq, hir, hv6, hm])
-    | one h _ _ => cases h
-    | triangle h _ _ _ _ _ => cases h
-    | oneReserve h _ _ _ => cases h
-    | two h _ _ => cases h
-    | six h _ _ _ _ _ _ _ => cases h
-    | five _ _ _ _ _ _ _ _ _ _ hw hw6 =>
-      exact (har (contains_rest hr hp h6 hn6 hw hw6 hap
-        (fun he => hv (he ▸ haq)) (fun he => hv6 (he ▸ haq)))).elim
-    | fiveOne _ eq _ _ _ => exact (he eq).elim
-    | sixOne h _ _ _ => cases h
-    | fiveReserve _ eq _ _ _ => exact (eq he2).elim
-    | sixReserve h _ _ _ => cases h
-  | fiveOne hi he hq1 hq6 hp =>
-    subst i
-    subst u
-    cases hl' with
-    | same _ h =>
-      subst r
-      exact guarded h1 (.inl rfl) hq1 (by decide) (by simp [sharedReporter, hiq, hq6])
-        (fun _ _ _ => hp) (fun h => absurd h (by decide))
-    | one h _ _ => cases h
-    | triangle h _ _ _ _ _ => cases h
-    | oneReserve h _ _ _ => cases h
-    | two h _ _ => cases h
-    | six h _ _ _ _ _ _ _ => cases h
-    | five _ hn _ _ _ _ _ _ _ _ _ _ => exact (hn rfl).elim
-    | fiveOne _ _ hr1 hr6 _ =>
-      exact (har (contains_rest hr h1 h6 (by decide) hr1 hr6 hap
-        (fun he => hq1 (he ▸ haq)) (fun he => hq6 (he ▸ haq)))).elim
-    | sixOne h _ _ _ => cases h
-    | fiveReserve _ he _ _ _ => exact (he rfl).elim
-    | sixReserve h _ _ _ => cases h
-  | sixOne hi he hq1 hp =>
-    subst i
-    subst u
-    cases hl' with
-    | same _ h =>
-      subst r
-      exact guarded h1 (.inl rfl) hq1 (by decide) (by simp [sharedReporter, hiq])
-        (fun a b _ => hp a b) (fun _ h => absurd h (by decide))
-    | one h _ _ => cases h
-    | triangle h _ _ _ _ _ => cases h
-    | oneReserve h _ _ _ => cases h
-    | two h _ _ => cases h
-    | six _ hn _ _ _ _ _ _ => exact (hn rfl).elim
-    | five h _ _ _ _ _ _ _ _ _ _ _ => cases h
-    | fiveOne h _ _ _ _ => cases h
-    | sixOne _ _ hr1 hp' =>
-      exact guarded h1 (.inl rfl) hq1 hr1 (by simp [sharedReporter, hiq, hir])
-        (fun a b _ => hp a b) (fun a b _ => hp' a b)
-    | fiveReserve h _ _ _ _ => cases h
-    | sixReserve _ he _ _ => exact (he rfl).elim
-  | fiveReserve hi he hq2 hq6 hp =>
-    subst i
-    have hs := reserveKey_spec he
-    cases hl' with
-    | same _ h =>
-      subst r
-      exact withPriority he hq2 hs.2.1
-        (by simp [sharedReporter, hiq, hir, hq6, hs.2.2.2.2]) hp (fun h => (hs.2.2.1 h).elim)
-    | one h _ _ => cases h
-    | triangle h _ _ _ _ _ => cases h
-    | oneReserve h _ _ _ => cases h
-    | two h _ _ => cases h
-    | six h _ _ _ _ _ _ _ => cases h
-    | five _ _ hn _ _ _ _ _ _ _ _ _ => exact (he hn).elim
-    | fiveOne _ eq _ _ _ =>
-      subst u
-      exact (he rfl).elim
-    | sixOne h _ _ _ => cases h
-    | fiveReserve _ _ hr2 hr6 _ =>
-      exact (har (contains_rest hr (reserveMember he).1 h6 (reserveMember he).2 hr2 hr6 hap
-        (fun he => hq2 (he ▸ haq)) (fun he => hq6 (he ▸ haq)))).elim
-    | sixReserve h _ _ _ => cases h
-  | sixReserve hi he hq2 hp =>
-    subst i
-    have hs := reserveKey_spec he
-    cases hl' with
-    | same _ h =>
-      subst r
-      exact withPriority he hq2 hs.2.1 (by simp [sharedReporter, hiq, hir])
-        hp (fun h => (hs.2.2.1 h).elim)
-    | one h _ _ => cases h
-    | triangle h _ _ _ _ _ => cases h
-    | oneReserve h _ _ _ => cases h
-    | two h _ _ => cases h
-    | six _ _ hn _ _ _ _ _ => exact (he hn).elim
-    | five h _ _ _ _ _ _ _ _ _ _ _ => cases h
-    | fiveOne h _ _ _ _ => cases h
-    | sixOne _ eq _ _ =>
-      subst u
-      exact (he rfl).elim
-    | fiveReserve h _ _ _ _ => cases h
-    | sixReserve _ _ hr2 hp' =>
-      exact withPriority he hq2 hr2 (by simp [sharedReporter, hiq, hir]) hp hp'
-
-
-omit [ConsensusNodeAssump] in
-/-- For a quorum omitting 0 all nonzero omissions must agree.
-Thus the ordinary label rules cannot depart from the same omission
-as the broader rule for this sender. -/
-private theorem Permit.omits {key : ℕ → List ℕ → ℕ} {positive : ℕ → Prop}
-    (h : Permit key i u r positive) (hi1 : i ≠ 1) (hi6 : i ≠ 6)
-    (hi2 : i = 2 → 0 ∉ u) (hu : IsQuorum u) (hp : singleKey u ∈ participants)
-    (hp0 : singleKey u ≠ 0) (hpu : singleKey u ∉ u) : singleKey u ∉ r := by
-  have fixed {k : ℕ} (hk : k ∈ participants) (hk0 : k ≠ 0)
-      (hku : k ∉ u) (h0 : 0 ∉ u) (hkr : k ∉ r) : singleKey u ∉ r := by
-    have he : singleKey u = k := by
-      by_contra hn
-      exact hpu (contains_rest hu hk (member7 (by decide)) hk0 hku h0 hp hn hp0)
-    rw [he]
-    exact hkr
-  cases h with
-  | single _ _ _ _ _ _ _ _ hn _ => exact hn
-  | usual hl =>
-    cases hl with
-    | same _ he => exact he.symm ▸ hpu
-    | one hi _ _ => exact (hi1 hi).elim
-    | triangle hi _ _ _ _ _ => exact (hi1 hi).elim
-    | oneReserve hi _ _ _ => exact (hi1 hi).elim
-    | two hi hn hm => exact fixed (member7 (by decide)) (by decide) hn (hi2 hi) hm
-    | six hi _ _ _ _ _ _ _ => exact (hi6 hi).elim
-    | five _ _ _ hk _ _ hk0 _ hku h0 hkr _ => exact fixed hk hk0 hku h0 hkr
-    | fiveOne _ he hn _ _ =>
-      subst u
-      exact fixed (member7 (by decide)) (by decide) (by decide) (by decide) hn
-    | sixOne hi _ _ _ => exact (hi6 hi).elim
-    | fiveReserve _ he hn _ _ =>
-      have hs := reserveKey_spec he
-      exact fixed (reserveMember he).1 he hs.2.1 hs.2.2.1 hn
-    | sixReserve hi _ _ _ => exact (hi6 hi).elim
-
-private theorem paired_of_permits
-    (hq : IsQuorum q) (hr : IsQuorum r) (hiq : i ∈ q) (hir : i ∈ r)
-    {a : ℕ} (haq : a ∈ q) (hap : a ∈ participants) (har : a ∉ r)
-    (hh : nodeAssump i = .honest) (hrow : F.row i u)
-    (hl : Permit F.key i u q (fun j => nodeAssump j = .honest → F.vote j x))
-    (hl' : Permit F.key i u r (fun j => nodeAssump j = .honest → F.vote j y)) :
-    Paired F i q r := by
-  have unique {j : ℕ} {v : α} (hj : nodeAssump j = .honest)
-      (hv : j ≠ i → nodeAssump j = .honest → F.vote j v) (hw : ∃ w, F.row j w) : i = j := by
-    obtain ⟨w, hw⟩ := hw
-    by_contra hij
-    exact F.disjoint j v w hj (hv (Ne.symm hij) hj) hw
-  cases hl with
-  | single _ hi1 hi6 hi2 hu hp hp0 hpu hn hv =>
-    have hm := hl'.omits hi1 hi6 hi2 hu hp hp0 hpu
-    exact ⟨⟨_, hp, hn, hm⟩, hiq, hir, hh, ⟨u, hrow⟩,
-      .inr (fun j hj _ good => unique good (hv j hj))⟩
-  | usual h =>
-    cases hl' with
-    | single _ hi1 hi6 hi2 hu hp hp0 hpu hn hv =>
-      have hm := (Permit.usual (positive := fun j => nodeAssump j = .honest → F.vote j x)
-        h).omits hi1 hi6 hi2 hu hp hp0 hpu
-      exact ⟨⟨_, hp, hm, hn⟩, hiq, hir, hh, ⟨u, hrow⟩,
-        .inr (fun j _ hj good => unique good (hv j hj))⟩
-    | usual g =>
-      have old := shared_of_labels hq hr hiq hir haq hap har hh hrow h g
-      exact ⟨old.1, hiq, hir, hh, ⟨u, hrow⟩, .inl old⟩
-
-private theorem paired_of_checked
-    (hq : IsQuorum q) (hr : IsQuorum r) (hiq : i ∈ q) (hir : i ∈ r)
-    {a : ℕ} (haq : a ∈ q) (hap : a ∈ participants) (har : a ∉ r)
-    (hh : nodeAssump i = .honest) (hrow : F.row i u)
-    (hl : Checked F.key i u q (fun j => nodeAssump j = .honest → F.vote j x)
-      (fun j => nodeAssump j = .honest))
-    (hl' : Checked F.key i u r (fun j => nodeAssump j = .honest → F.vote j y)
-      (fun j => nodeAssump j = .honest))
-    (hne : x ≠ y)
-    (hx : ∀ j ∈ r, j ≠ 1 → nodeAssump j = .honest → F.vote j x → False)
-    (hy : ∀ j ∈ q, j ≠ 1 → nodeAssump j = .honest → F.vote j y → False) :
-    Paired F i q r := by
-  have h1 : localVoter i u ≠ 1 := by unfold localVoter; split <;> decide
-  rcases hl with ⟨hl, left⟩ | ⟨pin, v, good⟩ <;>
-    rcases hl' with ⟨hl', right⟩ | ⟨pin', v', good'⟩
-  · exact paired_of_permits hq hr hiq hir haq hap har hh hrow hl hl'
-  · exact (hy _ (left pin') h1 good' (v' good')).elim
-  · exact (hx _ (right pin) h1 good (v good)).elim
-  · exact (hne (F.vote_unique _ _ _ good (v good) (v' good))).elim
-
-variable [ca : ConsensusAssump]
-include ca
-
-/-- If the only honest origin is the distinguished row, its
-advertisement fixes the value. When the omitted primary is faulty,
-substituting it for that position in the weak quorum guarantees a
-genuine explicit vote. -/
-private theorem Regular.genuineAux (h : Regular F q x) :
-    ∃ i ∈ q, i ∈ participants ∧ nodeAssump i = .honest ∧
-      (F.vote i x ∨ (i = auxAt q ∧ F.aux i x ∧ (∃ u, F.row i u) ∧ nodeAssump 0 = .honest)) := by
-  obtain ⟨w, ⟨l, hl, hlw⟩, hwq, hm⟩ := h.origin
-  obtain ⟨i, hi, hh⟩ := weak_quorum_exists_honest (show IsWeakQuorum l from
-    ⟨l, hl, List.Subset.refl _⟩)
-  rcases hm i (hlw hi) hh with hv | ⟨rfl, hab, he⟩
-  · exact ⟨i, hwq (hlw hi), weak_quorum_valid 2 hl hi, hh, .inl hv⟩
-  by_cases h0 : nodeAssump 0 = .honest
-  · obtain ⟨adv, row⟩ := he.resolve_left (fun hn => hn h0)
-    exact ⟨auxAt q, hwq (hlw hi), weak_quorum_valid 2 hl hi, hh, .inr ⟨rfl, adv, row, h0⟩⟩
-  let v := l.filter fun i => decide (i ≠ auxAt q)
-  have sub : v.Sublist l := List.filter_sublist
-  have vq : v ⊆ q := List.Subset.trans sub.subset (List.Subset.trans hlw hwq)
-  have vp : v ⊆ participants := List.Subset.trans sub.subset (weak_quorum_valid 2 hl)
-  have hnodup : (0 :: v).Nodup :=
-    List.nodup_cons.mpr ⟨fun ha => hab (vq ha), (weak_quorum_nodup 2 hl).sublist sub⟩
-  have hall : 0 :: v ⊆ participants := by
-    intro j hj
-    rcases List.mem_cons.mp hj with rfl | h'
-    · exact member7 (by decide)
-    · exact vp h'
-  have hweak : IsWeakQuorum (0 :: v) := by
-    have hlen : l ⊆ auxAt q :: v := by
-      intro j hj
-      by_cases h1 : j = auxAt q
-      · exact List.mem_cons.mpr (.inl h1)
-      exact List.mem_cons.mpr (.inr (List.mem_filter.mpr ⟨hj, decide_eq_true h1⟩))
-    apply (byzantine_weak_quorum_iff 2 _ hall hnodup).mpr
-    have hc := (weak_quorum_nodup 2 hl).length_le_of_subset hlen
-    rw [weak_quorum_len 2 hl, List.length_cons] at hc
-    exact hc
-  obtain ⟨j, hj, hjh⟩ := weak_quorum_exists_honest hweak
-  rcases List.mem_cons.mp hj with rfl | hjv
-  · exact (h0 hjh).elim
-  have hj1 : j ≠ auxAt q := of_decide_eq_true (List.mem_filter.mp hjv).2
-  rcases hm j (hlw (sub.subset hjv)) hjh with hpos | he
-  · exact ⟨j, vq hjv, vp hjv, hjh, .inl hpos⟩
-  · exact (hj1 he.1).elim
-
-private def Missing (F : Facts α) (q : List ℕ) (x : α) : Prop :=
-  0 ∉ q ∧ nodeAssump 0 ≠ .honest ∧ ¬ F.vote 1 x
-
-omit std ca in
-private theorem Regular.bound (h : Regular F q x) (i : ℕ) (hi : i ∈ q)
-    (hh : nodeAssump i = .honest) (ok : i ≠ 1 ∨ ¬ Missing F q x) :
-    F.vote i x ∨ ∃ u, F.row i u ∧
-      Checked F.key i u q (fun j => nodeAssump j = .honest → F.vote j x)
-        (fun j => nodeAssump j = .honest) := by
-  rcases h.support i hi hh with hv | hr | ⟨rfl, hab, h0⟩
-  · exact .inl hv
-  · exact .inr hr
-  · left
-    by_contra hn
-    exact ok.elim (fun h1 => h1 rfl) (fun hm => hm ⟨hab, h0, hn⟩)
-
-omit std ca in
-private theorem Regular.reject (h : Regular F q x) (hne : y ≠ x)
-    (j : ℕ) (hj : j ∈ q) (h1 : j ≠ 1)
-    (good : nodeAssump j = .honest) (vote : F.vote j y) : False := by
-  rcases h.bound j hj good (.inl h1) with v | ⟨_, row, _⟩
-  · exact hne (F.vote_unique j y x good vote v)
-  · exact F.disjoint _ _ _ good vote row
-
-private theorem Regular.eqOutsideAux (h : Regular F q x) (g : Regular F r y)
-    (hq : ¬ Missing F q x) (hr' : ¬ Missing F r y)
-    {a : ℕ} (haq : a ∈ q) (hap : a ∈ participants)
-    (har : a ∉ r) : x = y := by
-  by_contra hne
-  have shared : ∀ i ∈ q, i ∈ r → nodeAssump i = .honest → Paired F i q r := by
-    intro j hj hr hh
-    rcases h.bound j hj hh (.inr hq) with hv | ⟨u, hrow, hu⟩ <;>
-      rcases g.bound j hr hh (.inr hr') with hv' | ⟨v, hrow', hv'⟩
-    · exact (hne (F.vote_unique j x y hh hv hv')).elim
-    · exact (F.disjoint _ _ _ hh hv hrow').elim
-    · exact (F.disjoint _ _ _ hh hv' hrow).elim
-    · have he := F.row_unique j u v hh hrow hrow'
-      subst v
-      exact paired_of_checked h.quorum g.quorum hj hr haq hap har hh hrow hu hv' hne
-        (g.reject hne) (h.reject (Ne.symm hne))
-  obtain ⟨j, hj, hr, hh⟩ := quorum_overlap_exists_honest h.quorum g.quorum
-  have hrow := shared j hj hr hh
-  obtain ⟨p, hp, hpq, hpr⟩ := hrow.1
-  obtain ⟨u, hu, hu', _, huh, hne'⟩ := another h.quorum g.quorum hp hpq (.inl hpr) j
-  exact hne' ((shared u hu hu' huh).unique hrow)
-
-private theorem Regular.eqBoundAux (h : Regular F q x) (g : Regular F r y)
-    (hq : ¬ Missing F q x) (hr' : ¬ Missing F r y)
-    {a : ℕ} (haq : a ∈ q) (hap : a ∈ participants)
-    (hah : nodeAssump a = .honest) (hav : F.vote a x) : x = y := by
-  by_contra hne
-  have har : a ∉ r := by
-    intro ha
-    rcases g.bound a ha hah (.inr hr') with hv | ⟨_, hrow, _⟩
-    · exact hne (F.vote_unique a x y hah hav hv)
-    exact F.disjoint _ _ _ hah hav hrow
-  exact hne (h.eqOutsideAux g hq hr' haq hap har)
-
-/-- A symbolic position is the only potential non-voter unless there is
-a shared row. In the latter case the extra common omission provides
-another genuine participant. -/
-private theorem Regular.eqMissingAux (h : Regular F q x) (g : Regular F r y)
-    (hm : Missing F q x) : x = y := by
-  by_contra hne
-  obtain ⟨a, haq, hap, hah, hva⟩ := h.genuineAux
-  have hav := hva.resolve_right (fun hx => hm.2.1 hx.2.2.2)
-  have ha1 : a ≠ 1 := by
-    intro ha
-    subst a
-    exact hm.2.2 hav
-  have har : a ∉ r := by
-    intro ha
-    rcases g.bound a ha hah (.inl ha1) with hv | ⟨_, hrow, _⟩
-    · exact hne (F.vote_unique a x y hah hav hv)
-    exact F.disjoint _ _ _ hah hav hrow
-  have shared : ∀ i ∈ q, i ∈ r → nodeAssump i = .honest → i ≠ 1 → Paired F i q r := by
-    intro j hj hr hh hj1
-    rcases h.bound j hj hh (.inl hj1) with hv | ⟨u, hrow, hu⟩ <;>
-      rcases g.bound j hr hh (.inl hj1) with hv' | ⟨v, hrow', hv'⟩
-    · exact (hne (F.vote_unique j x y hh hv hv')).elim
-    · exact (F.disjoint _ _ _ hh hv hrow').elim
-    · exact (F.disjoint _ _ _ hh hv' hrow).elim
-    · have he := F.row_unique j u v hh hrow hrow'
-      subst v
-      exact paired_of_checked h.quorum g.quorum hj hr haq hap har hh hrow hu hv' hne
-        (g.reject hne) (h.reject (Ne.symm hne))
-  obtain ⟨j, hj, hr, _, hh, hj1⟩ :=
-    another h.quorum g.quorum (member7 (by decide : 0 < 7)) hm.1 (.inr hm.2.1) 1
-  have hrow := shared j hj hr hh hj1
-  obtain ⟨u, hu, hu', _, huh, hu1, hne'⟩ :=
-    another_pair h.quorum g.quorum hm.1 hrow.1 hm.2.1 1 j
-  exact hne' ((shared u hu hu' huh hu1).unique hrow)
-
-private theorem Regular.eqAux (h : Regular F q x) (g : Regular F r y) : x = y := by
-  by_cases hq : Missing F q x
-  · exact h.eqMissingAux g hq
-  by_cases hr : Missing F r y
-  · exact (g.eqMissingAux h hr).symm
-  obtain ⟨a, haq, hap, hah, hav | ⟨rfl, hx, _, _⟩⟩ := h.genuineAux
-  · exact h.eqBoundAux g hq hr haq hap hah hav
-  obtain ⟨b, hbr, hbp, hbh, hbv | ⟨rfl, hy, _, _⟩⟩ := g.genuineAux
-  · exact (g.eqBoundAux h hr hq hbr hbp hbh hbv).symm
-  -- If only one roster contains participant 1, that position separates
-  -- them. Otherwise the two origins occupy the same distinguished slot.
-  by_contra hne
-  have he : auxAt q = auxAt r := by
-    by_cases hq1 : 1 ∈ q <;> by_cases hr1 : 1 ∈ r
-    · simp [auxAt, hq1, hr1]
-    · exact (hne (h.eqOutsideAux g hq hr hq1 (member7 (by decide)) hr1)).elim
-    · exact (hne (g.eqOutsideAux h hr hq hr1 (member7 (by decide)) hq1).symm).elim
-    · simp [auxAt, hq1, hr1]
-  rw [← he] at hy
-  exact hne (F.aux_unique _ x y hah hx hy)
-
-omit ca in
-/-- Among the four marked voters, exclude any one additional position.
-In particular, excluding participant 1 gives a direct comparison with a
-shortcut even if the symbolic voter endorsed another primary value. -/
-private theorem Switch.votersAux (h : Switch F q s x) (j : ℕ) :
-    ∃ w, IsWeakQuorum w ∧ w ⊆ q ∧ w ⊆ participants ∧
-      ∀ i ∈ w, i ≠ s ∧ i ≠ j ∧ (nodeAssump i = .honest → F.mark i (some x)) := by
-  obtain ⟨l, hl, hlq⟩ := h.quorum
-  let w := l.filter fun i => decide (i ≠ s ∧ i ≠ j)
-  have sub : w.Sublist l := List.filter_sublist
-  have qp : w ⊆ participants := List.Subset.trans sub.subset (quorum_valid 2 hl)
-  have sel : w ⊆ q := List.Subset.trans sub.subset hlq
-  refine ⟨w, ?_, sel, qp, ?_⟩
-  · have hc : l ⊆ s :: j :: w := by
-      intro a ha
-      by_cases hs : a = s
-      · exact List.mem_cons.mpr (.inl hs)
-      by_cases hj : a = j
-      · exact List.mem_cons.mpr (.inr (List.mem_cons.mpr (.inl hj)))
-      exact List.mem_cons.mpr (.inr (List.mem_cons.mpr (.inr
-        (List.mem_filter.mpr ⟨ha, decide_eq_true ⟨hs, hj⟩⟩))))
-    apply (byzantine_weak_quorum_iff 2 w qp ((quorum_nodup 2 hl).sublist sub)).mpr
-    have hc' := (quorum_nodup 2 hl).length_le_of_subset hc
-    rw [quorum_len 2 hl, List.length_cons, List.length_cons] at hc'
-    omega
-  · intro a ha
-    have he : a ≠ s ∧ a ≠ j := of_decide_eq_true (List.mem_filter.mp ha).2
-    exact ⟨he.1, he.2, h.support a (sel ha) he.1⟩
-
-private theorem Switch.otherAux (h : Switch F q s x) (j : ℕ) :
-    ∃ i ∈ q, i ∈ participants ∧ i ≠ s ∧ i ≠ j ∧
-      nodeAssump i = .honest ∧ F.mark i (some x) ∧ F.vote i x := by
-  obtain ⟨w, hw, hq, hp, hs⟩ := h.votersAux j
-  obtain ⟨i, hi, hh⟩ := weak_quorum_exists_honest hw
-  obtain ⟨is, ij, hm⟩ := hs i hi
-  exact ⟨i, hq hi, hp hi, is, ij, hh, hm hh, F.positive i x hh (hm hh)⟩
-
-private theorem Switch.advertisedAux (h : Switch F q s x) (h0 : nodeAssump 0 = .honest) :
-    F.advert x := by
-  obtain ⟨i, _, _, _, _, hh, hm, _⟩ := h.otherAux 1
-  exact F.source i x hh h0 hm
-
-private theorem Switch.eqRegularAux (h : Switch F q s x) (g : Regular F r y) :
-    x = y := by
-  by_cases hm : Missing F r y
-  · obtain ⟨i, hi, hj, _, hh, is, i1⟩ :=
-      another_two h.quorum g.quorum h.absent hm.1 hm.2.1 s 1
-    have hv := F.positive i x hh (h.support i hi is hh)
-    rcases g.bound i hj hh (.inl i1) with hv' | ⟨_, hrow, _⟩
-    · exact F.vote_unique i x y hh hv hv'
-    exact (F.disjoint _ _ _ hh hv hrow).elim
-  by_cases hor : 0 ∉ r ∨ nodeAssump 0 ≠ .honest
-  · obtain ⟨i, hi, hj, _, hh, is⟩ :=
-      another h.quorum g.quorum (member7 (by decide : 0 < 7)) h.absent hor s
-    have hv := F.positive i x hh (h.support i hi is hh)
-    rcases g.bound i hj hh (.inr hm) with hv' | ⟨_, hrow, _⟩
-    · exact F.vote_unique i x y hh hv hv'
-    exact (F.disjoint _ _ _ hh hv hrow).elim
-  have h0 : nodeAssump 0 = .honest := by
-    by_contra hc
-    exact hor (.inr hc)
-  have h0r : 0 ∈ r := by
-    by_contra hc
-    exact hor (.inl hc)
-  exact F.unique y x h0 (g.primary h0r h0) (h.advertisedAux h0)
-
-private theorem Switch.eqSwitchAux (h : Switch F q s x) (g : Switch F r t y) :
-    x = y := by
-  by_cases h0 : nodeAssump 0 = .honest
-  · exact F.unique y x h0 (g.advertisedAux h0) (h.advertisedAux h0)
-  obtain ⟨i, hi, hj, _, hh, is, it⟩ :=
-    another_two h.quorum g.quorum h.absent g.absent h0 s t
-  exact F.vote_unique i x y hh (F.positive i x hh (h.support i hi is hh))
-    (F.positive i y hh (g.support i hj it hh))
-
-end Agreement
-
-/-! ## Interfaces for an ambient standard committee -/
-
-omit [ConsensusNodeAssump] in
 private theorem standard2 (f : ℕ) [std : StandardConfig f] (h7 : participants.length = 7) :
     StandardConfig 2 := by
-  have hf := byzantine_participant_len f
-  have h : f = 2 := by omega
-  exact h ▸ std
+  have hf : f = 2 := by
+    have hp := byzantine_participant_len f
+    omega
+  exact hf ▸ std
 
-variable [ca : ConsensusAssump]
-include ca
+private theorem atLeast3_spec {c0 c1 c2 c3 c4 c5 c6 : Bool}
+    (h : atLeast3 c0 c1 c2 c3 c4 c5 c6 = true) :
+    ∀ F : Fin 7 × Fin 7, ∃ p : Fin 7, p ≠ F.1 ∧ p ≠ F.2 ∧
+      (match p.1 with
+       | 0 => c0 | 1 => c1 | 2 => c2 | 3 => c3
+       | 4 => c4 | 5 => c5 | _ => c6) = true := by
+  have hdec : ∀ (c0 c1 c2 c3 c4 c5 c6 : Bool), atLeast3 c0 c1 c2 c3 c4 c5 c6 = true →
+      (List.finRange 7).all (fun a => (List.finRange 7).all fun b =>
+        (List.finRange 7).any fun p =>
+          p != a && p != b &&
+          (match p.1 with
+           | 0 => c0 | 1 => c1 | 2 => c2 | 3 => c3
+           | 4 => c4 | 5 => c5 | _ => c6)) = true := by
+    decide
+  intro ⟨a, b⟩
+  have h1 := List.all_eq_true.1 (hdec c0 c1 c2 c3 c4 c5 c6 h) a (List.mem_finRange a)
+  have h2 := List.all_eq_true.1 h1 b (List.mem_finRange b)
+  obtain ⟨p, _, hp⟩ := List.any_eq_true.1 h2
+  simp only [Bool.and_eq_true, bne_iff_ne] at hp
+  exact ⟨p, hp.1.1, hp.1.2, hp.2⟩
 
-theorem Regular.eq_regular (h : Regular F q x) (f : ℕ) [StandardConfig f]
-    (h7 : participants.length = 7) (g : Regular F r y) : x = y := by
-  have : StandardConfig 2 := standard2 f h7
-  exact h.eqAux g
+private theorem atLeast3_count {c0 c1 c2 c3 c4 c5 c6 : Bool}
+    (h : atLeast3 c0 c1 c2 c3 c4 c5 c6 = true) :
+    3 ≤ ((List.finRange 7).filter fun p : Fin 7 =>
+      match p.1 with
+      | 0 => c0 | 1 => c1 | 2 => c2 | 3 => c3
+      | 4 => c4 | 5 => c5 | _ => c6).length := by
+  have hdec : ∀ c0 c1 c2 c3 c4 c5 c6 : Bool, atLeast3 c0 c1 c2 c3 c4 c5 c6 = true →
+      3 ≤ ((List.finRange 7).filter fun p : Fin 7 =>
+        match p.1 with
+        | 0 => c0 | 1 => c1 | 2 => c2 | 3 => c3
+        | 4 => c4 | 5 => c5 | _ => c6).length := by decide
+  exact hdec c0 c1 c2 c3 c4 c5 c6 h
 
-theorem Switch.eq_regular (h : Switch F q s x) (f : ℕ) [StandardConfig f]
-    (h7 : participants.length = 7) (g : Regular F r y) : x = y := by
-  have : StandardConfig 2 := standard2 f h7
-  exact h.eqRegularAux g
+private theorem exists_two_ne_i (i : Fin 7) : ∃ a b : Fin 7, a ≠ b ∧ a ≠ i ∧ b ≠ i := by
+  have hdec : ∀ i : Fin 7, (List.finRange 7).any (fun a => (List.finRange 7).any fun b =>
+      a != b && a != i && b != i) = true := by decide
+  obtain ⟨a, _, hb⟩ := List.any_eq_true.1 (hdec i)
+  obtain ⟨b, _, h⟩ := List.any_eq_true.1 hb
+  simp only [Bool.and_eq_true, bne_iff_ne] at h
+  exact ⟨a, b, h.1.1, h.1.2, h.2⟩
 
-theorem Regular.eq_switch (h : Regular F q x) (f : ℕ) [StandardConfig f]
-    (h7 : participants.length = 7) (g : Switch F r t y) : x = y :=
-  (g.eq_regular f h7 h).symm
+private theorem exists_one_ne_two (i a : Fin 7) : ∃ b : Fin 7, a ≠ b ∧ b ≠ i := by
+  have hdec : ∀ i a : Fin 7, (List.finRange 7).any (fun b => a != b && b != i) = true := by decide
+  obtain ⟨b, _, h⟩ := List.any_eq_true.1 (hdec i a)
+  simp only [Bool.and_eq_true, bne_iff_ne] at h
+  exact ⟨b, h.1, h.2⟩
 
-theorem Switch.eq_switch (h : Switch F q s x) (f : ℕ) [StandardConfig f]
-    (h7 : participants.length = 7) (g : Switch F r t y) : x = y := by
-  have : StandardConfig 2 := standard2 f h7
-  exact h.eqSwitchAux g
+private theorem exists_fault_pair_avoiding [std : StandardConfig 2] [ca : ConsensusAssump]
+    (i : Fin 7) (hi : nodeAssump i.1 = .honest) :
+    ∃ a b : Fin 7, a.1 < b.1 ∧ i ≠ a ∧ i ≠ b ∧
+      ∀ p : Fin 7, p ≠ a → p ≠ b → nodeAssump p.1 = .honest := by
+  obtain ⟨c, hc, hcw⟩ := honest_set_quorum
+  have hlen : c.length = 5 := quorum_len 2 hc
+  have hnd : c.Nodup := quorum_nodup 2 hc
+  have hsub : c ⊆ participants := quorum_valid 2 hc
+  have hpart : participants = List.range 7 := StandardConfig.participants_eq (f := 2)
+  let bad := (List.finRange 7).filter fun p : Fin 7 => decide (p.1 ∉ c ∧ p ≠ i)
+  have hgood_len : 5 ≤ ((List.finRange 7).filter fun p : Fin 7 => decide (p.1 ∈ c)).length := by
+    let f : ℕ → Fin 7 := fun k => ⟨k % 7, Nat.mod_lt k (by decide)⟩
+    have hinj : ∀ x ∈ c, ∀ y ∈ c, f x = f y → x = y := by
+      intro x hx y hy he
+      have hx7 : x < 7 := List.mem_range.1 (hpart ▸ hsub hx)
+      have hy7 : y < 7 := List.mem_range.1 (hpart ▸ hsub hy)
+      have hv := congrArg Fin.val he
+      simp [f, Nat.mod_eq_of_lt hx7, Nat.mod_eq_of_lt hy7] at hv
+      exact hv
+    have hndm : (c.map f).Nodup := hnd.map_on hinj
+    have hsubm : c.map f ⊆ (List.finRange 7).filter fun p : Fin 7 => decide (p.1 ∈ c) := by
+      intro p hp
+      obtain ⟨x, hx, rfl⟩ := List.mem_map.1 hp
+      have hx7 : x < 7 := List.mem_range.1 (hpart ▸ hsub hx)
+      refine List.mem_filter.2 ⟨List.mem_finRange _, ?_⟩
+      simp [f, Nat.mod_eq_of_lt hx7, hx]
+    have hl := hndm.length_le_of_subset hsubm
+    rw [List.length_map, hlen] at hl
+    exact hl
+  have hbad_le : bad.length ≤ 2 := by
+    have hndb : bad.Nodup := (List.nodup_finRange 7).filter _
+    have hsubb : bad ⊆ (List.finRange 7).filter fun p : Fin 7 => !decide (p.1 ∈ c) := by
+      intro p hp
+      obtain ⟨hm, hq⟩ := List.mem_filter.1 hp
+      simp only [decide_eq_true_eq] at hq
+      exact List.mem_filter.2 ⟨hm, by simp [hq.1]⟩
+    have hle1 := hndb.length_le_of_subset hsubb
+    have hsp : ∀ (q : Fin 7 → Bool) (l : List (Fin 7)),
+        (l.filter q).length + (l.filter fun x => !q x).length = l.length := by
+      intro q l; induction l with
+      | nil => simp
+      | cons a t ih => cases hq : q a <;> simp [hq] <;> omega
+    have hsum := hsp (fun p : Fin 7 => decide (p.1 ∈ c)) (List.finRange 7)
+    rw [List.length_finRange] at hsum
+    omega
+  have hhon : ∀ p : Fin 7, p ∉ bad → nodeAssump p.1 = .honest := by
+    intro p hp
+    by_cases hpi : p = i
+    · subst hpi; exact hi
+    · have hmc : p.1 ∈ c := by
+        by_contra hnc
+        exact hp (List.mem_filter.2 ⟨List.mem_finRange p, decide_eq_true ⟨hnc, hpi⟩⟩)
+      exact ((honest_set_correct p.1).1 (hcw hmc)).2
+  have hbad_ne_i : ∀ p ∈ bad, p ≠ i := fun p hp => (of_decide_eq_true (List.mem_filter.1 hp).2).2
+  have hbad_nd : bad.Nodup := (List.nodup_finRange 7).filter _
+  have mkPair : ∀ a b : Fin 7, a ≠ b → a ≠ i → b ≠ i → (∀ p : Fin 7, p ≠ a → p ≠ b → p ∉ bad) →
+      ∃ x y : Fin 7, x.1 < y.1 ∧ i ≠ x ∧ i ≠ y ∧ ∀ p : Fin 7, p ≠ x → p ≠ y → nodeAssump p.1 = .honest := by
+    intro a b hab hai hbi hcov
+    by_cases hlt : a.1 < b.1
+    · exact ⟨a, b, hlt, hai.symm, hbi.symm, fun p h1 h2 => hhon p (hcov p h1 h2)⟩
+    · have hgt : b.1 < a.1 := by
+        have : a.1 ≠ b.1 := fun e => hab (Fin.ext e)
+        omega
+      exact ⟨b, a, hgt, hbi.symm, hai.symm, fun p h1 h2 => hhon p (hcov p h2 h1)⟩
+  match hbl : bad with
+  | [] =>
+    obtain ⟨a, b, hab, hai, hbi⟩ := exists_two_ne_i i
+    exact mkPair a b hab hai hbi (fun p _ _ => by simp)
+  | [a] =>
+    have hai : a ≠ i := hbad_ne_i a (by simp)
+    obtain ⟨b, hab, hbi⟩ := exists_one_ne_two i a
+    exact mkPair a b hab hai hbi (fun p h1 _ => by simp [h1])
+  | [a, b] =>
+    have hab : a ≠ b := fun he => (List.nodup_cons.1 hbad_nd).1 (by simp [he])
+    have hai : a ≠ i := hbad_ne_i a (by simp)
+    have hbi : b ≠ i := hbad_ne_i b (by simp)
+    exact mkPair a b hab hai hbi (fun p h1 h2 => by simp [h1, h2])
+  | _ :: _ :: _ :: _ =>
+    simp at hbad_le
 
-theorem Regular.genuine (h : Regular F q x) (f : ℕ) [StandardConfig f]
-    (h7 : participants.length = 7) :
-    ∃ i ∈ q, i ∈ participants ∧ nodeAssump i = .honest ∧
-      (F.vote i x ∨ (i = auxAt q ∧ F.aux i x ∧ (∃ u, F.row i u) ∧ nodeAssump 0 = .honest)) := by
-  have : StandardConfig 2 := standard2 f h7
-  exact h.genuineAux
+private theorem faultCheck_of_entryFaultsOk {e : Entry} (h : entryFaultsOk e = true)
+    (a b : Fin 7) (hlt : a.1 < b.1) :
+    faultCheck e
+      (⟨0, by decide⟩ != a && ⟨0, by decide⟩ != b)
+      (⟨1, by decide⟩ != a && ⟨1, by decide⟩ != b)
+      (⟨2, by decide⟩ != a && ⟨2, by decide⟩ != b)
+      (⟨3, by decide⟩ != a && ⟨3, by decide⟩ != b)
+      (⟨4, by decide⟩ != a && ⟨4, by decide⟩ != b)
+      (⟨5, by decide⟩ != a && ⟨5, by decide⟩ != b)
+      (⟨6, by decide⟩ != a && ⟨6, by decide⟩ != b) = true := by
+  rcases a with ⟨av, ha⟩
+  rcases b with ⟨bv, hb⟩
+  simp only [entryFaultsOk, Bool.and_eq_true] at h
+  match av, bv with
+  | 0, 1 => exact h.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1
+  | 0, 2 => exact h.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.2
+  | 0, 3 => exact h.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.2
+  | 0, 4 => exact h.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.2
+  | 0, 5 => exact h.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.2
+  | 0, 6 => exact h.1.1.1.1.1.1.1.1.1.1.1.1.1.1.1.2
+  | 1, 2 => exact h.1.1.1.1.1.1.1.1.1.1.1.1.1.1.2
+  | 1, 3 => exact h.1.1.1.1.1.1.1.1.1.1.1.1.1.2
+  | 1, 4 => exact h.1.1.1.1.1.1.1.1.1.1.1.1.2
+  | 1, 5 => exact h.1.1.1.1.1.1.1.1.1.1.1.2
+  | 1, 6 => exact h.1.1.1.1.1.1.1.1.1.1.2
+  | 2, 3 => exact h.1.1.1.1.1.1.1.1.1.2
+  | 2, 4 => exact h.1.1.1.1.1.1.1.1.2
+  | 2, 5 => exact h.1.1.1.1.1.1.1.2
+  | 2, 6 => exact h.1.1.1.1.1.1.2
+  | 3, 4 => exact h.1.1.1.1.1.2
+  | 3, 5 => exact h.1.1.1.1.2
+  | 3, 6 => exact h.1.1.1.2
+  | 4, 5 => exact h.1.1.2
+  | 4, 6 => exact h.1.2
+  | 5, 6 => exact h.2
+  | 0, 0 | 1, 0 | 1, 1 | 2, 0 | 2, 1 | 2, 2 | 3, 0 | 3, 1 | 3, 2 | 3, 3
+  | 4, 0 | 4, 1 | 4, 2 | 4, 3 | 4, 4 | 5, 0 | 5, 1 | 5, 2 | 5, 3 | 5, 4 | 5, 5
+  | 6, 0 | 6, 1 | 6, 2 | 6, 3 | 6, 4 | 6, 5 | 6, 6 => simp at hlt
+  | _ + 7, _ | _, _ + 7 => omega
 
-theorem Switch.other (h : Switch F q s x) (f : ℕ) [StandardConfig f]
-    (h7 : participants.length = 7) (j : ℕ) :
-    ∃ i ∈ q, i ∈ participants ∧ i ≠ s ∧ i ≠ j ∧
-      nodeAssump i = .honest ∧ F.mark i (some x) ∧ F.vote i x := by
-  have : StandardConfig 2 := standard2 f h7
-  exact h.otherAux j
+private def pick7 (n : ℕ) (h0 h1 h2 h3 h4 h5 h6 : Bool) : Bool :=
+  match n with | 0 => h0 | 1 => h1 | 2 => h2 | 3 => h3 | 4 => h4 | 5 => h5 | _ => h6
 
-theorem Switch.genuine (h : Switch F q s x) (f : ℕ) [StandardConfig f]
-    (h7 : participants.length = 7) :
-    ∃ i ∈ q, i ∈ participants ∧ nodeAssump i = .honest ∧ F.vote i x := by
-  obtain ⟨i, hi, hp, _, _, hh, _, hv⟩ := h.other f h7 1
-  exact ⟨i, hi, hp, hh, hv⟩
+private theorem hitOwn_false_of_matches {o : Own} {n : ℕ} (hom : o.matches n = true)
+    {h0 h1 h2 h3 h4 h5 h6 : Bool}
+    (hn : pick7 n h0 h1 h2 h3 h4 h5 h6 = true) :
+    hitOwn o (!h0) (!h1) (!h2) (!h3) (!h4) (!h5) (!h6) = false := by
+  cases o <;> simp only [Own.matches, beq_iff_eq, hitOwn] at hom ⊢
+  · subst hom; simp [pick7] at hn; simp [hn]
+  · subst hom; simp [pick7] at hn; simp [hn]
+  · subst hom; simp [pick7] at hn; simp [hn]
+  · subst hom; simp [pick7] at hn; simp [hn]
+  · subst hom; simp [pick7] at hn; simp [hn]
+  · subst hom; simp [pick7] at hn; simp [hn]
+  · subst hom; simp [pick7] at hn; simp [hn]
 
-theorem Switch.advertised (h : Switch F q s x) (f : ℕ) [StandardConfig f]
-    (h7 : participants.length = 7) (h0 : nodeAssump 0 = .honest) : F.advert x := by
-  have : StandardConfig 2 := standard2 f h7
-  exact h.advertisedAux h0
+private theorem slot_rej_eq {x y : α} {p : ℕ} {a b : Sym}
+    (hh : nodeAssump p = .honest) (hp0 : p = 0 → (a = .B ∨ a = .M) ∧ (b = .B ∨ b = .M))
+    (hr : rej a b = true)
+    (ha : SatisfiesSlot F x p a) (hb : SatisfiesSlot F y p b) : x = y := by
+  have hvote_of_M : ∀ (v : α), SatisfiesSlot F v p .M → F.vote p v := by
+    intro v hm
+    simp only [SatisfiesSlot] at hm
+    split_ifs at hm with h0
+    · subst h0; exact hm.1
+    · exact F.positive p v hh hm
+  have hmark_of_M : ∀ (v : α), p ≠ 0 → SatisfiesSlot F v p .M → F.mark p (some v) := by
+    intro v hp hm
+    simp only [SatisfiesSlot, hp, ↓reduceIte] at hm
+    exact hm
+  have hrow_of_sat : ∀ (s : Sym) (v : α), isRowSym s = true → SatisfiesSlot F v p s → F.row p s.rowQuorum := by
+    intro s v hs h
+    cases s <;> first | (simp [isRowSym] at hs; done) | (simpa [SatisfiesSlot] using h)
+  have hrej_rows : ∀ (u w : Sym), isRowSym u = true → isRowSym w = true →
+      sameRow u w = true → rej u w = false := by
+    intro u w
+    cases u <;> cases w <;> decide
+  by_cases har : isRowSym a = true
+  · have hra := hrow_of_sat a x har ha
+    by_cases hbr : isRowSym b = true
+    · have hrb := hrow_of_sat b y hbr hb
+      have hs := sameRow_of_rowQuorum_eq har hbr (F.row_unique p _ _ hh hra hrb)
+      rw [hrej_rows a b har hbr hs] at hr
+      cases hr
+    · cases b with
+      | B => cases a <;> cases hr
+      | M => exact (F.disjoint p y _ hh (hvote_of_M y hb) hra).elim
+      | S =>
+        obtain ⟨rfl, z, hm4⟩ := hb
+        exact (F.disjoint 4 z _ hh (F.positive 4 z hh hm4) hra).elim
+      | U => exact (F.disjoint p y _ hh hb.1 hra).elim
+      | N | T =>
+        obtain ⟨z, hz⟩ := hb.1
+        exact (F.disjoint p z _ hh hz hra).elim
+      | _ => simp [isRowSym] at hbr
+  · by_cases hbr : isRowSym b = true
+    · have hrb := hrow_of_sat b y hbr hb
+      cases a with
+      | B => cases hr
+      | M => exact (F.disjoint p x _ hh (hvote_of_M x ha) hrb).elim
+      | S =>
+        obtain ⟨rfl, z, hm4⟩ := ha
+        exact (F.disjoint 4 z _ hh (F.positive 4 z hh hm4) hrb).elim
+      | U => exact (F.disjoint p x _ hh ha.1 hrb).elim
+      | N | T =>
+        obtain ⟨z, hz⟩ := ha.1
+        exact (F.disjoint p z _ hh hz hrb).elim
+      | _ => simp [isRowSym] at har
+    · cases a with
+      | B => cases hr
+      | M =>
+        cases b with
+        | B => cases hr
+        | M => exact F.vote_unique p x y hh (hvote_of_M x ha) (hvote_of_M y hb)
+        | S => cases hr
+        | U => exact F.vote_unique p x y hh (hvote_of_M x ha) hb.1
+        | N | T =>
+          have h0 : p ≠ 0 := fun h => by rcases (hp0 h).2 with h' | h' <;> cases h'
+          exact (F.exclusive p x hh (hmark_of_M x h0 ha) hb.2).elim
+        | _ => simp [isRowSym] at hbr
+      | S =>
+        obtain ⟨rfl, z, hm4⟩ := ha
+        cases b with
+        | B | M | S => cases hr
+        | U | N | T => exact (F.exclusive 4 z hh hm4 hb.2).elim
+        | _ => simp [isRowSym] at hbr
+      | U =>
+        cases b with
+        | B | N | T => cases hr
+        | M => exact F.vote_unique p x y hh ha.1 (hvote_of_M y hb)
+        | S =>
+          obtain ⟨rfl, z, hm4⟩ := hb
+          exact (F.exclusive 4 z hh hm4 ha.2).elim
+        | U => exact F.vote_unique p x y hh ha.1 hb.1
+        | _ => simp [isRowSym] at hbr
+      | N | T =>
+        cases b with
+        | B | U | N | T => cases hr
+        | M =>
+          have h0 : p ≠ 0 := fun h => by rcases (hp0 h).1 with h' | h' <;> cases h'
+          exact (F.exclusive p y hh (hmark_of_M y h0 hb) ha.2).elim
+        | S =>
+          obtain ⟨rfl, z, hm4⟩ := hb
+          exact (F.exclusive 4 z hh hm4 ha.2).elim
+        | _ => simp [isRowSym] at hbr
+      | _ => simp [isRowSym] at har
 
-omit ca in
-theorem Switch.origin (h : Switch F q s x) (f : ℕ) [StandardConfig f]
-    (h7 : participants.length = 7) :
-    ∃ w, IsWeakQuorum w ∧ w ⊆ q ∧ ∀ i ∈ w, nodeAssump i = .honest → F.vote i x := by
-  have : StandardConfig 2 := standard2 f h7
-  obtain ⟨w, hw, hq, _, hm⟩ := h.votersAux 1
-  exact ⟨w, hw, hq, fun i hi hh => F.positive i x hh ((hm i hi).2.2 hh)⟩
+private theorem cert_s0_BM {n : ℕ} {e : Entry} {x : α} (h : Cert F n e x) :
+    e.s0 = .B ∨ e.s0 = .M := by
+  have hok := entryOk_of_mem h.mem
+  simp only [entryOk, entrySlotsValid, Bool.and_eq_true] at hok
+  exact isBM_eq.1 hok.1.1.1.1.1.1.1.1.1.1
 
-omit ca in
-/-- The recovery witness consists of actual supporters. If the symbol
-does not bind its sender, replace that position by the omitted faulty
-primary. This changes only the witness for recovery. -/
-theorem Regular.backers (h : Regular F q x) (f : ℕ) [StandardConfig f]
-    (h7 : participants.length = 7) :
-    ∃ Q : List ℕ, IsQuorum Q ∧ ∀ i ∈ Q, nodeAssump i = .honest →
-      F.vote i x ∨ ∃ u, F.row i u := by
-  have : StandardConfig 2 := standard2 f h7
-  by_cases hm : Missing F q x
-  · obtain ⟨l, hl, hlq⟩ := h.quorum
-    let w := l.filter fun i => decide (i ≠ 1)
-    have sub : w.Sublist l := List.filter_sublist
-    have hsub : w ⊆ q := List.Subset.trans sub.subset hlq
-    have hwp : w ⊆ participants := List.Subset.trans sub.subset (quorum_valid 2 hl)
-    have hnodup : (0 :: w).Nodup :=
-      List.nodup_cons.mpr ⟨fun ha => hm.1 (hsub ha), (quorum_nodup 2 hl).sublist sub⟩
-    have hall : 0 :: w ⊆ participants := by
-      intro i hi
-      rcases List.mem_cons.mp hi with rfl | h'
-      · exact member7 (by decide)
-      · exact hwp h'
-    have hlen : l ⊆ 1 :: w := by
-      intro i hi
-      by_cases h1 : i = 1
-      · exact List.mem_cons.mpr (.inl h1)
-      exact List.mem_cons.mpr (.inr (List.mem_filter.mpr ⟨hi, decide_eq_true h1⟩))
-    refine ⟨0 :: w, ?_, ?_⟩
-    · apply (byzantine_quorum_iff 2 _ hall hnodup).mpr
-      have hc := (quorum_nodup 2 hl).length_le_of_subset hlen
-      rw [quorum_len 2 hl, List.length_cons] at hc
-      exact hc
-    · intro i hi hh
-      rcases List.mem_cons.mp hi with rfl | hw
-      · exact (hm.2.1 hh).elim
-      have hi1 : i ≠ 1 := of_decide_eq_true (List.mem_filter.mp hw).2
-      exact (h.bound i (hsub hw) hh (.inl hi1)).imp id fun ⟨u, hu, _⟩ => ⟨u, hu⟩
-  refine ⟨q, h.quorum, ?_⟩
-  intro i hi hh
-  exact (h.bound i hi hh (.inr hm)).imp id fun ⟨u, hu, _⟩ => ⟨u, hu⟩
+private theorem cert_advert_of_M {n : ℕ} {e : Entry} {x : α} (h : Cert F n e x)
+    (h0 : nodeAssump 0 = .honest) (p : Fin 7) (hph : nodeAssump p.1 = .honest)
+    (hm : isM (e.slot p) = true) : F.advert x := by
+  have hpm := isM_eq.1 hm
+  have hs := h.slots p hph
+  rw [hpm] at hs
+  simp only [SatisfiesSlot] at hs
+  split_ifs at hs with hp0
+  · exact hs.2
+  · exact F.source p.1 x hph h0 hs
 
-end Das.Strict
+private theorem cert_advert_of_hasM [std : StandardConfig 2] [ca : ConsensusAssump]
+    {n : ℕ} {e : Entry} {x : α} (h : Cert F n e x) (hm : e.hasM = true)
+    (h0 : nodeAssump 0 = .honest) : F.advert x := by
+  have hok := entryOk_of_mem h.mem
+  simp only [entryOk, entrySlotsValid, entryHasMValid, hm, Bool.not_true, Bool.false_or,
+    Bool.and_eq_true, Bool.or_eq_true] at hok
+  rcases hok.1.2 with (hs0 | h3) | hown
+  · exact cert_advert_of_M h h0 ⟨0, by decide⟩ h0 hs0
+  · obtain ⟨fa, fb, _, _, _, hH⟩ := exists_fault_pair_avoiding (std := std) (ca := ca) ⟨n, h.lt7⟩ h.honest_obs
+    obtain ⟨p, hp1, hp2, hpm⟩ := atLeast3_spec h3 (fa, fb)
+    have hslot : isM (e.slot p) = true := by match p with | ⟨0,_⟩ | ⟨1,_⟩ | ⟨2,_⟩ | ⟨3,_⟩ | ⟨4,_⟩ | ⟨5,_⟩ | ⟨6,_⟩ => exact hpm
+    exact cert_advert_of_M h h0 p (hH p hp1 hp2) hslot
+  · have hm_obs := h.obs_match
+    cases ho : e.own <;> rw [ho] at hown hm_obs
+    all_goals simp only [Own.matches, hitOwn, beq_iff_eq] at hown hm_obs
+    · subst hm_obs; exact cert_advert_of_M h h0 ⟨0, by decide⟩ h0 hown
+    · subst hm_obs; exact cert_advert_of_M h h0 ⟨1, by decide⟩ h.honest_obs hown
+    · subst hm_obs; exact cert_advert_of_M h h0 ⟨2, by decide⟩ h.honest_obs hown
+    · subst hm_obs; exact cert_advert_of_M h h0 ⟨3, by decide⟩ h.honest_obs hown
+    · subst hm_obs; exact cert_advert_of_M h h0 ⟨4, by decide⟩ h.honest_obs hown
+    · subst hm_obs; exact cert_advert_of_M h h0 ⟨5, by decide⟩ h.honest_obs hown
+    · subst hm_obs; exact cert_advert_of_M h h0 ⟨6, by decide⟩ h.honest_obs hown
+    · cases hown
 
-namespace Das.Strict
+/-- Any two certified seven-member commitments agree on their value. -/
+theorem Cert.eq {f : ℕ} [StandardConfig f] [ca : ConsensusAssump]
+    (h7 : participants.length = 7) {n m : ℕ} {a b : Entry} {x y : α}
+    (ha : Cert F n a x) (hb : Cert F m b y) : x = y := by
+  haveI : StandardConfig 2 := standard2 f h7
+  have hps := allEntries_pairSafe ha.mem hb.mem
+  have ha0 := cert_s0_BM ha
+  have hb0 := cert_s0_BM hb
+  let c0 := rej a.s0 b.s0 || (a.hasM && b.hasM)
+  let c1 := rej a.s1 b.s1 || match a.aux, b.aux with | .a1, .a1 => true | _, _ => false
+  let c2 := rej a.s2 b.s2 || match a.aux, b.aux with | .a2, .a2 => true | _, _ => false
+  let c3 := rej a.s3 b.s3
+  let c4 := rej a.s4 b.s4
+  let c5 := rej a.s5 b.s5
+  let c6 := rej a.s6 b.s6
+  have hit_eq : ∀ p : Fin 7, nodeAssump p.1 = .honest →
+      (match p.1 with
+       | 0 => c0 | 1 => c1 | 2 => c2 | 3 => c3
+       | 4 => c4 | 5 => c5 | _ => c6) = true → x = y := by
+    intro p hph hc
+    match p with
+    | ⟨0, _⟩ =>
+      simp only [c0, Bool.or_eq_true, Bool.and_eq_true] at hc
+      rcases hc with hr | ⟨hm1, hm2⟩
+      · exact slot_rej_eq hph (fun _ => ⟨ha0, hb0⟩) hr (ha.slots ⟨0, by decide⟩ hph) (hb.slots ⟨0, by decide⟩ hph)
+      · exact (F.unique x y hph (cert_advert_of_hasM ha hm1 hph) (cert_advert_of_hasM hb hm2 hph)).symm
+    | ⟨1, _⟩ =>
+      simp only [c1, Bool.or_eq_true] at hc
+      rcases hc with hr | hax
+      · exact slot_rej_eq hph (fun h => by cases h) hr (ha.slots ⟨1, by decide⟩ hph) (hb.slots ⟨1, by decide⟩ hph)
+      · cases haa : a.aux <;> cases hbb : b.aux <;> simp [haa, hbb] at hax
+        have h1 := ha.aux_ok; rw [haa] at h1
+        have h2 := hb.aux_ok; rw [hbb] at h2
+        exact F.aux_unique 1 x y hph (h1 hph) (h2 hph)
+    | ⟨2, _⟩ =>
+      simp only [c2, Bool.or_eq_true] at hc
+      rcases hc with hr | hax
+      · exact slot_rej_eq hph (fun h => by cases h) hr (ha.slots ⟨2, by decide⟩ hph) (hb.slots ⟨2, by decide⟩ hph)
+      · cases haa : a.aux <;> cases hbb : b.aux <;> simp [haa, hbb] at hax
+        have h1 := ha.aux_ok; rw [haa] at h1
+        have h2 := hb.aux_ok; rw [hbb] at h2
+        exact F.aux_unique 2 x y hph (h1 hph) (h2 hph)
+    | ⟨3, _⟩ => exact slot_rej_eq hph (fun h => by cases h) hc (ha.slots ⟨3, by decide⟩ hph) (hb.slots ⟨3, by decide⟩ hph)
+    | ⟨4, _⟩ => exact slot_rej_eq hph (fun h => by cases h) hc (ha.slots ⟨4, by decide⟩ hph) (hb.slots ⟨4, by decide⟩ hph)
+    | ⟨5, _⟩ => exact slot_rej_eq hph (fun h => by cases h) hc (ha.slots ⟨5, by decide⟩ hph) (hb.slots ⟨5, by decide⟩ hph)
+    | ⟨6, _⟩ => exact slot_rej_eq hph (fun h => by cases h) hc (ha.slots ⟨6, by decide⟩ hph) (hb.slots ⟨6, by decide⟩ hph)
+  have hitOwn_eq : ∀ {k : ℕ} {o : Own}, nodeAssump k = .honest → o.matches k = true →
+      hitOwn o c0 c1 c2 c3 c4 c5 c6 = true → x = y := by
+    intro k o hkh hom hh
+    cases o <;> simp only [Own.matches, hitOwn, beq_iff_eq] at hom hh
+    · subst hom; exact hit_eq ⟨0, by decide⟩ hkh (by simpa using hh)
+    · subst hom; exact hit_eq ⟨1, by decide⟩ hkh (by simpa using hh)
+    · subst hom; exact hit_eq ⟨2, by decide⟩ hkh (by simpa using hh)
+    · subst hom; exact hit_eq ⟨3, by decide⟩ hkh (by simpa using hh)
+    · subst hom; exact hit_eq ⟨4, by decide⟩ hkh (by simpa using hh)
+    · subst hom; exact hit_eq ⟨5, by decide⟩ hkh (by simpa using hh)
+    · subst hom; exact hit_eq ⟨6, by decide⟩ hkh (by simpa using hh)
+    · cases hh
+  unfold pairSafe at hps
+  simp only [Bool.or_eq_true] at hps
+  rcases hps with (ho1 | ho2) | h3
+  · exact hitOwn_eq ha.honest_obs ha.obs_match ho1
+  · exact hitOwn_eq hb.honest_obs hb.obs_match ho2
+  · obtain ⟨fa, fb, _, _, _, hH⟩ := exists_fault_pair_avoiding (std := inferInstance) (ca := ca) ⟨n, ha.lt7⟩ ha.honest_obs
+    obtain ⟨p, hp1, hp2, hcp⟩ := atLeast3_spec h3 (fa, fb)
+    exact hit_eq p (hH p hp1 hp2) hcp
 
-variable {α : Type} [ConsensusParticipant] [ConsensusCommittee] [ConsensusNodeAssump]
+theorem Entry.label_quorum {f : ℕ} [StandardConfig f] (h7 : participants.length = 7)
+    {e : Entry} (hmem : e ∈ allEntries) :
+    IsQuorum e.label ∧ e.label ⊆ participants ∧ e.label.length ≤ participants.length := by
+  haveI : StandardConfig 2 := standard2 f h7
+  have hok := entryOk_of_mem hmem
+  simp only [entryOk, entrySlotsValid, isLabel7, Bool.and_eq_true, Option.isSome_iff_exists] at hok
+  obtain ⟨s, hs⟩ := hok.1.1.2
+  have hq : s.rowQuorum = e.label := (ofRow_spec hs).1
+  have hdec : ∀ s : Sym, isRowSym s = true →
+      s.rowQuorum.length = 5 ∧ s.rowQuorum.Nodup ∧ s.rowQuorum.all (fun j => decide (j < 7)) = true := by
+    intro s; cases s <;> decide
+  obtain ⟨hlen, hnd, hlt⟩ := hdec s (ofRow_spec hs).2
+  rw [hq] at hlen hnd hlt
+  have hsub : e.label ⊆ participants := by
+    intro j hj
+    rw [StandardConfig.participants_eq (f := 2), List.mem_range]
+    exact of_decide_eq_true (List.all_eq_true.1 hlt j hj)
+  exact ⟨(byzantine_quorum_iff 2 e.label hsub hnd).2 (by omega), hsub, by omega⟩
 
-/-- A regular roster in a comparison where the primary is faulty. The
-explicit positions are specified by a predicate. An unresolved position
-can be used only for sender 1 in a roster omitting the primary. -/
-structure Shadow (F : Facts α) (q : List ℕ) (p : ℕ → Prop) : Prop where
-  quorum : IsQuorum q
-  support : ∀ i ∈ q, nodeAssump i = .honest →
-    p i ∨ (∃ u, F.row i u ∧
-      Checked F.key i u q (fun j => nodeAssump j = .honest → p j)
-        (fun j => nodeAssump j = .honest)) ∨
-      (i = 1 ∧ 0 ∉ q)
-  origin : ∃ w, IsWeakQuorum w ∧ w ⊆ q ∧ ∀ i ∈ w, nodeAssump i = .honest →
-    p i ∨ (i = 1 ∧ 0 ∉ q)
+theorem Cert.quorum {f : ℕ} [StandardConfig f] (h7 : participants.length = 7)
+    {n : ℕ} {e : Entry} {x : α} (h : Cert F n e x) : IsQuorum e.label :=
+  (Entry.label_quorum (f := f) h7 h.mem).1
 
-/-- The first roster interprets the symbol from 1 as a positive.
-The second interprets explicit votes for the backup as positives and
-makes no use of 1 as an explicit voter. If 1 cannot be interpreted
-literally, its actual vote differs from its own advertised backup. -/
-inductive Double (F : Facts α) (q : List ℕ) (x : α) : Prop
-  | direct : Regular F q x → Double F q x
-  | altered (b : α) : x ≠ b → nodeAssump 0 ≠ .honest → nodeAssump 1 = .honest →
-      F.aux 1 b → (∃ v, F.vote 1 v ∧ v ≠ b) →
-      Shadow F q (fun i => i = 1 ∨ F.vote i x) →
-      (∃ r, Shadow F r (fun i => i ≠ 1 ∧ (F.vote i x ∨ F.vote i b))) →
-      Double F q x
+private theorem vote_of_posSym {p : ℕ} {s : Sym} {x : α} (hh : nodeAssump p = .honest)
+    (hp : isPosSym s = true) (hs : SatisfiesSlot F x p s) : F.vote p x := by
+  cases s <;> simp [isPosSym] at hp
+  · simp only [SatisfiesSlot] at hs
+    split_ifs at hs with h0
+    · subst h0; exact hs.1
+    · exact F.positive p x hh hs
+  · exact hs.1
 
-variable {F : Facts α} {q r : List ℕ} {x y b : α} {s : ℕ}
+private theorem row_of_rowSym {p : ℕ} {s : Sym} {x : α}
+    (hr : isRowSym s = true) (hs : SatisfiesSlot F x p s) : ∃ u, F.row p u := by
+  cases s <;> simp [isRowSym] at hr
+  all_goals exact ⟨_, hs⟩
 
-theorem Double.quorum (h : Double F q x) : IsQuorum q := by
-  cases h with
-  | direct h => exact h.quorum
-  | altered _ _ _ _ _ _ h _ => exact h.quorum
+private theorem back_of_backSym {p : ℕ} {s : Sym} {x : α} (hh : nodeAssump p = .honest)
+    (hb : isBackSym s = true) (hs : SatisfiesSlot F x p s) :
+    F.vote p x ∨ ∃ u, F.row p u := by
+  cases s <;> simp [isBackSym] at hb
+  · left
+    simp only [SatisfiesSlot] at hs
+    split_ifs at hs with h0
+    · subst h0; exact hs.1
+    · exact F.positive p x hh hs
+  · exact .inl hs.1
+  all_goals exact .inr ⟨_, hs⟩
 
-/-- A comparison can rename the explicit value at each sender. The row
-facts and the auxiliary advertisements stay fixed. The primary-source
-condition is vacuous in the only case where we make this change. -/
-private def relabel (F : Facts α) (h0 : nodeAssump 0 ≠ .honest)
-    (f : ℕ → α → α) : Facts α where
-  vote i x := ∃ v, F.vote i v ∧ f i v = x
-  row := F.row
-  mark i o := ∃ v, F.mark i (some v) ∧ some (f i v) = o
-  advert := F.advert
-  aux := F.aux
-  aux_unique := F.aux_unique
-  key := F.key
-  vote_unique := by
-    rintro i x y hi ⟨v, hv, rfl⟩ ⟨w, hw, rfl⟩
-    exact congrArg (f i) (F.vote_unique i _ _ hi hv hw)
-  row_unique := F.row_unique
-  disjoint := by
-    rintro i x u hi ⟨v, hv, _⟩ hu
-    exact F.disjoint i v u hi hv hu
-  positive := by
-    rintro i x hi ⟨v, hv, e⟩
-    exact ⟨v, F.positive i v hi hv, Option.some.inj e⟩
-  source := fun _ _ _ h => (h0 h).elim
-  unique := F.unique
+private theorem vote_of_sym_advert {p : ℕ} {x : α}
+    (hph : nodeAssump p = .honest) (h0 : nodeAssump 0 = .honest) (hadv : F.advert x)
+    (hs : SatisfiesSlot F x p .S) : F.vote p x := by
+  obtain ⟨rfl, z, hm⟩ := hs
+  have hz_eq : z = x := F.unique x z h0 hadv (F.source 4 z hph h0 hm)
+  exact hz_eq ▸ F.positive 4 z hph hm
 
-/-- The two row checks are invariant under any renaming that supplies
-the required positive positions. A deferred origin occupies slot 1. -/
-private theorem Shadow.realize {p : ℕ → Prop} (h : Shadow F q p)
-    (h0 : nodeAssump 0 ≠ .honest) (f : ℕ → α → α)
-    (hp : ∀ i, nodeAssump i = .honest → p i → (relabel F h0 f).vote i x) :
-    Regular (relabel F h0 f) q x := by
-  refine ⟨h.quorum, fun _ hh => (h0 hh).elim, ?_, ?_⟩
-  · intro i hi hh
-    rcases h.support i hi hh with hv | ⟨u, hu, hc⟩ | ⟨he, hm⟩
-    · exact .inl (hp i hh hv)
-    · exact .inr (.inl ⟨u, hu, hc.map (fun j hj hjh => hp j hjh (hj hjh)) (fun _ => id)⟩)
-    · exact .inr (.inr ⟨he, hm, h0⟩)
-  · obtain ⟨w, hw, hs, ho⟩ := h.origin
-    refine ⟨w, hw, hs, ?_⟩
-    intro i hi hh
-    rcases ho i hi hh with hv | ⟨rfl, hm⟩
-    · exact .inl (hp i hh hv)
-    · exact .inr ⟨by simp [auxAt, hs hi], hm, .inl h0⟩
+private theorem cert_isT_eq_obs {n : ℕ} {e : Entry} {x : α} (h : Cert F n e x)
+    (p : Fin 7) (ht : isT (e.slot p) = true) : p.1 = n ∧ p.1 ≠ 0 := by
+  have hok := entryOk_of_mem h.mem
+  simp only [entryOk, entrySlotsValid, Bool.and_eq_true] at hok
+  have hsw := hok.1.1.1.2
+  have hom := h.obs_match
+  cases hesw : e.isSwitch <;> rw [hesw] at hsw
+  · simp only [Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true, Bool.not_eq_true'] at hsw
+    match p with
+    | ⟨0, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.1.1.1.1.1] at ht; cases ht
+    | ⟨1, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.1.1.1.1.2] at ht; cases ht
+    | ⟨2, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.1.1.1.2] at ht; cases ht
+    | ⟨3, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.1.1.2] at ht; cases ht
+    | ⟨4, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.1.2] at ht; cases ht
+    | ⟨5, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.2] at ht; cases ht
+    | ⟨6, _⟩ => simp only [Entry.slot] at ht; rw [hsw.2] at ht; cases ht
+  · simp only [↓reduceIte] at hsw
+    cases ho : e.own <;> rw [ho] at hsw hom
+    all_goals simp only [Own.matches, beq_iff_eq, Bool.and_eq_true, Bool.not_eq_true'] at hsw hom
+    · cases hsw
+    · subst hom
+      match p with
+      | ⟨1, _⟩ => exact ⟨rfl, Nat.succ_ne_zero _⟩
+      | ⟨0, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.1.1.1.1.2] at ht; cases ht
+      | ⟨2, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.1.1.1.2] at ht; cases ht
+      | ⟨3, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.1.1.2] at ht; cases ht
+      | ⟨4, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.1.2] at ht; cases ht
+      | ⟨5, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.2] at ht; cases ht
+      | ⟨6, _⟩ => simp only [Entry.slot] at ht; rw [hsw.2] at ht; cases ht
+    · subst hom
+      match p with
+      | ⟨2, _⟩ => exact ⟨rfl, Nat.succ_ne_zero _⟩
+      | ⟨0, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.1.1.1.1.2] at ht; cases ht
+      | ⟨1, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.1.1.1.2] at ht; cases ht
+      | ⟨3, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.1.1.2] at ht; cases ht
+      | ⟨4, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.1.2] at ht; cases ht
+      | ⟨5, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.2] at ht; cases ht
+      | ⟨6, _⟩ => simp only [Entry.slot] at ht; rw [hsw.2] at ht; cases ht
+    · subst hom
+      match p with
+      | ⟨3, _⟩ => exact ⟨rfl, Nat.succ_ne_zero _⟩
+      | ⟨0, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.1.1.1.1.2] at ht; cases ht
+      | ⟨1, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.1.1.1.2] at ht; cases ht
+      | ⟨2, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.1.1.2] at ht; cases ht
+      | ⟨4, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.1.2] at ht; cases ht
+      | ⟨5, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.2] at ht; cases ht
+      | ⟨6, _⟩ => simp only [Entry.slot] at ht; rw [hsw.2] at ht; cases ht
+    · subst hom
+      match p with
+      | ⟨4, _⟩ => exact ⟨rfl, Nat.succ_ne_zero _⟩
+      | ⟨0, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.1.1.1.1.2] at ht; cases ht
+      | ⟨1, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.1.1.1.2] at ht; cases ht
+      | ⟨2, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.1.1.2] at ht; cases ht
+      | ⟨3, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.1.2] at ht; cases ht
+      | ⟨5, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.2] at ht; cases ht
+      | ⟨6, _⟩ => simp only [Entry.slot] at ht; rw [hsw.2] at ht; cases ht
+    · subst hom
+      match p with
+      | ⟨5, _⟩ => exact ⟨rfl, Nat.succ_ne_zero _⟩
+      | ⟨0, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.1.1.1.1.2] at ht; cases ht
+      | ⟨1, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.1.1.1.2] at ht; cases ht
+      | ⟨2, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.1.1.2] at ht; cases ht
+      | ⟨3, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.1.2] at ht; cases ht
+      | ⟨4, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.2] at ht; cases ht
+      | ⟨6, _⟩ => simp only [Entry.slot] at ht; rw [hsw.2] at ht; cases ht
+    · subst hom
+      match p with
+      | ⟨6, _⟩ => exact ⟨rfl, Nat.succ_ne_zero _⟩
+      | ⟨0, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.1.1.1.1.2] at ht; cases ht
+      | ⟨1, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.1.1.1.2] at ht; cases ht
+      | ⟨2, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.1.1.2] at ht; cases ht
+      | ⟨3, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.1.2] at ht; cases ht
+      | ⟨4, _⟩ => simp only [Entry.slot] at ht; rw [hsw.1.2] at ht; cases ht
+      | ⟨5, _⟩ => simp only [Entry.slot] at ht; rw [hsw.2] at ht; cases ht
+    · cases hsw
 
-/-- A competing ordinary certificate survives if every genuine positive
-for its value is preserved. This includes positives in row guards. -/
-private theorem Regular.relabelled (h : Regular F q x) (h0 : nodeAssump 0 ≠ .honest)
-    (f : ℕ → α → α) (keep : ∀ i, nodeAssump i = .honest → F.vote i x → f i x = x) :
-    Regular (relabel F h0 f) q x := by
-  have lift : ∀ i, nodeAssump i = .honest → F.vote i x → (relabel F h0 f).vote i x :=
-    fun i hh hv => ⟨x, hv, keep i hh hv⟩
-  refine ⟨h.quorum, h.primary, ?_, ?_⟩
-  · intro i hi hh
-    rcases h.support i hi hh with hv | ⟨u, hu, hc⟩ | he
-    · exact .inl (lift i hh hv)
-    · exact .inr (.inl ⟨u, hu, hc.map (fun j hj hjh => lift j hjh (hj hjh)) (fun _ => id)⟩)
-    · exact .inr (.inr he)
-  · obtain ⟨w, hw, hs, ho⟩ := h.origin
-    exact ⟨w, hw, hs, fun i hi hh => (ho i hi hh).imp (lift i hh) id⟩
+private theorem cert_fault_unpacked [std : StandardConfig 2] [ca : ConsensusAssump]
+    {n : ℕ} {e : Entry} {x : α} (h : Cert F n e x) :
+    ∃ (h0 h1 h2 h3 h4 h5 h6 : Bool),
+      (h0 = true → nodeAssump 0 = .honest) ∧
+      (h1 = true → nodeAssump 1 = .honest) ∧
+      (h2 = true → nodeAssump 2 = .honest) ∧
+      (h3 = true → nodeAssump 3 = .honest) ∧
+      (h4 = true → nodeAssump 4 = .honest) ∧
+      (h5 = true → nodeAssump 5 = .honest) ∧
+      (h6 = true → nodeAssump 6 = .honest) ∧
+      (let advX := h0 &&
+        (isM e.s0 || (h1 && isM e.s1) || (h2 && isM e.s2) || (h3 && isM e.s3) ||
+         (h4 && isM e.s4) || (h5 && isM e.s5) || (h6 && isM e.s6))
+       let hasOrig :=
+        (h0 && isPosSym e.s0) ||
+        (h1 && (isPosSym e.s1 || match e.aux with | .a1 => true | _ => false)) ||
+        (h2 && (isPosSym e.s2 || match e.aux with | .a2 => true | _ => false)) ||
+        (h3 && isPosSym e.s3) ||
+        (h4 && (isPosSym e.s4 || (isS e.s4 && advX))) ||
+        (h5 && isPosSym e.s5) ||
+        (h6 && isPosSym e.s6)
+       let bk0 := h0 && isBackSym e.s0
+       let bk1 := h1 && (isBackSym e.s1 || isT e.s1)
+       let bk2 := h2 && (isBackSym e.s2 || isT e.s2)
+       let bk3 := h3 && (isBackSym e.s3 || isT e.s3)
+       let bk4 := h4 && (isBackSym e.s4 || (isS e.s4 && advX) || isT e.s4)
+       let bk5 := h5 && (isBackSym e.s5 || isT e.s5)
+       let bk6 := h6 && (isBackSym e.s6 || isT e.s6)
+       let hasBack :=
+        atLeast3 bk0 bk1 bk2 bk3 bk4 bk5 bk6 ||
+        (atLeast2O (h1 && isBackSym e.s1) (h2 && isBackSym e.s2) (h3 && isBackSym e.s3)
+                   (h5 && isBackSym e.s5) (h6 && isBackSym e.s6) &&
+         ((h1 && isN e.s1) || (h2 && isN e.s2) || (h3 && isN e.s3) ||
+          (h5 && isN e.s5) || (h6 && isN e.s6)))
+       hasOrig = true ∧ hasBack = true) := by
+  obtain ⟨fa, fb, hlt, hna, hnb, hH⟩ := exists_fault_pair_avoiding (std := std) (ca := ca) ⟨n, h.lt7⟩ h.honest_obs
+  have hok := entryOk_of_mem h.mem
+  simp only [entryOk, Bool.and_eq_true] at hok
+  have hfc := faultCheck_of_entryFaultsOk hok.2 fa fb hlt
+  let h0 := (⟨0, by decide⟩ != fa && ⟨0, by decide⟩ != fb)
+  let h1 := (⟨1, by decide⟩ != fa && ⟨1, by decide⟩ != fb)
+  let h2 := (⟨2, by decide⟩ != fa && ⟨2, by decide⟩ != fb)
+  let h3 := (⟨3, by decide⟩ != fa && ⟨3, by decide⟩ != fb)
+  let h4 := (⟨4, by decide⟩ != fa && ⟨4, by decide⟩ != fb)
+  let h5 := (⟨5, by decide⟩ != fa && ⟨5, by decide⟩ != fb)
+  let h6 := (⟨6, by decide⟩ != fa && ⟨6, by decide⟩ != fb)
+  have hnh : pick7 n h0 h1 h2 h3 h4 h5 h6 = true := by
+    have hn7 := h.lt7
+    match n with
+    | 0 => simp only [pick7, h0, Bool.and_eq_true, bne_iff_ne]; exact ⟨hna, hnb⟩
+    | 1 => simp only [pick7, h1, Bool.and_eq_true, bne_iff_ne]; exact ⟨hna, hnb⟩
+    | 2 => simp only [pick7, h2, Bool.and_eq_true, bne_iff_ne]; exact ⟨hna, hnb⟩
+    | 3 => simp only [pick7, h3, Bool.and_eq_true, bne_iff_ne]; exact ⟨hna, hnb⟩
+    | 4 => simp only [pick7, h4, Bool.and_eq_true, bne_iff_ne]; exact ⟨hna, hnb⟩
+    | 5 => simp only [pick7, h5, Bool.and_eq_true, bne_iff_ne]; exact ⟨hna, hnb⟩
+    | 6 => simp only [pick7, h6, Bool.and_eq_true, bne_iff_ne]; exact ⟨hna, hnb⟩
+    | _ + 7 => omega
+  have hhit : hitOwn e.own (!h0) (!h1) (!h2) (!h3) (!h4) (!h5) (!h6) = false :=
+    hitOwn_false_of_matches h.obs_match hnh
+  change faultCheck e h0 h1 h2 h3 h4 h5 h6 = true at hfc
+  unfold faultCheck at hfc
+  rw [hhit] at hfc
+  simp only [Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at hfc
+  refine ⟨h0, h1, h2, h3, h4, h5, h6, ?_, ?_, ?_, ?_, ?_, ?_, ?_, hfc⟩
+  · intro hh; simp only [h0, Bool.and_eq_true, bne_iff_ne] at hh; exact hH ⟨0, by decide⟩ hh.1 hh.2
+  · intro hh; simp only [h1, Bool.and_eq_true, bne_iff_ne] at hh; exact hH ⟨1, by decide⟩ hh.1 hh.2
+  · intro hh; simp only [h2, Bool.and_eq_true, bne_iff_ne] at hh; exact hH ⟨2, by decide⟩ hh.1 hh.2
+  · intro hh; simp only [h3, Bool.and_eq_true, bne_iff_ne] at hh; exact hH ⟨3, by decide⟩ hh.1 hh.2
+  · intro hh; simp only [h4, Bool.and_eq_true, bne_iff_ne] at hh; exact hH ⟨4, by decide⟩ hh.1 hh.2
+  · intro hh; simp only [h5, Bool.and_eq_true, bne_iff_ne] at hh; exact hH ⟨5, by decide⟩ hh.1 hh.2
+  · intro hh; simp only [h6, Bool.and_eq_true, bne_iff_ne] at hh; exact hH ⟨6, by decide⟩ hh.1 hh.2
 
-omit [ConsensusParticipant] in
-private theorem Switch.relabelled (h : Switch F q s x) (h0 : nodeAssump 0 ≠ .honest)
-    (f : ℕ → α → α) (keep : ∀ i, nodeAssump i = .honest → F.vote i x → f i x = x) :
-    Switch (relabel F h0 f) q s x := by
-  refine ⟨h.quorum, h.absent, h.member, ?_⟩
-  intro i hi he hh
-  have hm := h.support i hi he hh
-  exact ⟨x, hm, congrArg some (keep i hh (F.positive i x hh hm))⟩
+private theorem cert_advX_spec {n : ℕ} {e : Entry} {x : α} (h : Cert F n e x)
+    {h0 h1 h2 h3 h4 h5 h6 : Bool}
+    (H0 : h0 = true → nodeAssump 0 = .honest) (H1 : h1 = true → nodeAssump 1 = .honest)
+    (H2 : h2 = true → nodeAssump 2 = .honest) (H3 : h3 = true → nodeAssump 3 = .honest)
+    (H4 : h4 = true → nodeAssump 4 = .honest) (H5 : h5 = true → nodeAssump 5 = .honest)
+    (H6 : h6 = true → nodeAssump 6 = .honest)
+    (hadv : (h0 && (isM e.s0 || (h1 && isM e.s1) || (h2 && isM e.s2) || (h3 && isM e.s3) ||
+       (h4 && isM e.s4) || (h5 && isM e.s5) || (h6 && isM e.s6))) = true) :
+    nodeAssump 0 = .honest ∧ F.advert x := by
+  simp only [Bool.and_eq_true, Bool.or_eq_true] at hadv
+  have hh0 := H0 hadv.1
+  refine ⟨hh0, ?_⟩
+  rcases hadv.2 with (((((hm0 | ⟨hh1, hm1⟩) | ⟨hh2, hm2⟩) | ⟨hh3, hm3⟩) | ⟨hh4, hm4⟩) | ⟨hh5, hm5⟩) | ⟨hh6, hm6⟩
+  · exact cert_advert_of_M h hh0 ⟨0, by decide⟩ hh0 hm0
+  · exact cert_advert_of_M h hh0 ⟨1, by decide⟩ (H1 hh1) hm1
+  · exact cert_advert_of_M h hh0 ⟨2, by decide⟩ (H2 hh2) hm2
+  · exact cert_advert_of_M h hh0 ⟨3, by decide⟩ (H3 hh3) hm3
+  · exact cert_advert_of_M h hh0 ⟨4, by decide⟩ (H4 hh4) hm4
+  · exact cert_advert_of_M h hh0 ⟨5, by decide⟩ (H5 hh5) hm5
+  · exact cert_advert_of_M h hh0 ⟨6, by decide⟩ (H6 hh6) hm6
 
-/-- For an opponent at the backup value, only sender 1 changes. It
-cannot have voted for the backup. Against another value the second
-roster works after renaming every backup positive to the target. -/
-private theorem comparisonRoster (h0 : nodeAssump 0 ≠ .honest)
-    (hv : ∃ v, F.vote 1 v ∧ v ≠ b)
-    (h : Shadow F q (fun i => i = 1 ∨ F.vote i x))
-    (h' : ∃ r, Shadow F r (fun i => i ≠ 1 ∧ (F.vote i x ∨ F.vote i b))) (y : α) :
-    ∃ (f : ℕ → α → α) (w : List ℕ), Regular (relabel F h0 f) w x ∧
-      ∀ i, nodeAssump i = .honest → F.vote i y → f i y = y := by
-  classical
-  by_cases hy : y = b
-  · subst y
-    obtain ⟨v, hv, hn⟩ := hv
-    let f := fun (i : ℕ) (t : α) => if i = 1 then x else t
-    refine ⟨f, q, h.realize h0 f ?_, ?_⟩
-    · intro i _ hi
-      rcases hi with rfl | hx
-      · exact ⟨v, hv, by simp [f]⟩
-      · exact ⟨x, hx, by simp [f]⟩
-    · intro i hh hb
-      by_cases hi : i = 1
-      · subst i
-        exact (hn (F.vote_unique 1 _ _ hh hv hb)).elim
-      · simp [f, hi]
-  · obtain ⟨w, hw⟩ := h'
-    let f := fun (_ : ℕ) (t : α) => if t = b then x else t
-    refine ⟨f, w, hw.realize h0 f ?_, fun _ _ _ => by simp [f, hy]⟩
-    rintro i _ ⟨_, hx | hb⟩
-    · exact ⟨x, hx, by simp [f]⟩
-    · exact ⟨b, hb, by simp [f]⟩
+/-- Every certified commitment has an honest origin (either a positive voter or an auxiliary
+row sender that advertised the value). -/
+theorem Cert.origin {f : ℕ} [StandardConfig f] [ca : ConsensusAssump]
+    (h7 : participants.length = 7) {n : ℕ} {e : Entry} {x : α} (h : Cert F n e x) :
+    ∃ i ∈ participants, nodeAssump i = .honest ∧
+      (F.vote i x ∨ (F.aux i x ∧ ∃ u, F.row i u)) := by
+  haveI : StandardConfig 2 := standard2 f h7
+  have hpart : participants = List.range 7 := StandardConfig.participants_eq (f := 2)
+  have hmemP : ∀ k, k < 7 → k ∈ participants := fun k hk => by rw [hpart, List.mem_range]; exact hk
+  obtain ⟨h0, h1, h2, h3, h4, h5, h6, H0, H1, H2, H3, H4, H5, H6, horig, _⟩ := cert_fault_unpacked h
+  have hslots := entryOk_of_mem h.mem
+  simp only [entryOk, Bool.and_eq_true] at hslots
+  simp only [Bool.or_eq_true, Bool.and_eq_true] at horig
+  rcases horig with (((((⟨hh, hp⟩ | ⟨hh, hp | ha⟩) | ⟨hh, hp | ha⟩) | ⟨hh, hp⟩) | ⟨hh, hp | ⟨hS, hadv⟩⟩) | ⟨hh, hp⟩) | ⟨hh, hp⟩
+  · exact ⟨0, hmemP 0 (by decide), H0 hh, .inl (vote_of_posSym (H0 hh) hp (h.slots ⟨0, by decide⟩ (H0 hh)))⟩
+  · exact ⟨1, hmemP 1 (by decide), H1 hh, .inl (vote_of_posSym (H1 hh) hp (h.slots ⟨1, by decide⟩ (H1 hh)))⟩
+  · cases hax : e.aux <;> rw [hax] at ha <;> try cases ha
+    have haux := h.aux_ok; rw [hax] at haux
+    have hrow : isRowSym e.s1 = true := by
+      have hs := hslots.1; simp only [entrySlotsValid, hax, Bool.and_eq_true] at hs; exact hs.1.1.1.2
+    exact ⟨1, hmemP 1 (by decide), H1 hh, .inr ⟨haux (H1 hh), row_of_rowSym hrow (h.slots ⟨1, by decide⟩ (H1 hh))⟩⟩
+  · exact ⟨2, hmemP 2 (by decide), H2 hh, .inl (vote_of_posSym (H2 hh) hp (h.slots ⟨2, by decide⟩ (H2 hh)))⟩
+  · cases hax : e.aux <;> rw [hax] at ha <;> try cases ha
+    have haux := h.aux_ok; rw [hax] at haux
+    have hrow : isRowSym e.s2 = true := by
+      have hs := hslots.1; simp only [entrySlotsValid, hax, Bool.and_eq_true] at hs; exact hs.1.1.1.2
+    exact ⟨2, hmemP 2 (by decide), H2 hh, .inr ⟨haux (H2 hh), row_of_rowSym hrow (h.slots ⟨2, by decide⟩ (H2 hh))⟩⟩
+  · exact ⟨3, hmemP 3 (by decide), H3 hh, .inl (vote_of_posSym (H3 hh) hp (h.slots ⟨3, by decide⟩ (H3 hh)))⟩
+  · exact ⟨4, hmemP 4 (by decide), H4 hh, .inl (vote_of_posSym (H4 hh) hp (h.slots ⟨4, by decide⟩ (H4 hh)))⟩
+  · obtain ⟨hh0, hadvX⟩ := cert_advX_spec h H0 H1 H2 H3 H4 H5 H6 (by simpa [Bool.and_eq_true, Bool.or_eq_true] using hadv)
+    have hs := h.slots ⟨4, by decide⟩ (H4 hh); dsimp only [Entry.slot] at hs; rw [isS_eq.1 hS] at hs
+    exact ⟨4, hmemP 4 (by decide), H4 hh, .inl (vote_of_sym_advert (H4 hh) hh0 hadvX hs)⟩
+  · exact ⟨5, hmemP 5 (by decide), H5 hh, .inl (vote_of_posSym (H5 hh) hp (h.slots ⟨5, by decide⟩ (H5 hh)))⟩
+  · exact ⟨6, hmemP 6 (by decide), H6 hh, .inl (vote_of_posSym (H6 hh) hp (h.slots ⟨6, by decide⟩ (H6 hh)))⟩
 
-variable [ca : ConsensusAssump]
-include ca
+/-- Either a certified commitment has a weak quorum of honest backers (counting a neutral
+switcher itself), or there are three distinct honest ordinary followers in `{1, 2, 3, 5, 6}`:
+two backing `x` and a third holding a frozen neutral mark (`F.mark d none`). -/
+theorem Cert.support {f : ℕ} [StandardConfig f] [ca : ConsensusAssump]
+    (h7 : participants.length = 7) {n : ℕ} {e : Entry} {x : α} (h : Cert F n e x) :
+    (∃ W : List ℕ, IsWeakQuorum W ∧ ∀ j ∈ W, j ∈ participants ∧ nodeAssump j = .honest ∧
+      (F.vote j x ∨ (∃ u, F.row j u) ∨ (j = n ∧ j ≠ 0 ∧ F.mark j none))) ∨
+    (∃ a b d : ℕ,
+      a ∈ participants ∧ b ∈ participants ∧ d ∈ participants ∧
+      a ≠ 0 ∧ a ≠ 4 ∧ b ≠ 0 ∧ b ≠ 4 ∧ d ≠ 0 ∧ d ≠ 4 ∧
+      a ≠ b ∧ a ≠ d ∧ b ≠ d ∧
+      nodeAssump a = .honest ∧ nodeAssump b = .honest ∧ nodeAssump d = .honest ∧
+      (F.vote a x ∨ ∃ u, F.row a u) ∧ (F.vote b x ∨ ∃ u, F.row b u) ∧
+      F.mark d none) := by
+  haveI : StandardConfig 2 := standard2 f h7
+  have hpart : participants = List.range 7 := StandardConfig.participants_eq (f := 2)
+  have hmemP : ∀ k, k < 7 → k ∈ participants := fun k hk => by rw [hpart, List.mem_range]; exact hk
+  obtain ⟨h0, h1, h2, h3, h4, h5, h6, H0, H1, H2, H3, H4, H5, H6, _, hback⟩ := cert_fault_unpacked h
+  let advX := h0 &&
+    (isM e.s0 || (h1 && isM e.s1) || (h2 && isM e.s2) || (h3 && isM e.s3) ||
+     (h4 && isM e.s4) || (h5 && isM e.s5) || (h6 && isM e.s6))
+  let bk0 := h0 && isBackSym e.s0
+  let bk1 := h1 && (isBackSym e.s1 || isT e.s1)
+  let bk2 := h2 && (isBackSym e.s2 || isT e.s2)
+  let bk3 := h3 && (isBackSym e.s3 || isT e.s3)
+  let bk4 := h4 && (isBackSym e.s4 || (isS e.s4 && advX) || isT e.s4)
+  let bk5 := h5 && (isBackSym e.s5 || isT e.s5)
+  let bk6 := h6 && (isBackSym e.s6 || isT e.s6)
+  change (atLeast3 bk0 bk1 bk2 bk3 bk4 bk5 bk6 ||
+    (atLeast2O (h1 && isBackSym e.s1) (h2 && isBackSym e.s2) (h3 && isBackSym e.s3)
+               (h5 && isBackSym e.s5) (h6 && isBackSym e.s6) &&
+     ((h1 && isN e.s1) || (h2 && isN e.s2) || (h3 && isN e.s3) ||
+      (h5 && isN e.s5) || (h6 && isN e.s6)))) = true at hback
+  simp only [Bool.or_eq_true, Bool.and_eq_true] at hback
+  rcases hback with h3b | ⟨h2b, h1n⟩
+  · left
+    let BF := (List.finRange 7).filter fun p : Fin 7 =>
+      match p.1 with | 0 => bk0 | 1 => bk1 | 2 => bk2 | 3 => bk3 | 4 => bk4 | 5 => bk5 | _ => bk6
+    let W := BF.map Fin.val
+    have hBF_len : 3 ≤ BF.length := atLeast3_count h3b
+    have hW_nd : W.Nodup := ((List.nodup_finRange 7).filter _).map (fun _ _ e => Fin.ext e)
+    have hW_sub : W ⊆ participants := fun j hj => by
+      obtain ⟨p, _, rfl⟩ := List.mem_map.1 hj; exact hmemP p.1 p.2
+    have hW_wq : IsWeakQuorum W := (byzantine_weak_quorum_iff 2 W hW_sub hW_nd).2 (by simp [W]; omega)
+    have mkT : ∀ (p : Fin 7), nodeAssump p.1 = .honest → isT (e.slot p) = true →
+        p.1 = n ∧ p.1 ≠ 0 ∧ F.mark p.1 none := by
+      intro p hph ht
+      obtain ⟨he, hne⟩ := cert_isT_eq_obs h p ht
+      have hs := h.slots p hph; rw [isT_eq.1 ht] at hs
+      exact ⟨he, hne, hs.2⟩
+    refine ⟨W, hW_wq, fun j hj => ?_⟩
+    obtain ⟨p, hpBF, rfl⟩ := List.mem_map.1 hj
+    have hpc := (List.mem_filter.1 hpBF).2
+    match p with
+    | ⟨0, _⟩ =>
+      simp only [bk0, Bool.and_eq_true] at hpc
+      exact ⟨hmemP 0 (by decide), H0 hpc.1, (back_of_backSym (H0 hpc.1) hpc.2 (h.slots ⟨0, by decide⟩ (H0 hpc.1))).imp id Or.inl⟩
+    | ⟨1, _⟩ =>
+      simp only [bk1, Bool.and_eq_true, Bool.or_eq_true] at hpc
+      refine ⟨hmemP 1 (by decide), H1 hpc.1, ?_⟩
+      rcases hpc.2 with hbk | ht
+      · exact (back_of_backSym (H1 hpc.1) hbk (h.slots ⟨1, by decide⟩ (H1 hpc.1))).imp id Or.inl
+      · exact .inr (.inr (mkT ⟨1, by decide⟩ (H1 hpc.1) ht))
+    | ⟨2, _⟩ =>
+      simp only [bk2, Bool.and_eq_true, Bool.or_eq_true] at hpc
+      refine ⟨hmemP 2 (by decide), H2 hpc.1, ?_⟩
+      rcases hpc.2 with hbk | ht
+      · exact (back_of_backSym (H2 hpc.1) hbk (h.slots ⟨2, by decide⟩ (H2 hpc.1))).imp id Or.inl
+      · exact .inr (.inr (mkT ⟨2, by decide⟩ (H2 hpc.1) ht))
+    | ⟨3, _⟩ =>
+      simp only [bk3, Bool.and_eq_true, Bool.or_eq_true] at hpc
+      refine ⟨hmemP 3 (by decide), H3 hpc.1, ?_⟩
+      rcases hpc.2 with hbk | ht
+      · exact (back_of_backSym (H3 hpc.1) hbk (h.slots ⟨3, by decide⟩ (H3 hpc.1))).imp id Or.inl
+      · exact .inr (.inr (mkT ⟨3, by decide⟩ (H3 hpc.1) ht))
+    | ⟨4, _⟩ =>
+      simp only [bk4, Bool.and_eq_true, Bool.or_eq_true] at hpc
+      refine ⟨hmemP 4 (by decide), H4 hpc.1, ?_⟩
+      rcases hpc.2 with (hbk | ⟨hS, hadv⟩) | ht
+      · exact (back_of_backSym (H4 hpc.1) hbk (h.slots ⟨4, by decide⟩ (H4 hpc.1))).imp id Or.inl
+      · obtain ⟨hh0, hadvX⟩ := cert_advX_spec h H0 H1 H2 H3 H4 H5 H6 hadv
+        have hs := h.slots ⟨4, by decide⟩ (H4 hpc.1); dsimp only [Entry.slot] at hs; rw [isS_eq.1 hS] at hs
+        exact .inl (vote_of_sym_advert (H4 hpc.1) hh0 hadvX hs)
+      · exact .inr (.inr (mkT ⟨4, by decide⟩ (H4 hpc.1) ht))
+    | ⟨5, _⟩ =>
+      simp only [bk5, Bool.and_eq_true, Bool.or_eq_true] at hpc
+      refine ⟨hmemP 5 (by decide), H5 hpc.1, ?_⟩
+      rcases hpc.2 with hbk | ht
+      · exact (back_of_backSym (H5 hpc.1) hbk (h.slots ⟨5, by decide⟩ (H5 hpc.1))).imp id Or.inl
+      · exact .inr (.inr (mkT ⟨5, by decide⟩ (H5 hpc.1) ht))
+    | ⟨6, _⟩ =>
+      simp only [bk6, Bool.and_eq_true, Bool.or_eq_true] at hpc
+      refine ⟨hmemP 6 (by decide), H6 hpc.1, ?_⟩
+      rcases hpc.2 with hbk | ht
+      · exact (back_of_backSym (H6 hpc.1) hbk (h.slots ⟨6, by decide⟩ (H6 hpc.1))).imp id Or.inl
+      · exact .inr (.inr (mkT ⟨6, by decide⟩ (H6 hpc.1) ht))
+  · right
+    -- Extract the two distinct honest backers a, b in O = {1,2,3,5,6} and neutral d in O
+    have getB : ∀ p : Fin 7, p.1 ≠ 0 → p.1 ≠ 4 → nodeAssump p.1 = .honest → isBackSym (e.slot p) = true →
+        p.1 ∈ participants ∧ p.1 ≠ 0 ∧ p.1 ≠ 4 ∧ nodeAssump p.1 = .honest ∧
+          (F.vote p.1 x ∨ ∃ u, F.row p.1 u) ∧ isN (e.slot p) = false := by
+      intro p hp0 hp4 hph hbk
+      refine ⟨hmemP p.1 p.2, hp0, hp4, hph, back_of_backSym hph hbk (h.slots p hph), ?_⟩
+      cases hs : e.slot p <;> simp [hs, isBackSym, isN] at hbk ⊢
+    have exB : ∃ a b : Fin 7, a.1 ≠ b.1 ∧ a.1 ≠ 0 ∧ a.1 ≠ 4 ∧ b.1 ≠ 0 ∧ b.1 ≠ 4 ∧
+        nodeAssump a.1 = .honest ∧ nodeAssump b.1 = .honest ∧
+        isBackSym (e.slot a) = true ∧ isBackSym (e.slot b) = true := by
+      unfold atLeast2O at h2b
+      simp only [Bool.or_eq_true, Bool.and_eq_true] at h2b
+      rcases h2b with (((⟨⟨h1h, h1b⟩, (((⟨h2h, h2b⟩ | ⟨h3h, h3b⟩) | ⟨h5h, h5b⟩) | ⟨h6h, h6b⟩)⟩) |
+        (⟨⟨h2h, h2b⟩, ((⟨h3h, h3b⟩ | ⟨h5h, h5b⟩) | ⟨h6h, h6b⟩)⟩)) |
+        (⟨⟨h3h, h3b⟩, (⟨h5h, h5b⟩ | ⟨h6h, h6b⟩)⟩)) |
+        ⟨⟨h5h, h5b⟩, ⟨h6h, h6b⟩⟩
+      · exact ⟨⟨1, by decide⟩, ⟨2, by decide⟩, by decide, by decide, by decide, by decide, by decide, H1 h1h, H2 h2h, h1b, h2b⟩
+      · exact ⟨⟨1, by decide⟩, ⟨3, by decide⟩, by decide, by decide, by decide, by decide, by decide, H1 h1h, H3 h3h, h1b, h3b⟩
+      · exact ⟨⟨1, by decide⟩, ⟨5, by decide⟩, by decide, by decide, by decide, by decide, by decide, H1 h1h, H5 h5h, h1b, h5b⟩
+      · exact ⟨⟨1, by decide⟩, ⟨6, by decide⟩, by decide, by decide, by decide, by decide, by decide, H1 h1h, H6 h6h, h1b, h6b⟩
+      · exact ⟨⟨2, by decide⟩, ⟨3, by decide⟩, by decide, by decide, by decide, by decide, by decide, H2 h2h, H3 h3h, h2b, h3b⟩
+      · exact ⟨⟨2, by decide⟩, ⟨5, by decide⟩, by decide, by decide, by decide, by decide, by decide, H2 h2h, H5 h5h, h2b, h5b⟩
+      · exact ⟨⟨2, by decide⟩, ⟨6, by decide⟩, by decide, by decide, by decide, by decide, by decide, H2 h2h, H6 h6h, h2b, h6b⟩
+      · exact ⟨⟨3, by decide⟩, ⟨5, by decide⟩, by decide, by decide, by decide, by decide, by decide, H3 h3h, H5 h5h, h3b, h5b⟩
+      · exact ⟨⟨3, by decide⟩, ⟨6, by decide⟩, by decide, by decide, by decide, by decide, by decide, H3 h3h, H6 h6h, h3b, h6b⟩
+      · exact ⟨⟨5, by decide⟩, ⟨6, by decide⟩, by decide, by decide, by decide, by decide, by decide, H5 h5h, H6 h6h, h5b, h6b⟩
+    have exN : ∃ d : Fin 7, d.1 ≠ 0 ∧ d.1 ≠ 4 ∧ nodeAssump d.1 = .honest ∧ isN (e.slot d) = true := by
+      rcases h1n with (((⟨hh, hn⟩ | ⟨hh, hn⟩) | ⟨hh, hn⟩) | ⟨hh, hn⟩) | ⟨hh, hn⟩
+      · exact ⟨⟨1, by decide⟩, by decide, by decide, H1 hh, hn⟩
+      · exact ⟨⟨2, by decide⟩, by decide, by decide, H2 hh, hn⟩
+      · exact ⟨⟨3, by decide⟩, by decide, by decide, H3 hh, hn⟩
+      · exact ⟨⟨5, by decide⟩, by decide, by decide, H5 hh, hn⟩
+      · exact ⟨⟨6, by decide⟩, by decide, by decide, H6 hh, hn⟩
+    obtain ⟨a, b, hab, ha0, ha4, hb0, hb4, hah, hbh, habk, hbbk⟩ := exB
+    obtain ⟨d, hd0, hd4, hdh, hdn⟩ := exN
+    obtain ⟨hap, _, _, _, hab_ev, hanf⟩ := getB a ha0 ha4 hah habk
+    obtain ⟨hbp, _, _, _, hbb_ev, hbnf⟩ := getB b hb0 hb4 hbh hbbk
+    have had : a.1 ≠ d.1 := fun he => by
+      have : a = d := Fin.ext he; subst this; rw [hdn] at hanf; cases hanf
+    have hbd : b.1 ≠ d.1 := fun he => by
+      have : b = d := Fin.ext he; subst this; rw [hdn] at hbnf; cases hbnf
+    have hsd := h.slots d hdh; rw [isN_eq.1 hdn] at hsd
+    exact ⟨a.1, b.1, d.1, hap, hbp, hmemP d.1 d.2, ha0, ha4, hb0, hb4, hd0, hd4,
+      hab, had, hbd, hah, hbh, hdh, hab_ev, hbb_ev, hsd.2⟩
 
-theorem Double.eq_regular (h : Double F q x) (f : ℕ) [StandardConfig f]
-    (h7 : participants.length = 7) (g : Regular F r y) : x = y := by
-  cases h with
-  | direct h => exact h.eq_regular f h7 g
-  | altered _ _ h0 _ _ hv ha hb =>
-    obtain ⟨u, _, hu, keep⟩ := comparisonRoster h0 hv ha hb y
-    exact hu.eq_regular f h7 (g.relabelled h0 u keep)
+end Semantics
 
-theorem Double.eq_switch (h : Double F q x) (f : ℕ) [StandardConfig f]
-    (h7 : participants.length = 7) (g : Switch F r s y) : x = y := by
-  cases h with
-  | direct h => exact h.eq_switch f h7 g
-  | altered _ _ h0 _ _ hv ha hb =>
-    obtain ⟨u, _, hu, keep⟩ := comparisonRoster h0 hv ha hb y
-    exact hu.eq_switch f h7 (g.relabelled h0 u keep)
+/-! ## Executable matcher for seven-member fast commits -/
 
-theorem Regular.eq_double (h : Regular F q x) (f : ℕ) [StandardConfig f]
-    (h7 : participants.length = 7) (g : Double F r y) : x = y :=
-  (g.eq_regular f h7 h).symm
+/-- Local observation of a single sender column relative to a candidate value `x`. -/
+inductive Obs where
+  | B | M | X | S | U | N | R (s : Sym)
+  deriving DecidableEq
 
-theorem Switch.eq_double (h : Switch F q s x) (f : ℕ) [StandardConfig f]
-    (h7 : participants.length = 7) (g : Double F r y) : x = y :=
-  (g.eq_switch f h7 h).symm
+/-- Whether a pattern column symbol `pat` is satisfied by local observation `obs`. -/
+def Sym.matchesObs (pat : Sym) (obs : Obs) : Bool :=
+  match pat with
+  | .B => true
+  | .M => obs == .M
+  | .S => obs == .S || obs == .M || obs == .X
+  | .U => obs == .U
+  | .N => obs == .N || obs == .U
+  | .T => obs == .N || obs == .U
+  | r  => obs == .R r
 
-/-- Both certificates can use the same comparison. Preserve the first
-certificate's second roster while realizing the second certificate's
-first roster. The genuine auxiliary advertisement fixes their common
-backup, so the second target is unchanged outside sender 1. -/
-theorem Double.eq_double (h : Double F q x) (f : ℕ) [StandardConfig f]
-    (h7 : participants.length = 7) (g : Double F r y) : x = y := by
-  classical
-  cases h with
-  | direct h => exact h.eq_double f h7 g
-  | altered b hxb h0 h1 had hv ha hb =>
-    cases g with
-    | direct g =>
-      obtain ⟨u, _, hu, keep⟩ := comparisonRoster h0 hv ha hb y
-      exact hu.eq_regular f h7 (g.relabelled h0 u keep)
-    | altered c hyc _ _ hcd _ ga _ =>
-      have e : b = c := F.aux_unique 1 _ _ h1 had hcd
-      subst c
-      obtain ⟨v, hv, _⟩ := hv
-      obtain ⟨w, hw⟩ := hb
-      let u := fun (i : ℕ) (t : α) => if i = 1 then y else if t = b then x else t
-      have left : Regular (relabel F h0 u) w x := by
-        apply hw.realize h0 u
-        rintro i _ ⟨hi, hx | hb⟩
-        · exact ⟨x, hx, by simp [u, hi]⟩
-        · exact ⟨b, hb, by simp [u, hi]⟩
-      have right : Regular (relabel F h0 u) r y := by
-        apply ga.realize h0 u
-        rintro i _ (rfl | hy)
-        · exact ⟨v, hv, by simp [u]⟩
-        · exact ⟨y, hy, by simp [u, hyc]⟩
-      exact left.eq_regular f h7 right
+/-- Whether table entry `e` matches observer `nid` with observations `w`, auxiliary
+advertisements `aux1`/`aux2`, and self-backing flag `owns`. -/
+def Entry.matches (nid : ℕ) (w : Fin 7 → Obs) (aux1 aux2 owns : Bool) (e : Entry) : Bool :=
+  e.own.matches nid &&
+  (e.isSwitch || owns) &&
+  (match e.aux with
+   | .none => true
+   | .a1 => aux1
+   | .a2 => aux2) &&
+  e.s0.matchesObs (w ⟨0, by decide⟩) &&
+  e.s1.matchesObs (w ⟨1, by decide⟩) &&
+  e.s2.matchesObs (w ⟨2, by decide⟩) &&
+  e.s3.matchesObs (w ⟨3, by decide⟩) &&
+  e.s4.matchesObs (w ⟨4, by decide⟩) &&
+  e.s5.matchesObs (w ⟨5, by decide⟩) &&
+  e.s6.matchesObs (w ⟨6, by decide⟩)
 
-end Das.Strict
+/-- Select the first matching table entry for observer `nid`. -/
+def select (nid : ℕ) (w : Fin 7 → Obs) (aux1 aux2 owns : Bool) : Option Entry :=
+  match regEntries.find? (fun e => e.matches nid w aux1 aux2 owns) with
+  | some e => some e
+  | none =>
+    if owns then (augFor nid).find? (fun e => e.matches nid w aux1 aux2 owns)
+    else none
 
-namespace Das.Strict
+theorem select_spec {nid : ℕ} {w : Fin 7 → Obs} {aux1 aux2 owns : Bool} {e : Entry}
+    (h : select nid w aux1 aux2 owns = some e) :
+    e ∈ allEntries ∧ e.matches nid w aux1 aux2 owns = true := by
+  unfold select at h
+  cases hf : regEntries.find? (fun e => e.matches nid w aux1 aux2 owns) with
+  | some e' =>
+    rw [hf] at h; cases h
+    exact ⟨mem_allEntries_of_reg (List.mem_of_find?_eq_some hf), List.find?_some hf⟩
+  | none =>
+    rw [hf] at h
+    split_ifs at h with hown
+    exact ⟨mem_allEntries_of_augFor (List.mem_of_find?_eq_some h), List.find?_some h⟩
 
-variable {α : Type} [ConsensusParticipant] [ConsensusCommittee] [ConsensusNodeAssump]
+theorem Entry.matches_slot {nid : ℕ} {w : Fin 7 → Obs} {aux1 aux2 owns : Bool} {e : Entry}
+    (hm : e.matches nid w aux1 aux2 owns = true) (p : Fin 7) :
+    (e.slot p).matchesObs (w p) = true := by
+  simp only [Entry.matches, Bool.and_eq_true] at hm
+  match p with
+  | ⟨0, _⟩ => exact hm.1.1.1.1.1.1.2
+  | ⟨1, _⟩ => exact hm.1.1.1.1.1.2
+  | ⟨2, _⟩ => exact hm.1.1.1.1.2
+  | ⟨3, _⟩ => exact hm.1.1.1.2
+  | ⟨4, _⟩ => exact hm.1.1.2
+  | ⟨5, _⟩ => exact hm.1.2
+  | ⟨6, _⟩ => exact hm.2
 
-/-- With two genuine rows in a competing roster, a single-row exception
-is unavailable. These senders then require their original labels unless
-a designated voter can provide its own matching positive. -/
-def rigidRow (i : ℕ) (u : List ℕ) : Bool :=
-  decide (i = 3 ∨ i = 4 ∨ (i = 2 ∧ 1 ∈ u) ∨ (i = 5 ∧ 0 ∈ u))
+theorem Entry.switch_spec {e : Entry} {nid : ℕ} (hmem : e ∈ allEntries)
+    (hsw : e.isSwitch = true) (hom : e.own.matches nid = true) :
+    ∃ hlt : nid < 7, nid ≠ 0 ∧ e.slot ⟨nid, hlt⟩ = .T := by
+  have hok := entryOk_of_mem hmem
+  simp only [entryOk, entrySlotsValid, hsw, ↓reduceIte, Bool.and_eq_true] at hok
+  have hswOk := hok.1.1.1.2
+  cases ho : e.own <;> rw [ho] at hswOk hom
+  all_goals simp only [Own.matches, Bool.and_eq_true, beq_iff_eq] at hswOk hom
+  · cases hswOk
+  · subst hom; exact ⟨by decide, by decide, isT_eq.1 hswOk.1.1.1.1.1.1⟩
+  · subst hom; exact ⟨by decide, by decide, isT_eq.1 hswOk.1.1.1.1.1.1⟩
+  · subst hom; exact ⟨by decide, by decide, isT_eq.1 hswOk.1.1.1.1.1.1⟩
+  · subst hom; exact ⟨by decide, by decide, isT_eq.1 hswOk.1.1.1.1.1.1⟩
+  · subst hom; exact ⟨by decide, by decide, isT_eq.1 hswOk.1.1.1.1.1.1⟩
+  · subst hom; exact ⟨by decide, by decide, isT_eq.1 hswOk.1.1.1.1.1.1⟩
+  · cases hswOk
 
-def followers : List ℕ := [2, 3, 4, 5, 6]
-
-/-- Only the case of a faulty primary needs this comparison. Every pair
-of genuine reports in the final five has an exclusion in one direction.
-The actual positive follows from two votes and the known fault at 0. -/
-structure Rigid (F : Facts α) (x : α) : Prop where
-  faulty : nodeAssump 0 ≠ .honest
-  origin : ∃ i ∈ followers, nodeAssump i = .honest ∧ F.vote i x
-  cover : ∀ i ∈ followers, nodeAssump i = .honest → F.vote i x ∨ ∃ u, F.row i u
-  apart : ∀ i ∈ followers, ∀ j ∈ followers, i ≠ j →
-    nodeAssump i = .honest → nodeAssump j = .honest →
-    ∀ u v, F.row i u → F.row j v →
-      (rigidRow i u = true ∧ j ∉ u) ∨ (rigidRow j v = true ∧ i ∉ v)
-
-variable {F : Facts α} {x y : α} {q : List ℕ} {s : ℕ}
-
-omit [ConsensusNodeAssump] [ConsensusCommittee] in
-private theorem Allowed.rigid {key : ℕ → List ℕ → ℕ} {i : ℕ} {u : List ℕ} {g : Prop}
-    (ha : Allowed key i u q g) (hr : rigidRow i u = true) : q = u := by
-  rcases of_decide_eq_true hr with rfl | rfl | ⟨rfl, h1⟩ | ⟨rfl, h0⟩
-  · cases ha <;> first | assumption | omega
-  · cases ha <;> first | assumption | omega
-  · cases ha <;> first | assumption | contradiction
-  · cases ha with
-    | same _ he => exact he
-    | five _ _ _ _ _ _ _ _ _ h _ _ => exact (h h0).elim
-    | fiveOne _ hu _ _ _ => subst u; simp at h0
-    | fiveReserve _ he _ _ _ => exact ((reserveKey_spec he).2.2.1 h0).elim
-    | _ => omega
-
-omit [ConsensusParticipant] [ConsensusCommittee] in
-private theorem Rigid.rejectVote (h : Rigid F x) (hne : x ≠ y)
-    (i : ℕ) (hi : i ∈ followers) (hh : nodeAssump i = .honest) : ¬ F.vote i y := by
-  intro hy
-  rcases h.cover i hi hh with hx | ⟨u, hu⟩
-  · exact hne (F.vote_unique _ _ _ hh hx hy)
-  · exact F.disjoint i y u hh hy hu
-
-/-- The local alternative needs a genuine explicit vote from 3 or 4.
-The single-row alternative needs one from the other genuine reporter.
-Neither can support a different target. -/
-private theorem Rigid.requirePeer (h : Rigid F x) (hne : x ≠ y)
-    {i j : ℕ} {u : List ℕ} (hj : j ∈ followers) (hh : nodeAssump j = .honest)
-    (hm : j ∈ q) (hd : j ≠ i) (hr : rigidRow i u = true)
-    (hc : Checked F.key i u q (fun k => nodeAssump k = .honest → k = 1 ∨ F.vote k y)
-      (fun k => nodeAssump k = .honest)) : j ∈ u := by
-  have reject : ∀ k ∈ followers, nodeAssump k = .honest → (k = 1 ∨ F.vote k y) → False := by
-    rintro k hk hk' (rfl | hv)
-    · exact (by decide : 1 ∉ followers) hk
-    · exact h.rejectVote hne k hk hk' hv
-  cases hc with
-  | own _ hv hvh =>
-    have hp : localVoter i u ∈ followers := by unfold localVoter; split <;> decide
-    exact (reject _ hp hvh (hv hvh)).elim
-  | ordinary hp _ =>
-    cases hp with
-    | usual ha => exact (ha.rigid hr) ▸ hm
-    | single _ _ _ _ _ _ _ _ _ hv => exact (reject _ hj hh (hv _ hm hd hh)).elim
-
-omit [ConsensusNodeAssump] in
-theorem followers_quorum (f : ℕ) [StandardConfig f] (h7 : participants.length = 7) :
-    IsQuorum followers := by
-  have : StandardConfig 2 := standard2 f h7
-  apply (byzantine_quorum_iff 2 followers ?_ (by decide)).mpr (by decide)
-  rw [StandardConfig.participants_eq (f := 2)]
-  decide
-
-omit [ConsensusNodeAssump] in
-theorem followers_mem (f : ℕ) [StandardConfig f] (h7 : participants.length = 7) {i : ℕ} :
-    i ∈ followers ↔ i ∈ participants ∧ i ≠ 0 ∧ i ≠ 1 := by
-  have : StandardConfig 2 := standard2 f h7
-  rw [StandardConfig.participants_eq (f := 2), List.mem_range]
-  simp only [followers, List.mem_cons, List.not_mem_nil, or_false]
-  omega
-
-variable [ca : ConsensusAssump]
-include ca
-
-/-- A competing quorum contains two honest members of the final five.
-If it has another value, both members must be rows. At least one of the
-two original labels excludes its peer. -/
-private theorem Rigid.agree (h : Rigid F x) (f : ℕ) [StandardConfig f]
-    (h7 : participants.length = 7) (hq : IsQuorum q)
-    (hs : ∀ i ∈ followers, i ∈ q → nodeAssump i = .honest →
-        F.vote i y ∨ (∃ u, F.row i u ∧
-          Checked F.key i u q (fun j => nodeAssump j = .honest → j = 1 ∨ F.vote j y)
-            (fun j => nodeAssump j = .honest))) : x = y := by
-  by_contra hne
-  have : StandardConfig 2 := standard2 f h7
-  have h0 := member7 (by decide : 0 < 7)
-  have he := followers_quorum f h7
-  have hn : 0 ∉ followers := by decide
-  obtain ⟨i, hi, hiq, _, hih, _⟩ := another he hq h0 hn (.inr h.faulty) 0
-  obtain ⟨j, hj, hjq, _, hjh, hd⟩ := another he hq h0 hn (.inr h.faulty) i
-  obtain ⟨u, hu, cu⟩ := (hs i hi hiq hih).resolve_left (h.rejectVote hne _ hi hih)
-  obtain ⟨v, hv, cv⟩ := (hs j hj hjq hjh).resolve_left (h.rejectVote hne _ hj hjh)
-  rcases h.apart i hi j hj (Ne.symm hd) hih hjh u v hu hv with ⟨hr, hm⟩ | ⟨hr, hm⟩
-  · exact hm (h.requirePeer hne hj hjh hjq hd hr cu)
-  · exact hm (h.requirePeer hne hi hih hiq (Ne.symm hd) hr cv)
-
-theorem Rigid.eq_regular (h : Rigid F x) (f : ℕ) [StandardConfig f]
-    (h7 : participants.length = 7) (g : Regular F q y) : x = y := by
-  apply h.agree f h7 g.quorum
-  intro i hi hq hh
-  rcases g.support i hq hh with hv | ⟨u, hu, hc⟩ | ⟨rfl, _⟩
-  · exact .inl hv
-  · exact .inr ⟨u, hu, hc.map (fun _ hl hh => .inr (hl hh)) (fun _ => id)⟩
-  · exact ((by decide : 1 ∉ followers) hi).elim
-
-theorem Rigid.eq_double (h : Rigid F x) (f : ℕ) [StandardConfig f]
-    (h7 : participants.length = 7) (g : Double F q y) : x = y := by
-  cases g with
-  | direct g => exact h.eq_regular f h7 g
-  | altered _ _ _ _ _ _ g _ =>
-    apply h.agree f h7 g.quorum
-    intro i hi hq hh
-    rcases g.support i hq hh with (rfl | hv) | hu | ⟨rfl, _⟩
-    · exact ((by decide : 1 ∉ followers) hi).elim
-    · exact .inl hv
-    · exact .inr hu
-    · exact ((by decide : 1 ∉ followers) hi).elim
-
-theorem Rigid.eq_switch (h : Rigid F x) (f : ℕ) [StandardConfig f]
-    (h7 : participants.length = 7) (g : Switch F q s y) : x = y := by
-  obtain ⟨i, hi, hp, _, h1, hh, _, hv⟩ := g.other f h7 1
-  have h0 : i ≠ 0 := fun e => g.absent (e ▸ hi)
-  by_contra hne
-  exact h.rejectVote hne i ((followers_mem f h7).2 ⟨hp, h0, h1⟩) hh hv
-
-omit ca [ConsensusParticipant] [ConsensusCommittee] in
-theorem Rigid.eq_rigid (h : Rigid F x) (g : Rigid F y) : x = y := by
-  obtain ⟨i, hi, hh, hv⟩ := g.origin
-  by_contra hne
-  exact h.rejectVote hne i hi hh hv
-
-omit ca [ConsensusNodeAssump] in
-theorem followers_valid (f : ℕ) [StandardConfig f] (h7 : participants.length = 7) :
-    followers ⊆ participants :=
-  fun _ hi => ((followers_mem f h7).1 hi).1
-
-omit ca in
-theorem Rigid.backers (h : Rigid F x) (f : ℕ) [StandardConfig f]
-    (h7 : participants.length = 7) :
-    ∃ Q : List ℕ, IsQuorum Q ∧ ∀ i ∈ Q, nodeAssump i = .honest →
-      F.vote i x ∨ ∃ u, F.row i u :=
-  ⟨followers, followers_quorum f h7, h.cover⟩
+theorem Entry.slot_eq_S_imp {e : Entry} (hmem : e ∈ allEntries) {p : Fin 7}
+    (hs : e.slot p = .S) : p.1 = 4 := by
+  have hok := entryOk_of_mem hmem
+  simp only [entryOk, entrySlotsValid, Bool.and_eq_true, Bool.not_eq_true'] at hok
+  have h0 := isBM_eq.1 hok.1.1.1.1.1.1.1.1.1.1
+  have h1 := hok.1.1.1.1.1.1.1.1.1.2
+  have h2 := hok.1.1.1.1.1.1.1.1.2
+  have h3 := hok.1.1.1.1.1.1.1.2
+  have h5 := hok.1.1.1.1.1.1.2
+  have h6 := hok.1.1.1.1.1.2
+  match p with
+  | ⟨0, _⟩ => simp only [Entry.slot] at hs; rcases h0 with h0 | h0 <;> rw [h0] at hs <;> cases hs
+  | ⟨1, _⟩ => simp only [Entry.slot] at hs; rw [hs] at h1; cases h1
+  | ⟨2, _⟩ => simp only [Entry.slot] at hs; rw [hs] at h2; cases h2
+  | ⟨3, _⟩ => simp only [Entry.slot] at hs; rw [hs] at h3; cases h3
+  | ⟨4, _⟩ => rfl
+  | ⟨5, _⟩ => simp only [Entry.slot] at hs; rw [hs] at h5; cases h5
+  | ⟨6, _⟩ => simp only [Entry.slot] at hs; rw [hs] at h6; cases h6
 
 end Das.Strict

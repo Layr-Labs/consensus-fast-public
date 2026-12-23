@@ -2926,19 +2926,36 @@ theorem Fast.voteMsg_spec (v : ConsensusVal) (F : Fast) :
   · exact .inl rfl
 
 variable [ConsensusValSerial] in
-omit [ConsensusParticipant] [ConsensusCommittee] in
-/-- The vote sent again is the vote of the node. -/
+omit [ConsensusCommittee] in
+/-- The vote sent again is the vote of the node, wrapped when marked on seven-member committees. -/
 theorem Fast.mem_revote {F : Fast} {p : ByteString} (h : p ∈ F.revote) :
-    ∃ o, F.vote = some o ∧ p = encodeVote o := by
+    ∃ v, F.vote = some (some v) ∧
+      ((p = encodeVote (some v) ∧ (participants.length = 7 → F.endorsements.mark ≠ some v)) ∨
+       (participants.length = 7 ∧ F.endorsements.mark = some v ∧ p = markedPacket (encodeVote (some v)))) := by
   unfold Fast.revote at h
   split at h
-  · next v hv => exact ⟨some v, hv, List.mem_singleton.1 h⟩
+  · next v hv =>
+    have hisVote : ∀ o, isVoteFor v o = true ↔ o = some v := by
+      intro o; cases o with
+      | none => simp [isVoteFor]
+      | some w => simp [isVoteFor, bytesEqual_eq, encode_inj_iff]
+    have hp := List.mem_singleton.1 h
+    refine ⟨v, hv, ?_⟩
+    unfold Fast.revotePacket at hp
+    split at hp
+    · next hc =>
+      simp only [Bool.and_eq_true, beq_iff_eq, hisVote] at hc
+      exact .inr ⟨hc.1, hc.2, hp⟩
+    · next hc =>
+      refine .inl ⟨hp, fun h7 hm => hc ?_⟩
+      simp only [Bool.and_eq_true, beq_iff_eq, hisVote]
+      exact ⟨h7, hm⟩
   · simp at h
 
 variable [ConsensusValSerial] in
-omit [ConsensusParticipant] [ConsensusCommittee] in
+omit [ConsensusCommittee] in
 theorem Fast.revote_mem {F : Fast} {v : ConsensusVal} (hv : F.vote = some (some v)) :
-    encodeVote (some v) ∈ F.revote := by
+    F.revotePacket v ∈ F.revote := by
   unfold Fast.revote
   rw [hv]
   exact List.mem_singleton_self _
