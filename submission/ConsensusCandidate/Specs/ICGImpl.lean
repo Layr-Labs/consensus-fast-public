@@ -784,13 +784,16 @@ private theorem packBackup_unpackBackup (nid : ℕ) (p : ByteString) :
     shortBackupSwap_twice]
 
 
-/-- Reserve the empty frame for the reserve’s acknowledgment and the symbolic sender's claim.
-The old occupants use the vacated bytes instead. This exchange fixes every other payload. -/
+/-- Reserve the empty frame for participant 1's acknowledgment, participant 3's symbolic claim,
+and participant 5's compact `[1, 3, 4, 5, 6]` prefix report (`[105]`). The old occupants use
+the vacated bytes instead. This exchange fixes every other payload. -/
 private def claimSwap (src : ℕ) (p : ByteString) : ByteString :=
   if src = 1 then
     if p = [80] then [] else if p = [] then [80] else p
   else if src = 3 then
     if p = [81] then [] else if p = [] then [81] else p
+  else if src = 5 then
+    if p = [105] then [] else if p = [] then [105] else p
   else p
 
 private theorem claimSwap_twice (src : ℕ) (p : ByteString) :
@@ -809,7 +812,14 @@ private theorem claimSwap_twice (src : ℕ) (p : ByteString) :
       by_cases e : p = []
       · rw [e]; rfl
       simp [claimSwap, h, e]
-    · simp [claimSwap, hs, h3]
+    · by_cases h5 : src = 5
+      · subst src
+        by_cases h : p = [105]
+        · rw [h]; rfl
+        by_cases e : p = []
+        · rw [e]; rfl
+        simp [claimSwap, h, e]
+      · simp [claimSwap, hs, h3, h5]
 
 def slimFrame (src : ℕ) (q : ByteString) : ByteString :=
   protoFrame (claimSwap src (packBackup src (slimVoteSwap (symWire q))))

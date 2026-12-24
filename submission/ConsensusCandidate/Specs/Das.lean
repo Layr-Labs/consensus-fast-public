@@ -5019,6 +5019,7 @@ def Node.crhCalls (nid : ℕ) (s : Node) : List ByteString :=
         if nid == 6 && ro == [1] then List.replicate 230 [6]
         else if nid == 2 && ro == [1] && noCkpt then List.replicate 24 [6]
         else if nid == 3 && noCkpt && ro == [6] then List.replicate 12 [6]
+        else if nid == 5 && !noCkpt && ro == [] then List.replicate 30 [6]
         else if nid == 5 && noCkpt && ro == [1, 0] then List.replicate 170 [6]
         else if nid == 5 && noCkpt && ro == [2, 3] then List.replicate 40 [6]
         else []
